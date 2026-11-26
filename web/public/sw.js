@@ -207,8 +207,13 @@ self.addEventListener("notificationclick", (event) => {
           (client) => new URL(client.url).pathname === target.pathname,
         );
         if (!open) return self.clients.openWindow(target.href);
-        await open.focus();
+        // Send the reconnect signal before attempting focus, which may stall or reject.
         open.postMessage({ kind: "notification-open", path: target.pathname });
+        try {
+          await open.focus();
+        } catch {
+          // The message has already gone out.
+        }
       }),
   );
 });

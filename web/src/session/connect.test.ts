@@ -166,12 +166,21 @@ it("retains a fetched tail and opens its stream when a boundary reference is mis
 
 // The scenario the notification-tap report describes, without an iPhone: a live
 // stream, the app put away with nothing read while it is gone, a question asked
-// in the meantime, and the app raised by a focus event. The reader reconnects at
-// once, replays the `Assistant` entry that put the question and folds the `ask`
-// state topic — so the question is present without the 35 s read deadline.
-it.each(["focus", "notification-open"])(
-  "delivers a question posed while away on %s",
-  async (wake) => {
+// in the meantime, and the app raised again. Raising is a focus event after the
+// old stream has gone stale, or the notification tap's message — either while
+// the stream still looks fresh or after the socket has died and the reader is
+// waiting out its first backoff. Each route reconnects at once, replays the
+// `Assistant` entry that put the question and folds the `ask` state topic, so
+// the question is present without the 35 s read deadline. The dropped-stream
+// row advances no timer before the tap, so its replay can only have come from
+// the tap.
+it.each([
+  ["focus", "stale"],
+  ["notification-open", "stale"],
+  ["notification-open", "dropped"],
+])(
+  "delivers a question posed while away (%s, %s socket)",
+  async (wake, socket) => {
     vi.useFakeTimers();
     const encoder = new TextEncoder();
     // The page: one event target serving as document (visibility,
@@ -213,8 +222,10 @@ it.each(["focus", "notification-open"])(
       `data: ${JSON.stringify({ class: "log", kind: "assistant", seq: 2, data: assistant })}\n\n` +
       `data: ${JSON.stringify({ class: "state", kind: "ask", data: ask })}\n\n`;
 
-    // A response whose body errors when its request's signal aborts, as a real
-    // fetch body does when the reader drops a dead attempt.
+    // A response body that stays open, errors when its request's signal aborts
+    // (as a real fetch body does when the reader drops a dead attempt), and can
+    // also be failed on demand — the way a suspended phone's socket dies
+    // without the page hearing an abort.
     const open = (
       signal: AbortSignal | null | undefined,
       chunks: string[] = [],
@@ -233,15 +244,20 @@ it.each(["focus", "notification-open"])(
           // Already errored; there is nothing left to abort.
         }
       });
-      return new Response(body, { status: 200 });
+      return {
+        response: new Response(body, { status: 200 }),
+        drop: () => controller.error(new TypeError("network lost")),
+      };
     };
 
     let call = 0;
+    let live: ReturnType<typeof open> | undefined;
     const fetch = vi.fn((_url: string, init: RequestInit) => {
       call += 1;
       if (call === 1) return Promise.resolve(Response.json([]));
-      if (call === 2) return Promise.resolve(open(init.signal));
-      return Promise.resolve(open(init.signal, [replay]));
+      const body = open(init.signal, call === 2 ? [] : [replay]);
+      if (call === 2) live = body;
+      return Promise.resolve(body.response);
     });
     const worker = new EventTarget();
     vi.stubGlobal("navigator", { serviceWorker: worker });
@@ -249,6 +265,12 @@ it.each(["focus", "notification-open"])(
     vi.stubGlobal("fetch", fetch);
     const store = new Store((flush) => flush());
     connectors.push(connect(store, undefined, base));
+    const notify = (path: string) =>
+      worker.dispatchEvent(
+        new MessageEvent("message", {
+          data: { kind: "notification-open", path },
+        }),
+      );
 
     try {
       await vi.advanceTimersByTimeAsync(0);
@@ -260,16 +282,19 @@ it.each(["focus", "notification-open"])(
         await vi.advanceTimersByTimeAsync(VISIBLE_STALE_MS + 1);
         page.visibilityState = "visible";
         page.dispatchEvent(new Event("focus"));
+      } else if (socket === "dropped") {
+        // The phone is away and the socket dies; the reader reaches its first
+        // backoff. No timer advances before the tap, so the replay that follows
+        // can only have come from the tap.
+        page.visibilityState = "hidden";
+        live?.drop();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(store.snapshot().connection).toBe("reconnecting");
+        notify(base);
       } else {
         // The old connection looks fresh. A normal focus and a message for a
         // different session must leave it alone; this notification must not.
         page.dispatchEvent(new Event("focus"));
-        const notify = (path: string) =>
-          worker.dispatchEvent(
-            new MessageEvent("message", {
-              data: { kind: "notification-open", path },
-            }),
-          );
         notify("/sessions/other");
         await vi.advanceTimersByTimeAsync(0);
         expect(fetch).toHaveBeenCalledTimes(2);

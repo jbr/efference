@@ -92,3 +92,40 @@ it("focuses the existing notification target and messages it, or opens a new win
   expect(opened).toEqual([origin + path]);
   expect(messages).toHaveLength(1);
 });
+it("messages the window even when focusing it fails", async () => {
+  // `WindowClient.focus()` can reject (iOS is the reported case) and can take
+  // longer than the tap itself; either way the message is the part that makes
+  // the page reconnect, so it must not sit behind a focus that never succeeds.
+  const handlers = new Map<string, (event: unknown) => void>();
+  const messages: unknown[] = [];
+  const origin = "https://example.test";
+  const path = "/sessions/work";
+  const client = {
+    url: origin + path,
+    focus: () => Promise.reject(new Error("focus refused")),
+    postMessage: (message: unknown) => {
+      messages.push(message);
+    },
+  };
+  new Function("self", worker)({
+    location: new URL(origin + "/sw.js?dev=1"),
+    addEventListener: (name: string, handler: (event: unknown) => void) =>
+      handlers.set(name, handler),
+    clients: {
+      matchAll: () => Promise.resolve([client]),
+      openWindow: () => Promise.resolve(null),
+    },
+  });
+  let pending: Promise<unknown> | undefined;
+  handlers.get("notificationclick")?.({
+    notification: { close() {}, data: { path } },
+    waitUntil: (task: Promise<unknown>) => {
+      pending = task;
+    },
+  });
+  // The delivery must still be a promise the event waits on; a refusal to
+  // focus is not a reason to report the click as a failure.
+  await pending;
+
+  expect(messages).toEqual([{ kind: "notification-open", path }]);
+});

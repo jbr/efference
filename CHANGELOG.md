@@ -4,6 +4,10 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ## [Unreleased]
 
+### Fixed
+
+- Pending questions now appear promptly after tapping a notification in the installed iOS web app, without reopening the session.
+
 ## [2026.11.0] - 2026-11-25
 
 This release focuses on making day-to-day work in efference smoother and quieter:
