@@ -81,6 +81,144 @@ describe("the log fold", () => {
     );
     expect(caught.entries.map((e) => e.seq)).toEqual([9, 10]);
   });
+
+  // The live fold retires a preview on the commit that supersedes it. Catch-up
+  // reads newly fetched commits, so it must do the same — and only for those
+  // commits, because a read that reaches the cursor also returns history
+  // already folded.
+
+  it("clears a thinking preview when catch-up brings its Assistant commit", () => {
+    const held = fold(
+      seed(emptySession, [entry(1, { User: [{ Text: "go" }] })]),
+      [
+        {
+          class: "output",
+          kind: "thinking_delta",
+          data: { index: 0, text: "hm" },
+        },
+      ],
+    );
+    expect(held.streaming.blocks).toEqual([
+      { index: 0, kind: "thinking", text: "hm" },
+    ]);
+    const caught = reseed(held, [
+      entry(1, { User: [{ Text: "go" }] }),
+      entry(2, {
+        Assistant: messagesAssistant([], [{ Text: "done" }], []),
+      }),
+    ]);
+    expect(caught.streaming.blocks).toEqual([]);
+  });
+
+  it("clears a call's live output when catch-up brings its ToolResult", () => {
+    const held = fold(
+      seed(emptySession, [entry(1, { User: [{ Text: "run" }] })]),
+      [
+        {
+          class: "output",
+          kind: "tool_output",
+          data: { call_id: "toolu_a", chunk: "aaa" },
+        },
+        {
+          class: "output",
+          kind: "tool_output",
+          data: { call_id: "toolu_b", chunk: "bbb" },
+        },
+      ],
+    );
+    const caught = reseed(held, [
+      entry(1, { User: [{ Text: "run" }] }),
+      entry(2, {
+        ToolResult: {
+          call_id: "toolu_a",
+          raw: { content: "aaa", is_error: false },
+          wire: "Raw",
+        },
+      }),
+    ]);
+    expect(caught.streaming.toolOutput).toEqual({ toolu_b: "bbb" });
+  });
+
+  it("keeps a live preview when a reaching read only replays old commits", () => {
+    const history = [
+      entry(1, { User: [{ Text: "first" }] }),
+      entry(2, { Assistant: messagesAssistant([], [{ Text: "done" }], []) }),
+    ];
+    const held = fold(seed(emptySession, history), [
+      {
+        class: "output",
+        kind: "thinking_delta",
+        data: { index: 0, text: "next" },
+      },
+    ]);
+    // The old Assistant reaches back across the cursor, and the only new commit
+    // is not one that would settle the current preview.
+    const caught = reseed(held, [
+      ...history,
+      entry(3, { User: [{ Text: "more" }] }),
+    ]);
+    expect(caught.streaming.blocks).toEqual([
+      { index: 0, kind: "thinking", text: "next" },
+    ]);
+  });
+
+  it("discards the old previews when catch-up replaces the window across a gap", () => {
+    const held = fold(
+      seed(emptySession, [entry(1, { User: [{ Text: "go" }] })]),
+      [
+        {
+          class: "output",
+          kind: "thinking_delta",
+          data: { index: 0, text: "hm" },
+        },
+        {
+          class: "output",
+          kind: "tool_output",
+          data: { call_id: "toolu_a", chunk: "aaa" },
+        },
+      ],
+    );
+    // A replacement ending in an Assistant may still have deltas queued, so
+    // the drain flag follows that entry rather than the discarded previews.
+    const caught = reseed(held, [
+      entry(9, { User: [{ Text: "elsewhere" }] }),
+      entry(10, { Assistant: messagesAssistant([], [{ Text: "late" }], []) }),
+    ]);
+    expect(caught.streaming.blocks).toEqual([]);
+    expect(caught.streaming.toolOutput).toEqual({});
+    expect(caught.streaming.draining).toBe(true);
+  });
+
+  it("turns the drain flag off when a gap replacement ends on a non-Assistant", () => {
+    // The held session is mid-drain: its last live commit was an Assistant.
+    const held = fold(
+      seed(emptySession, [entry(1, { User: [{ Text: "go" }] })]),
+      [
+        logFrame(
+          entry(2, {
+            Assistant: messagesAssistant([], [{ Text: "done" }], []),
+          }),
+        ),
+      ],
+    );
+    expect(held.streaming.draining).toBe(true);
+    const caught = reseed(held, [
+      entry(9, { User: [{ Text: "elsewhere" }] }),
+      entry(10, { User: [{ Text: "later" }] }),
+    ]);
+    expect(caught.streaming.draining).toBe(false);
+  });
+
+  it("leaves a first seed as a cold read, with no previews to retire", () => {
+    // The first read after connect has no held previews; only a warm catch-up
+    // and a gap replacement discard them.
+    const first = reseed(emptySession, [
+      entry(1, { User: [{ Text: "go" }] }),
+      entry(2, { Assistant: messagesAssistant([], [{ Text: "done" }], []) }),
+    ]);
+    expect(first.streaming.draining).toBe(false);
+    expect(first.streaming.blocks).toEqual([]);
+  });
 });
 
 describe("the state fold", () => {

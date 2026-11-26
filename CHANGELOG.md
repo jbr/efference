@@ -7,6 +7,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 ### Fixed
 
 - Pending questions now appear promptly after tapping a notification in the installed iOS web app, without reopening the session.
+- The web transcript clears completed thinking and command previews when it catches up after a reconnect.
 
 ## [2026.11.0] - 2026-11-25
 

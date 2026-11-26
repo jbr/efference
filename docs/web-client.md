@@ -438,6 +438,12 @@ scrolled-through window is not replaced) and the stream from `lastSeq + 1`. A re
 has no connection of its own: an open stream would count as someone watching and suppress that
 session's push notifications (`web-push.md`), so a session that is not on screen costs nothing.
 A non-live connection occupies the composer status slot rather than shifting the transcript.
+
+On a warm catch-up, the store clears the thinking preview on an `Assistant` commit
+and a command's temporary output on its `ToolResult`, just as on the live stream.
+It applies this cleanup only to commits after the held cursor. If a gap requires
+replacing the window, the store discards the old main previews instead. Side
+streams and process output are unchanged.
 The first visit to a session in a page's lifetime
 is cold unless its tab was hovered or focused first: that starts one tail read
 (`prefetchStore`, no stream, applied only to a store nobody has touched since, so a late read

@@ -238,19 +238,55 @@ const settlePendingTurns = (
     ? pending
     : pending.filter((p) => p.id !== entry.submission_id);
 
-/** Catch up a session that already holds entries, from a fresh `GET /log?tail=`
- * read: when the read reaches back to the cursor, the entries held below it
- * are kept and the read replaces the rest, so a warm store resuming does not
- * lose what it had scrolled through. A read that does not reach (the gap is
- * longer than the window) is a plain re-seed. */
+/** Catch up a session from a fresh `GET /log?tail=` read: when the read
+ * reaches back to the cursor, the entries held below it are kept and the read
+ * replaces the rest, so a warm store resuming does not lose what it had
+ * scrolled through. A read that does not reach (the gap is longer than the
+ * window) replaces the window, and a first seed has nothing held to replace.
+ *
+ * A warm catch-up and a gap replacement retire the previews their commits
+ * supersede, as the live fold does. In a read that reaches back, only entries
+ * past the cursor are new commits: the read also returns history already
+ * folded, and settling an older `Assistant` again would clear the preview of
+ * the turn now in flight. Across a gap no held preview can be matched to the
+ * commit that would settle it, so the main previews are discarded rather than
+ * carried across missing commits. A first seed holds no previews to retire and
+ * is left as `seed` folds it. */
 export function reseed(session: Session, tail: LogEntry[]): Session {
   const first = tail[0];
   if (first === undefined) return session;
-  if (session.lastSeq === null || first.seq > session.lastSeq + 1) {
-    return seed(session, tail);
+  if (session.lastSeq === null) return seed(session, tail);
+  if (first.seq > session.lastSeq + 1) {
+    const seeded = seed(session, tail);
+    return {
+      ...seeded,
+      streaming: discardPreviews(seeded.streaming, tail[tail.length - 1]),
+    };
   }
+  const since = session.lastSeq;
   const kept = session.entries.filter((entry) => entry.seq < first.seq);
-  return seed(session, [...kept, ...tail]);
+  const seeded = seed(session, [...kept, ...tail]);
+  return {
+    ...seeded,
+    streaming: tail
+      .filter((entry) => entry.seq > since)
+      .reduce(settle, seeded.streaming),
+  };
+}
+
+/** The main pre-commit previews a re-seed discards across a gap: the blocks a
+ * committed response would have cleared, the live tool output a result would
+ * have removed, and the drain flag. `draining` follows the window's last entry,
+ * because an `Assistant` there may still have trailing deltas queued (see
+ * `Streaming.draining`). Side streams settle from their own entries and are
+ * left as `seed` folded them. */
+function discardPreviews(streaming: Streaming, latest: LogEntry): Streaming {
+  return {
+    ...streaming,
+    blocks: [],
+    toolOutput: {},
+    draining: "Assistant" in latest.payload,
+  };
 }
 
 /** Seed the transcript window from a `GET /log?tail=` read, settling any
