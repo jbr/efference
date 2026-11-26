@@ -11,7 +11,7 @@ import type { LogEntry } from "../api/entry.ts";
 import { messagesAssistant } from "../session/assistant.ts";
 import { emptyStreaming } from "../session/store.ts";
 import type { Streaming } from "../session/store.ts";
-import { buildTree } from "../session/tree.ts";
+import { buildTree, type TranscriptNode } from "../session/tree.ts";
 import { Transcript } from "./Transcript.tsx";
 import fenceCases from "./artifact-fences.json";
 
@@ -78,10 +78,12 @@ const element = (
     pending?: string[];
     streaming?: Streaming;
     artifactEnabled?: boolean;
+    /** Prebuilt nodes, for a leaf `buildTree` would not produce. */
+    nodes?: TranscriptNode[];
   } = {},
 ) => (
   <Transcript
-    nodes={buildTree(entries)}
+    nodes={over.nodes ?? buildTree(entries)}
     streaming={over.streaming ?? emptyStreaming}
     pending={(over.pending ?? []).map((text, i) => ({
       id: `p${i}`,
@@ -636,6 +638,56 @@ test("a worktree removal without setup output is a single line", () => {
   expect(html).toContain("worktree removed (branch kept)");
   expect(html).not.toContain("Show setup output");
   expect(html).not.toContain("unknown entry");
+});
+
+test("an archive is a notice, naming its source when recorded", () => {
+  const html = render([
+    entry(7, { Archived: {} }),
+    entry(8, { Archived: { source: "web" } }),
+  ]);
+  expect(html).toContain("archived on purpose");
+  expect(html).toContain("archived on purpose · web");
+  expect(html).not.toContain('"source"');
+});
+
+test("refused images are a notice with the provider's explanation", () => {
+  const html = render([
+    entry(9, {
+      ImagesRefused: {
+        refusal: "No endpoints found that support image input",
+      },
+    }),
+  ]);
+  expect(html).toContain(
+    "withheld from here on: the endpoint refused them " +
+      "(No endpoints found that support image input)",
+  );
+  expect(html).not.toContain('"refusal"');
+});
+
+test("an entry with no renderer reports its kind and seq and draws nothing", () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const before = entry(1, { User: [{ Text: "before the gap" }] });
+  const after = entry(3, { User: [{ Text: "after the gap" }] });
+  // A kind `LEAVES` could name but `Leaf` has no case for. `buildTree` would
+  // not produce it, so the test splices the node in directly.
+  const future = entry(42, {
+    FutureEntry: { note: "must not be shown" },
+  } as unknown as LogEntry["payload"]);
+  const nodes = buildTree([before, after]);
+  nodes.splice(1, 0, { kind: "leaf", key: "42", entry: future });
+
+  const html = render([], { nodes });
+
+  expect(html).toContain("before the gap");
+  expect(html).toContain("after the gap");
+  expect(html).not.toContain("must not be shown");
+  expect(html).not.toContain("unknown entry");
+  expect(error).toHaveBeenCalledTimes(1);
+  expect(error).toHaveBeenCalledWith(
+    "transcript: no renderer for the FutureEntry entry at seq 42",
+  );
+  error.mockRestore();
 });
 
 test("shows the exact working span and counts only entries in that range", () => {

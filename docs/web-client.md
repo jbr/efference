@@ -680,8 +680,9 @@ and for the same reason: it is a fact *about* a call, not an entry to read. The
 tree draws a payload as a session-level leaf only when `LEAVES` names it; any other
 draws nothing, so a new record-only variant needs no decision here. A new variant
 that should be read stays invisible until it is named; the tree's tests pin the
-kinds that exist. (Under the previous default, an unrecognised payload drew an
-`unknown entry` leaf, and `ToolTelemetry` put a raw JSON block after every call.)
+kinds that exist. If a listed kind has no renderer, the web client logs only its
+kind and sequence to the browser console and draws no row. The surrounding
+transcript still renders.
 
 A result captured before its triage decides (`wire: "Pending"`,
 [triage.md](triage.md) "Capture, then verdict") renders its raw
@@ -1400,6 +1401,10 @@ setup stated on the line itself; a removal shows whether the branch went too;
 a keep has the reason and a failed removal the error. Git's setup output
 sits collapsed behind a disclosure, with old progress redraws cleaned to their
 last segment per line.
+
+**An archive** (`Archived`) is marked `archived on purpose`, with its source
+when one was recorded. **Refused images** (`ImagesRefused`) have a notice that
+images will be withheld, including the provider's explanation.
 
 Ambient notifications (`ui/Ambient.tsx`) use the shared transcript output size
 (`--output-font-size`, 0.8125rem) and monospace family, also applied to raw call

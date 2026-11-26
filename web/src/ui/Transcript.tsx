@@ -9,7 +9,7 @@ import { Disclosure } from "./Disclosure.tsx";
 // never drop (docs/web-client.md).
 
 import { handoffPredecessor, senderName } from "../api/source.ts";
-import { memo, useMemo, type ComponentProps } from "react";
+import { memo, useEffect, useMemo, type ComponentProps } from "react";
 import type {
   AskView,
   Arrival,
@@ -221,6 +221,19 @@ function SummaryRule({
   );
 }
 
+/** A kind `LEAVES` names but this switch has no case for. Reaching here is a
+ * missing renderer, not data to show: report the kind and sequence — never the
+ * payload — and draw nothing, so the entries around it still render
+ * (docs/web-client.md). The effect keeps the report out of render. */
+function UnrenderedLeaf({ kind, seq }: { kind: string; seq: number }) {
+  useEffect(() => {
+    console.error(
+      `transcript: no renderer for the ${kind} entry at seq ${seq}`,
+    );
+  }, [kind, seq]);
+  return null;
+}
+
 /** One log entry rendered at session level. */
 function Leaf({
   node,
@@ -383,11 +396,29 @@ function Leaf({
   if ("Worktree" in p) {
     return <WorktreeNotice event={p.Worktree} />;
   }
-  return (
-    <Entry label="unknown entry" as="dim">
-      <pre>{JSON.stringify(p)}</pre>
-    </Entry>
-  );
+  // The archive is the session's lifecycle closing, in the TUI's words; its
+  // source names who archived it (docs/resumption.md).
+  if ("Archived" in p) {
+    const source = p.Archived.source;
+    return (
+      <Entry label="archived" as="ambient">
+        {source === null || source === undefined || source === ""
+          ? "archived on purpose"
+          : `archived on purpose · ${source}`}
+      </Entry>
+    );
+  }
+  // The endpoint refused the session's images; the provider's own wording is
+  // the useful part, so it stays the explanation (docs/transport.md).
+  if ("ImagesRefused" in p) {
+    return (
+      <Entry label="images" as="ambient">
+        {`withheld from here on: the endpoint refused them (${p.ImagesRefused.refusal})`}
+      </Entry>
+    );
+  }
+  const kind = Object.keys(p)[0] ?? "unknown";
+  return <UnrenderedLeaf kind={kind} seq={node.entry.seq} />;
 }
 
 /** One call, whole: what was asked, what the harness made of it, what came

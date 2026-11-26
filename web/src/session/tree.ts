@@ -149,9 +149,9 @@ export type TranscriptNode = LeafNode | BatchNode | SummaryPreviewNode;
 
 /** The payloads drawn as a session-level leaf of their own, past the branches
  * of `buildTree` that draw an assistant turn, place a summary, and attach what
- * names a call. Any other kind of entry draws nothing. `Archived` and
- * `ImagesRefused` have no renderer and draw as an unknown entry
- * (ui/Transcript.tsx). */
+ * names a call. Any other kind of entry draws nothing. Each kind here has a
+ * renderer in ui/Transcript.tsx; one added here without a case draws nothing
+ * and reports to the console there. */
 const LEAVES = [
   "User",
   "Ambient",
