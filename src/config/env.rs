@@ -80,6 +80,7 @@ pub struct PromptInputs<'a> {
     context_block: Option<&'a str>,
     role_section: Option<&'a str>,
     unmounted: Option<&'a str>,
+    room: Option<&'a str>,
 }
 
 impl<'a> PromptInputs<'a> {
@@ -94,7 +95,15 @@ impl<'a> PromptInputs<'a> {
             context_block: None,
             role_section: None,
             unmounted: None,
+            room: None,
         }
+    }
+
+    /// The project room the session starts subscribed to (docs/rooms.md), stated by its
+    /// exact name. Frozen into the preamble: a later join or leave does not rewrite it.
+    pub fn with_room(mut self, room: Option<&'a str>) -> Self {
+        self.room = room;
+        self
     }
 
     /// Where the session came from: its creator and its predecessor.
@@ -167,6 +176,7 @@ pub fn system_prompt_parts(inputs: PromptInputs<'_>) -> SystemPrompt {
         context_block,
         role_section,
         unmounted,
+        room,
     } = inputs;
     let mut prompt = String::new();
     // Identity, unconditionally (docs/context.md): an untold model answers "which
@@ -228,6 +238,17 @@ pub fn system_prompt_parts(inputs: PromptInputs<'_>) -> SystemPrompt {
                 " It is a git worktree on branch `{branch}`, made for this session."
             ));
         }
+    }
+    // The starting room (docs/rooms.md): stated by exact name, because a room is joined
+    // by name and the default carries a project digest. It is the *starting*
+    // subscription: the frozen preamble is not rewritten on resume or on a membership
+    // change, and `rooms__list` is where the current set is read.
+    if let Some(room) = room {
+        prompt.push_str(&format!(
+            " You start subscribed to this project's room `{room}`. `rooms__list` shows \
+             the rooms you are in now; `rooms__join`, `rooms__leave`, `rooms__post` and \
+             `rooms__history` take an exact room name."
+        ));
     }
     // How the harness works — `include_str!` keeps the file's trailing newline;
     // trim it so the join is clean.

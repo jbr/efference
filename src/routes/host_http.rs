@@ -37,6 +37,13 @@ pub(crate) use patch::patch_session;
 mod projects;
 pub(crate) use projects::{forget_project, list_projects};
 
+mod rooms;
+pub(crate) use rooms::{
+    disconnect as disconnect_participant, heartbeat as participant_heartbeat,
+    join as participant_join, leave as participant_leave, list as participant_list,
+    messages as participant_messages, post as participant_post, register as register_participant,
+};
+
 pub(crate) fn host_of(conn: &Conn) -> Option<Arc<Host>> {
     conn.shared_state::<Arc<Host>>().map(Arc::clone)
 }

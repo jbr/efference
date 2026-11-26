@@ -254,6 +254,7 @@ mod loop_control;
 mod notifications;
 mod processes;
 mod proposals;
+mod rooms;
 mod state;
 mod title;
 mod turns;
@@ -291,6 +292,9 @@ pub(crate) fn control_routes_with_heartbeat(heartbeat: Duration) -> Router {
         .get("/v1/proposals", proposals::list_proposals)
         .patch("/v1/proposals/:seq", proposals::patch_proposal)
         .put("/v1/title", title::put_title)
+        .get("/v1/rooms", rooms::list)
+        .get("/v1/rooms/:room/messages", rooms::messages)
+        .post("/v1/rooms/:room/messages", rooms::post)
         .get("/v1/state", state::read_state)
         .get("/v1/log", log_reads::read_log_window)
         .get("/v1/transcript", log_reads::read_transcript)
@@ -407,7 +411,7 @@ impl TranscriptQuery {
 /// Unlike [`parse_since`], a value that doesn't parse is rejected rather than ignored: on
 /// a windowed read, a dropped bound silently returns the *whole log*, which is the
 /// failure the window exists to prevent.
-fn parse_u64_param(query: &str, name: &str) -> Result<Option<u64>, String> {
+pub(crate) fn parse_u64_param(query: &str, name: &str) -> Result<Option<u64>, String> {
     query
         .split('&')
         .find_map(|kv| kv.strip_prefix(name)?.strip_prefix('='))

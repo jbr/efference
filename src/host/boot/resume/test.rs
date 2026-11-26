@@ -50,6 +50,7 @@ fn resume_request<'a>(root: &Root, id: &str, registry: &'a InferenceRegistry) ->
         authorization: Default::default(),
         switch: Default::default(),
         host: None,
+        announce_rooms: false,
     }
 }
 

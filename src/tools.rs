@@ -135,6 +135,10 @@ pub enum Provider {
     /// host in-process with the calling session's identity. Mounted only for a
     /// session created on a host.
     Sessions(Box<dyn ControlServer>),
+    /// The room verbs (docs/rooms.md): `rooms__*`, the ephemeral chat rooms. Always
+    /// mounted, so a call the `[tools]` grants do not admit still reaches the
+    /// permission gate with the room it names.
+    Rooms(Box<dyn RoomServer>),
     /// The `lsp` built-ins (docs/tools.md): `lsp__*`, structural-lsp's tools over
     /// the host's shared language servers. Mounted only for a session created on a
     /// host whose config enables them.
@@ -384,7 +388,9 @@ pub mod lsp;
 mod mcp_server;
 mod provider;
 pub mod read_image;
+pub mod rooms;
 mod session_control;
+pub use rooms::{RoomServer, RoomsControl, room_server};
 pub use session_control::{ControlServer, SessionControl, control_server};
 pub mod resources;
 mod toolbox;

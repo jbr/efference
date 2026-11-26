@@ -7,6 +7,7 @@
 //! module imports nothing from the crate, so every one of them can import it
 //! (docs/README.md, *Dependency direction*).
 
+pub mod rooms;
 pub mod sources;
 pub mod tools;
 

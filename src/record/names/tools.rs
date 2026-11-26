@@ -75,6 +75,30 @@ pub const BUILTIN_NAMESPACE: &str = "efference";
 /// The namespace the in-session set is mounted under: `agents__<verb>` (docs/tools.md).
 pub const AGENTS_NAMESPACE: &str = "agents";
 
+/// The namespace the room tools are mounted under in a session: `rooms__<verb>`
+/// (docs/rooms.md). One of efference's own, and always mounted.
+pub const ROOMS_NAMESPACE: &str = "rooms";
+
+/// `rooms__list`: the caller's current room memberships (docs/rooms.md).
+pub const ROOMS_LIST: &str = "rooms__list";
+/// `rooms__join`: subscribe the caller to a room by exact name.
+pub const ROOMS_JOIN: &str = "rooms__join";
+/// `rooms__leave`: drop the caller's subscription.
+pub const ROOMS_LEAVE: &str = "rooms__leave";
+/// `rooms__post`: post to a room the caller is subscribed to.
+pub const ROOMS_POST: &str = "rooms__post";
+/// `rooms__history`: read a bounded page of a joined room's scrollback.
+pub const ROOMS_HISTORY: &str = "rooms__history";
+
+/// Every room tool's wire name, in mount order.
+pub const ROOM_TOOLS: [&str; 5] = [
+    ROOMS_LIST,
+    ROOMS_JOIN,
+    ROOMS_LEAVE,
+    ROOMS_POST,
+    ROOMS_HISTORY,
+];
+
 /// The wire namespace of the language-server tools (`lsp__definition`). One of efference's
 /// own, so it is off unless a `[tools]` entry enables it (`config::BUILTIN_NAMESPACES`).
 pub const LSP_NAMESPACE: &str = "lsp";

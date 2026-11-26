@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::host::boot::test::{Root, codex_registry, drop_boot, request};
-use crate::record::log::Payload;
+use crate::record::log::{Payload, Telemetry};
 
 /// A session left on disk as a host that stopped would leave it: a turn said, and
 /// `archived` when it was archived on purpose.
@@ -82,6 +82,97 @@ async fn a_restarted_host_resumes_what_was_open_and_not_what_was_archived() {
 /// A session that cannot be reopened stays dormant with its reason and the pass goes on;
 /// archiving a resumed session and restarting leaves it dormant, and a resume after that
 /// makes it open again.
+/// Room membership is restored from the log at a resume, not rewritten: a startup restore
+/// joins each recorded room without a presence event, a recorded leave of the default room
+/// stays left, and an explicit resume announces the join.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resume_restores_rooms_without_announcing_a_startup() {
+    let root = Root::new("boot-resume-rooms");
+    let default = crate::record::names::rooms::default_room_name(root.path());
+    left(&root, "startup", None, false, |log| {
+        log.append(
+            1,
+            Payload::Telemetry(Telemetry::RoomJoined {
+                room: "deck".into(),
+            }),
+        )
+        .unwrap();
+    })
+    .await;
+    left(&root, "left", None, false, |log| {
+        log.append(
+            1,
+            Payload::Telemetry(Telemetry::RoomJoined {
+                room: default.clone(),
+            }),
+        )
+        .unwrap();
+        log.append(
+            1,
+            Payload::Telemetry(Telemetry::RoomLeft {
+                room: default.clone(),
+            }),
+        )
+        .unwrap();
+    })
+    .await;
+    left(&root, "explicit", None, true, |log| {
+        log.append(
+            1,
+            Payload::Telemetry(Telemetry::RoomJoined {
+                room: "deck".into(),
+            }),
+        )
+        .unwrap();
+    })
+    .await;
+
+    let host = host_over(&root);
+    assert_eq!(
+        sorted(host.resume_open_sessions().await),
+        ["left", "startup"],
+        "the archived session waits for an explicit resume"
+    );
+    assert_eq!(host.session_rooms("startup"), ["deck"]);
+    let page = host
+        .session_room_history("startup", "deck", None, 50)
+        .unwrap();
+    assert!(
+        page.events.is_empty(),
+        "a startup restore announced a join: {page:?}"
+    );
+    assert!(
+        host.session_rooms("left").is_empty(),
+        "a recorded leave of the default room was rejoined"
+    );
+
+    let server = host_server(&host).await;
+    server
+        .patch("/sessions/explicit")
+        .with_json_body(&serde_json::json!({
+            "state": "active", "cwd": root.path(), "env": {"HOME": "/h"},
+        }))
+        .await
+        .assert_status(200);
+    for _ in 0..200 {
+        if host.session("explicit").is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(host.session("explicit").is_some(), "the resume adopted it");
+    assert_eq!(host.session_rooms("explicit"), ["deck"]);
+    let page = host
+        .session_room_history("explicit", "deck", None, 50)
+        .unwrap();
+    assert!(
+        page.render().contains("joined: session[explicit]"),
+        "an explicit resume announces its join: {}",
+        page.render()
+    );
+    host.swansong().shut_down().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_session_that_fails_to_resume_stays_dormant_and_the_pass_goes_on() {
     let root = Root::new("boot-resume-fail");

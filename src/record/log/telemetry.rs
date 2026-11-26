@@ -85,6 +85,15 @@ pub enum Telemetry {
     /// `to`. Appended when the escalation is accepted, so it precedes the decision that
     /// eventually resolves the call.
     Escalation(Escalation),
+    /// The session subscribed to an ephemeral room, recorded when the join succeeded
+    /// (docs/rooms.md). Together with [`RoomLeft`](Self::RoomLeft) it is the durable
+    /// membership a resume or a host restart rebuilds the in-memory registry from; an
+    /// attempted call that failed or was never permitted records nothing.
+    RoomJoined { room: String },
+    /// The session dropped its subscription to a room, recorded when the leave
+    /// succeeded (docs/rooms.md). A left default stays left: the fold over these two
+    /// records is the membership, so nothing re-adds it on resume.
+    RoomLeft { room: String },
     /// A main-model consolidation check and its disposition (docs/consolidate.md).
     Consolidation {
         from: super::Seq,

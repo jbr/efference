@@ -135,6 +135,12 @@ impl Toolbox {
         self.providers.push(Provider::Sessions(server));
     }
 
+    /// Mount the room verbs (docs/rooms.md), always present: the state is the session's
+    /// own, so a hosted boot builds it here rather than passing one in.
+    pub fn mount_room_server(&mut self, server: Box<dyn RoomServer>) {
+        self.providers.push(Provider::Rooms(server));
+    }
+
     /// Mount the `lsp` built-ins (docs/tools.md) over a session's binding. Mounted before
     /// the first projection, like every provider, so `tools[]` is fixed from turn one.
     pub fn mount_lsp(&mut self, lsp: lsp::Lsp) {

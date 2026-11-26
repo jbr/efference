@@ -9,8 +9,9 @@
 use super::*;
 use crate::record::names::tools::{
     AGENTS_NAMESPACE, ASK, BUILTIN_NAMESPACE, CHECK_INBOX, CONSOLIDATE, KILL_PROCESS,
-    LIST_PROCESSES, LSP_NAMESPACE, NAMESPACE_SEPARATOR, READ_PROCESS, RESOURCES_NAMESPACE, WAIT,
-    WATCH_PROCESS, display_name, is_namespace_glob, is_triage_tool, namespace_glob, namespace_of,
+    LIST_PROCESSES, LSP_NAMESPACE, NAMESPACE_SEPARATOR, READ_PROCESS, RESOURCES_NAMESPACE,
+    ROOM_TOOLS, ROOMS_NAMESPACE, WAIT, WATCH_PROCESS, display_name, is_namespace_glob,
+    is_triage_tool, namespace_glob, namespace_of,
 };
 
 /// The namespaces efference serves itself: [`BUILTIN_NAMESPACE`] for the
@@ -19,11 +20,12 @@ use crate::record::names::tools::{
 /// (`resources__<server>`). No declared server may take their names. All but `resources` are
 /// off unless a `[tools]` entry enables them; a resource tool is on with its server
 /// ([`tool_enabled_by_default`]).
-pub const BUILTIN_NAMESPACES: [&str; 4] = [
+pub const BUILTIN_NAMESPACES: [&str; 5] = [
     BUILTIN_NAMESPACE,
     AGENTS_NAMESPACE,
     LSP_NAMESPACE,
     RESOURCES_NAMESPACE,
+    ROOMS_NAMESPACE,
 ];
 
 /// One `[tools]` entry as written. A field left `None` comes from the namespace's entry, then
@@ -135,10 +137,12 @@ pub fn table_key(wire_name: &str) -> String {
     }
 }
 
-/// The tools the turn loop itself drives (docs/process-monitor.md, docs/consolidate.md):
-/// mounted in every session whatever `[tools]` says, because the loop asks for `consolidate`
-/// and a backgrounded command is read through the process tools. They take a grant like any
-/// other tool, but not `enabled`.
+/// The tools mounted in every session whatever `[tools]` says. The loop drives some of
+/// them itself (docs/process-monitor.md, docs/consolidate.md): it asks for `consolidate`,
+/// and a backgrounded command is read through the process tools. The room verbs are always
+/// present for a different reason (docs/rooms.md): an ungranted `rooms__*` call reaches the
+/// permission spotter with the room it names, rather than disappearing because nothing
+/// mounted the tool. They take a grant like any other tool, but not `enabled`.
 pub fn always_present(wire_name: &str) -> bool {
     [
         CONSOLIDATE,
@@ -151,6 +155,7 @@ pub fn always_present(wire_name: &str) -> bool {
         ASK,
     ]
     .contains(&wire_name)
+        || ROOM_TOOLS.contains(&wire_name)
         || is_triage_tool(wire_name)
 }
 

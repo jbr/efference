@@ -5,9 +5,11 @@
 use super::*;
 use crate::host::entries::Entry;
 use crate::routes::host_http::{
-    catalog_all, catalog_one, create_session, end_session, forget_project, host_of,
-    inference_inventory, list_projects, list_sessions, missing_host, no_such_session,
-    patch_session, preview_session, read_session, report_attention,
+    catalog_all, catalog_one, create_session, disconnect_participant, end_session, forget_project,
+    host_of, inference_inventory, list_projects, list_sessions, missing_host, no_such_session,
+    participant_heartbeat, participant_join, participant_leave, participant_list,
+    participant_messages, participant_post, patch_session, preview_session, read_session,
+    register_participant, report_attention,
 };
 use crate::routes::http::control_routes;
 use trillium::Conn;
@@ -39,6 +41,34 @@ pub(crate) fn host_routes(files: bool) -> impl trillium::Handler {
         // Clients report whether a person is attending (`attention.rs`).
         .post("/attention", report_attention)
         .delete("/projects", forget_project)
+        // An `efference mcp` mount's temporary room identity (docs/rooms.md). These
+        // are host-root, not session-scoped: a mount has no session target.
+        .post("/v1/rooms/participants", register_participant)
+        .post(
+            "/v1/rooms/participants/:participant/heartbeat",
+            participant_heartbeat,
+        )
+        .get("/v1/rooms/participants/:participant", participant_list)
+        .delete(
+            "/v1/rooms/participants/:participant",
+            disconnect_participant,
+        )
+        .post(
+            "/v1/rooms/participants/:participant/rooms/:room/join",
+            participant_join,
+        )
+        .post(
+            "/v1/rooms/participants/:participant/rooms/:room/leave",
+            participant_leave,
+        )
+        .get(
+            "/v1/rooms/participants/:participant/rooms/:room/messages",
+            participant_messages,
+        )
+        .post(
+            "/v1/rooms/participants/:participant/rooms/:room/messages",
+            participant_post,
+        )
         // The wildcard remainder becomes the conn's path, so the control routes
         // match `/v1/…` exactly as they do at a session bind's root.
         //

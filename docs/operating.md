@@ -52,8 +52,9 @@ whether a newer version is out and prints the install command when one is;
   with a one-line error on stderr when the host stops answering; it runs the same
   follower as `wait` and the status streams, so a script or a shell-capable agent reads
   the sequence a `Monitor` would.
-- **`efference mcp`** — the agent verbs, with `wait` in place of `settle`, served as an
-  MCP server over stdin/stdout, and a status stream per agent on loopback (below).
+- **`efference mcp`** — the agent verbs, with `wait` in place of `settle`, and the room
+  verbs, served as an MCP server over stdin/stdout, a status stream per agent on loopback
+  (below), and a follow stream per joined room ([rooms.md](rooms.md)).
   The MCP server also advertises and reads the `efference://models` resource and
   its query template ([model-catalog.md](model-catalog.md)). The verbs are written once as mcplease tools (`src/clients/control_tools.rs` and
   `src/clients/control_tools/`, one file per tool) and listed by three tool sets — the command

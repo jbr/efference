@@ -1,5 +1,6 @@
 //! MCP model discovery backed by the host catalogue (docs/model-catalog.md).
 
+use super::mount::MountState;
 use super::{Control, Executor};
 use crate::inference::catalog::resource::{Query, URI};
 use mcplease::{Resources, types::*};
@@ -16,6 +17,37 @@ fn discovery_params(params: &PaginatedRequestParams) -> Result<(), JsonRpcError>
         ));
     }
     Ok(())
+}
+
+/// The mount's state carries the agent verbs' [`Control`], which the resources read; the
+/// room half is not reachable from a resource URI.
+impl Resources<MountState> for ModelResources {
+    async fn list(
+        &self,
+        state: MountState,
+        params: PaginatedRequestParams,
+        context: RequestContext,
+    ) -> Result<ListResourcesResult, JsonRpcError> {
+        Resources::<Control>::list(self, state.control, params, context).await
+    }
+
+    async fn list_templates(
+        &self,
+        state: MountState,
+        params: PaginatedRequestParams,
+        context: RequestContext,
+    ) -> Result<ListResourceTemplatesResult, JsonRpcError> {
+        Resources::<Control>::list_templates(self, state.control, params, context).await
+    }
+
+    async fn read(
+        &self,
+        state: MountState,
+        params: ReadResourceRequestParams,
+        context: RequestContext,
+    ) -> Result<ReadResourceResult, JsonRpcError> {
+        Resources::<Control>::read(self, state.control, params, context).await
+    }
 }
 
 impl Resources<Control> for ModelResources {

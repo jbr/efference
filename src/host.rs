@@ -8,7 +8,7 @@
 //! routes plus `/sessions/<id>/…`, dispatched into the unchanged control routes
 //! (docs/control-api.md).
 
-use crate::host::runtime::SessionRuntime;
+use crate::host::runtime::{RoomArrival, SessionRuntime};
 use crate::inference::SessionOptions;
 use crate::protocol::sessions::{
     ArchiveOutcome, ArchivedSession, CreateSession, DormantSession, ListedSession, ListedStatus,
@@ -47,6 +47,7 @@ pub mod locks;
 pub(crate) mod occupancy;
 pub(crate) mod permissions;
 pub mod remembered;
+pub mod rooms;
 pub mod runtime;
 pub mod session_ids;
 pub mod slug;
@@ -160,6 +161,11 @@ pub struct Host {
     /// process that serves this host installs it ([`Self::set_session_control`]) before
     /// anything is adopted (`session_control.rs`).
     session_control: std::sync::OnceLock<MountSessionControl>,
+    /// What builds the in-session `rooms__*` server a hosted session mounts
+    /// (docs/rooms.md). The verbs' module sits above the host, so the process that
+    /// serves this host installs it ([`Self::set_room_control`]) before anything is
+    /// adopted.
+    room_control: std::sync::OnceLock<MountRoomControl>,
     /// One lock per MCP server for refreshing its stored grant, shared by the token
     /// store every session here mounts with, so the host's sessions refresh a
     /// server's grant once however many find it expired (docs/mcp-auth.md).
@@ -169,11 +175,18 @@ pub struct Host {
     /// each session's binding releases its interest when its toolbox drops, and
     /// [`serve_host`](crate::listeners::serve::serve_host) stops what remains after the sessions have ended.
     language_servers: Arc<crate::tools::lsp::LanguageServers>,
+    /// The ephemeral rooms (docs/rooms.md): bounded in-memory scrollback, live session
+    /// presence, and the temporary identities of external `efference mcp` mounts. A
+    /// session's durable membership is its log; this is rebuilt from it on adopt.
+    pub(crate) rooms: rooms::Rooms,
 }
 
 /// Installed by the process serving the host ([`Host::set_session_control`])
 /// (docs/tools.md).
 pub type MountSessionControl = fn(&Arc<Host>, String) -> Box<dyn crate::tools::ControlServer>;
+
+/// Installed by the process serving the host ([`Host::set_room_control`]) (docs/rooms.md).
+pub type MountRoomControl = fn(&Arc<Host>, String) -> Box<dyn crate::tools::RoomServer>;
 
 /// What the host keeps per session: the state handlers read, the child
 /// `Swansong` that ends it, and its `/files` view rooted at its own cwd.
@@ -258,8 +271,10 @@ impl Host {
             attention: Arc::default(),
             newer_version: Arc::default(),
             session_control: std::sync::OnceLock::new(),
+            room_control: std::sync::OnceLock::new(),
             mcp_refresh_locks: Default::default(),
             language_servers: crate::tools::lsp::language_servers(),
+            rooms: rooms::Rooms::default(),
         })
     }
 
@@ -372,6 +387,15 @@ impl Host {
             return Err(format!("session {id:?} is already hosted"));
         }
         self.touch_listing();
+        // Restore the session's live room presence from its log (docs/rooms.md). A
+        // creation announces its default join; an explicit resume announces the recorded
+        // memberships; the host's own startup restore adds them silently so reopening
+        // every open session does not flood the scrollback with join lines.
+        let announce = match runtime.room_arrival() {
+            RoomArrival::Created => true,
+            RoomArrival::Resumed { announce } => announce,
+        };
+        self.restore_session_rooms(&session, announce);
         // The link to the supervisor pointer is made for every adopted session, root or
         // not, since the pointer can be set after creation (docs/permissions.md).
         session.link_supervisor(self, id.clone());
@@ -417,6 +441,9 @@ impl Host {
                     done.await;
                 }
             }
+            // Live room presence goes with the session; the recorded membership is the
+            // log's, not the registry's, so a resume restores it (docs/rooms.md).
+            host.session_left_rooms(&id);
             // An end under way on this session has its record written first, and
             // resolves once the entry has gone (`end.rs`).
             host.remove_when_recorded(&id, &departure).await;

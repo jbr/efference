@@ -23,6 +23,7 @@ pub mod discovery;
 pub mod files;
 pub mod inventory;
 pub mod projects;
+pub mod rooms;
 pub mod sessions;
 pub mod sign_in;
 pub mod state;

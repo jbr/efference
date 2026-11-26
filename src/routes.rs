@@ -13,5 +13,6 @@ pub(crate) mod errors;
 pub(crate) mod frames;
 pub(crate) mod host_http;
 pub(crate) mod http;
+pub(crate) mod rooms;
 pub(crate) mod stream;
 pub(crate) mod views;

@@ -487,6 +487,9 @@ impl Masker {
             // Tool definitions are what the tools advertise, the same bytes the
             // provider receives unmasked; nothing in them is read from the environment.
             Payload::Telemetry(Telemetry::Tools { .. }) => {}
+            // A room name, recorded from a tool argument; nothing read from the
+            // environment.
+            Payload::Telemetry(Telemetry::RoomJoined { .. } | Telemetry::RoomLeft { .. }) => {}
             Payload::Telemetry(Telemetry::Consolidation { outcome, .. }) => {
                 self.mask_in_place(outcome);
             }

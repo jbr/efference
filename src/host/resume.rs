@@ -33,6 +33,27 @@ impl Host {
         id: &str,
         body: PatchSession,
     ) -> Result<Resume, ResumeRefused> {
+        self.resume_with(id, body, true)
+    }
+
+    /// [`resume`](Self::resume) for the host's own startup pass: the session's restored room
+    /// memberships are added silently, so reopening every open session does not flood the
+    /// rooms with join lines (docs/rooms.md).
+    pub(crate) fn resume_silently(
+        self: &Arc<Self>,
+        id: &str,
+        body: PatchSession,
+    ) -> Result<Resume, ResumeRefused> {
+        self.resume_with(id, body, false)
+    }
+
+    /// [`resume`](Self::resume) with whether restored room memberships are announced.
+    fn resume_with(
+        self: &Arc<Self>,
+        id: &str,
+        body: PatchSession,
+        announce_rooms: bool,
+    ) -> Result<Resume, ResumeRefused> {
         if !plain_id(id) {
             return Err(ResumeRefused::Refused(format!(
                 "session name {id:?} is not a single plain path segment"
@@ -121,8 +142,15 @@ impl Host {
         let host = Arc::clone(self);
         let preparing = Arc::clone(&starting);
         self.prepare_in_background(&starting, async move {
-            host.prepare_resume(&preparing, session_dir, body, supplied_env, recorded)
-                .await
+            host.prepare_resume(
+                &preparing,
+                session_dir,
+                body,
+                supplied_env,
+                recorded,
+                announce_rooms,
+            )
+            .await
         });
         Ok(Resume::Starting)
     }
@@ -136,6 +164,7 @@ impl Host {
         body: PatchSession,
         supplied_env: Option<crate::config::env_table::EnvSnapshot>,
         recorded: RecordedLineage,
+        announce_rooms: bool,
     ) -> Result<(), String> {
         let id = starting.id().to_string();
         // An omitted environment is established for this session's own directory, on
@@ -157,6 +186,7 @@ impl Host {
                 authorization: authorization_for(starting, body.refuse_authorization),
                 switch: body.switch,
                 host: Some(Arc::clone(self)),
+                announce_rooms,
             },
             &self.locks,
         )

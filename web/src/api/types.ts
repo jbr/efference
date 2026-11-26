@@ -1250,6 +1250,16 @@ export type Telemetry =
       Escalation: Escalation;
     }
   | {
+      RoomJoined: {
+        room: string;
+      };
+    }
+  | {
+      RoomLeft: {
+        room: string;
+      };
+    }
+  | {
       Consolidation: {
         account_bytes: number;
         context: number;

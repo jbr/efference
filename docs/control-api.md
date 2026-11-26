@@ -2065,6 +2065,36 @@ publishes nothing at all — indistinguishable from a hung harness.
 
 ---
 
+### Rooms
+
+The ephemeral chat rooms (docs/rooms.md) answer from two families. Bodies are
+`RoomList`, `RoomEvent`/`RoomHistory`, `RoomPost`, `Posted`, `ParticipantRegistration`
+and `ParticipantTicket` in `src/protocol/rooms.rs`.
+
+Session-scoped, through the selected session's membership:
+
+- `GET /v1/rooms` — the selected session's memberships.
+- `GET /v1/rooms/:room/messages?since=&limit=` — a bounded page; requires membership.
+  No presence events are shown to an operator read.
+- `POST /v1/rooms/:room/messages` — post through that membership, attributed to
+  `operator`; requires membership.
+
+Host-root, for an `efference mcp` mount's temporary participant:
+
+- `POST /v1/rooms/participants` — body `{name, cwd}`; mints the id and auto-joins the
+  registered project's default room.
+- `POST /v1/rooms/participants/:participant/heartbeat` — liveness; answers the current
+  memberships.
+- `GET /v1/rooms/participants/:participant` — memberships.
+- `POST /v1/rooms/participants/:participant/rooms/:room/join` and `.../leave`.
+- `GET /v1/rooms/participants/:participant/rooms/:room/messages?since=&limit=&wait=` —
+  one bounded page; `wait` (capped at 30 s) is a long poll for a non-empty page.
+- `POST /v1/rooms/participants/:participant/rooms/:room/messages` — post as the
+  participant.
+- `DELETE /v1/rooms/participants/:participant` — disconnect; drops every membership.
+
+A non-member or an unknown participant is `403`, a missing room `404`, bad input `400`.
+
 ## Data shapes referenced above
 
 - **`LogEntry`** `{ seq, turn, at, submission_id?, source?, payload }` where

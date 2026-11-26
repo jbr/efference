@@ -8515,6 +8515,48 @@
         },
         {
           "additionalProperties": false,
+          "description": "The session subscribed to an ephemeral room, recorded when the join succeeded\n(docs/rooms.md). Together with [`RoomLeft`](Self::RoomLeft) it is the durable\nmembership a resume or a host restart rebuilds the in-memory registry from; an\nattempted call that failed or was never permitted records nothing.",
+          "properties": {
+            "RoomJoined": {
+              "properties": {
+                "room": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "room"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "RoomJoined"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The session dropped its subscription to a room, recorded when the leave\nsucceeded (docs/rooms.md). A left default stays left: the fold over these two\nrecords is the membership, so nothing re-adds it on resume.",
+          "properties": {
+            "RoomLeft": {
+              "properties": {
+                "room": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "room"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "RoomLeft"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "A main-model consolidation check and its disposition (docs/consolidate.md).",
           "properties": {
             "Consolidation": {

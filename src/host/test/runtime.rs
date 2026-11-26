@@ -55,6 +55,7 @@ pub(super) fn boot(cwd: &Path) -> SessionBoot<StaticSpotter> {
         .unwrap(),
         role: LoadedConfig::default(),
         autonomous: false,
+        room_arrival: RoomArrival::Created,
         capabilities: ModelCapabilities {
             context_length: Some(200_000),
             ..ModelCapabilities::unknown()

@@ -63,6 +63,21 @@ pub struct SessionBoot<S: Spotter> {
     /// When the session's main prefix was abandoned: set by a resume on another main
     /// model, so the session starts cold (docs/resumption.md).
     pub cache_lost_at: Option<crate::record::log::Timestamp>,
+    /// How the session arrives in the host's rooms (docs/rooms.md): a creation announces
+    /// its default join, an explicit resume announces its restored memberships, and the
+    /// host's own startup restore stays silent so it does not flood the rooms.
+    pub room_arrival: RoomArrival,
+}
+
+/// How a session arrives in the room registry, which decides whether its presence is
+/// announced in the scrollback (docs/rooms.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoomArrival {
+    /// A new session: announce the default join its log recorded.
+    Created,
+    /// A reopened session: add its recorded memberships, announcing them only when the
+    /// resume was explicit (`true`) rather than the host's own startup restore (`false`).
+    Resumed { announce: bool },
 }
 
 /// A started session: its state, and the handle that ends it.
@@ -71,6 +86,8 @@ pub struct SessionRuntime {
     swansong: Swansong,
     /// Resolves once the agent loop has returned and its teardown has run.
     outcome: oneshot::Receiver<Result<(), Error>>,
+    /// How the session arrives in the host's rooms (docs/rooms.md).
+    room_arrival: RoomArrival,
 }
 
 impl SessionRuntime {
@@ -105,6 +122,7 @@ impl SessionRuntime {
             keep_scratch,
             triage_prices,
             cache_lost_at,
+            room_arrival,
         } = boot;
         let swansong = parent.child();
         // The keepalive interval, read off the config before it moves into `Session`
@@ -224,6 +242,7 @@ impl SessionRuntime {
             session,
             swansong,
             outcome,
+            room_arrival,
         }
     }
 
@@ -231,6 +250,12 @@ impl SessionRuntime {
     /// shared state and handlers read.
     pub fn session(&self) -> &Arc<Session> {
         &self.session
+    }
+
+    /// How the session arrives in the host's rooms (docs/rooms.md); the host's adopt
+    /// restores its memberships on these terms.
+    pub fn room_arrival(&self) -> RoomArrival {
+        self.room_arrival
     }
 
     /// The handle that ends this session and nothing else: `shut_down()` cancels

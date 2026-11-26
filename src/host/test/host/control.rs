@@ -8,6 +8,7 @@ use mcplease::traits::Tool as _;
 use mcplease::types::RequestContext;
 
 mod follow;
+mod rooms;
 mod stream;
 mod wait;
 

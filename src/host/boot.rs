@@ -271,6 +271,13 @@ async fn prepare_minting(
         worktree_added = Some(added);
     }
 
+    // The project room a new session starts in (docs/rooms.md): only a hosted session has
+    // a registry to join, and the name is derived from the project root so every worktree
+    // of this project shares it. Computed here, before the host moves into the toolbox,
+    // because both the frozen preamble and the log's membership record state it.
+    let room = host
+        .as_ref()
+        .map(|_| crate::record::names::rooms::default_room_name(directories.project()));
     let log_path = session_dir.join(LOG_NAME);
     metadata.effort = effort.clone();
     let mut log = Log::create(&log_path, Some(metadata))?;
@@ -318,7 +325,8 @@ async fn prepare_minting(
                 working: directories.working(),
                 created_branch: worktree_added.as_ref().map(|added| added.branch.as_str()),
             })
-            .with_unmounted(unmounted_section.as_deref()),
+            .with_unmounted(unmounted_section.as_deref())
+            .with_room(room.as_deref()),
     )?;
     let parts::FrozenPreamble {
         identity,
@@ -348,6 +356,17 @@ async fn prepare_minting(
             tools: crate::agent::tool_definitions(&toolbox),
         }),
     )?;
+
+    // The default join is an ordinary membership record (docs/rooms.md): the durable
+    // source a resume folds, and the reason a later leave of the default stays left.
+    if let Some(room) = &room {
+        log.append(
+            0,
+            crate::record::log::Payload::Telemetry(crate::record::log::Telemetry::RoomJoined {
+                room: room.clone(),
+            }),
+        )?;
+    }
 
     if let Some(added) = worktree_added {
         log.append(
@@ -402,6 +421,7 @@ async fn prepare_minting(
         keep_scratch,
         triage_prices,
         cache_lost_at: None,
+        room_arrival: crate::host::runtime::RoomArrival::Created,
     })
 }
 

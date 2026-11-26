@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use efference::clients::control_tools::{Control, Executor, Fallback, cli, mcp, server_config};
+use efference::clients::control_tools::{Control, Executor, Fallback, MountState, cli};
 
 use super::CliResult;
 
@@ -26,20 +26,17 @@ pub(crate) async fn run_cli(tools: cli::Tools, host: PathBuf) -> CliResult {
 
 /// Run `efference mcp`: the agent verbs over newline-delimited JSON-RPC on
 /// stdin/stdout, the transport a harness mounting this server speaks
-/// (docs/operating.md). Nothing is resolved at startup: the host need not be
-/// running yet, and each call names its agent. Every call is spawned,
-/// so a `wait` leaves the others free; the agents the mount watches for `wait`
-/// are this process's, kept until it exits. Returns once stdin closes and every
-/// call has been answered.
+/// (docs/operating.md). Each call names its agent. The room participant is registered
+/// when the handshake reports the client; a host that is not running then leaves the
+/// handshake and the agent verbs unaffected, and the first room call registers instead.
+/// Every call is spawned, so a `wait` leaves the others free; the agents the mount
+/// watches for `wait` are this process's, kept until it exits. Returns once stdin closes
+/// and every call has been answered, then disconnects the participant.
 pub(crate) async fn run_stdio(host: PathBuf) -> CliResult {
-    let state = Control::new(Executor::client(host, Fallback::None), false);
-    let config = server_config();
+    let state = MountState::stdio(host);
     let stdin = async_compat::Compat::new(tokio::io::stdin());
     let stdout = async_compat::Compat::new(tokio::io::stdout());
-    let mut calls = mcplease::calls::<mcp::Tools, _>(stdin, stdout, state, &config);
-    while let Some(call) = calls.next().await {
-        tokio::spawn(call?);
-    }
+    state.serve(stdin, stdout).await?;
     Ok(())
 }
 

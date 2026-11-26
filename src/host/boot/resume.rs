@@ -52,6 +52,10 @@ pub struct ResumeRequest<'a> {
     pub switch: ResumeSwitch,
     /// The hosting host, for the in-session `sessions` mount (docs/tools.md).
     pub host: Option<std::sync::Arc<crate::host::Host>>,
+    /// Whether this resume announces the session's restored room memberships in the
+    /// scrollback (docs/rooms.md): true for an explicit `PATCH {"state":"active"}`, false
+    /// for the host's own startup restore, which must not flood the rooms with joins.
+    pub announce_rooms: bool,
 }
 
 /// Reopen a session: [`prepare`](super::prepare)'s counterpart for a directory that
@@ -92,6 +96,7 @@ async fn resume_minting(
         authorization,
         switch,
         host,
+        announce_rooms,
     } = request;
     assert!(session_dir.is_absolute(), "session dir must be absolute");
     let log_path = session_dir.join(LOG_NAME);
@@ -368,6 +373,9 @@ async fn resume_minting(
             keep_scratch,
             triage_prices,
             cache_lost_at: main_switched.then(Timestamp::now),
+            room_arrival: crate::host::runtime::RoomArrival::Resumed {
+                announce: announce_rooms,
+            },
         },
         options,
     ))

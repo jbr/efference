@@ -41,7 +41,7 @@ pub struct HostExecutor {
 }
 
 impl HostExecutor {
-    pub(super) fn new(host: &Arc<Host>, caller: String) -> Self {
+    pub(crate) fn new(host: &Arc<Host>, caller: String) -> Self {
         Self {
             host: Arc::downgrade(host),
             caller,

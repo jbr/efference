@@ -33,6 +33,7 @@ use crate::record::log::attachment::Arrival;
 use crate::session::submitted::SubmittedTurn;
 
 mod host;
+mod rooms;
 mod transport;
 
 pub use host::SessionRead;

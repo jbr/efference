@@ -87,6 +87,7 @@ async fn resuming_a_session_tightens_an_open_project_base() {
         authorization: Default::default(),
         switch: Default::default(),
         host: None,
+        announce_rooms: false,
     })
     .await
     .expect("the session resumes");

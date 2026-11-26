@@ -400,6 +400,22 @@ pub enum TitleAuthor {
     Operator,
 }
 
+/// The rooms a session's log says it is subscribed to (docs/rooms.md): a fold over the
+/// successful [`Telemetry::RoomJoined`] and [`Telemetry::RoomLeft`] records, in log order.
+/// The default join is an ordinary `RoomJoined`, so a left default stays left and nothing
+/// here re-adds it.
+pub fn room_memberships(entries: &[LogEntry]) -> std::collections::BTreeSet<String> {
+    let mut rooms = std::collections::BTreeSet::new();
+    for entry in entries {
+        if let Payload::Telemetry(Telemetry::RoomJoined { room }) = &entry.payload {
+            rooms.insert(room.clone());
+        } else if let Payload::Telemetry(Telemetry::RoomLeft { room }) = &entry.payload {
+            rooms.remove(room);
+        }
+    }
+    rooms
+}
+
 /// The current title: the text of the last [`Payload::Title`] in `entries`, or
 /// `None` before any was written (docs/session-title.md).
 pub fn latest_title(entries: &[LogEntry]) -> Option<&str> {

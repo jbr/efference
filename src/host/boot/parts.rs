@@ -82,6 +82,11 @@ pub(super) async fn mount_toolbox(inputs: ToolboxInputs<'_>) -> Result<MountedTo
         if let Some(server) = host.session_control_server(session_id) {
             toolbox.mount_control_server(server);
         }
+        // The room verbs (docs/rooms.md): always present, so a call the grants do not
+        // admit still reaches the permission gate with the room it names.
+        if let Some(server) = host.room_control_server(session_id) {
+            toolbox.mount_room_server(server);
+        }
         // The `lsp` built-ins (docs/tools.md), bound at the working directory. Binding
         // starts the project's language servers, so it waits on `enabled` rather than
         // leaving the tools to the filter below.

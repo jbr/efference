@@ -462,6 +462,13 @@ impl Session {
         self.id.as_deref()
     }
 
+    /// The rooms this session's log records it as subscribed to (docs/rooms.md): the fold
+    /// over its successful join and leave records, which a resume or a host restart
+    /// rebuilds the live registry from.
+    pub(crate) fn room_memberships(&self) -> std::collections::BTreeSet<String> {
+        crate::record::log::room_memberships(self.log.lock().unwrap().entries())
+    }
+
     /// The key this session's artifact links are signed under (docs/artifacts.md).
     pub(crate) fn artifact_key(&self) -> &[u8; artifact_links::KEY_BYTES] {
         &self.artifact_key

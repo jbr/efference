@@ -194,6 +194,37 @@ fn telemetry_nests_under_one_key() {
     ));
 }
 
+/// The room membership fold (docs/rooms.md): joins add, leaves remove, in log order, so a
+/// session that left its default room and rejoined another restores exactly that.
+#[test]
+fn room_memberships_fold_join_and_leave_in_log_order() {
+    let entries = vec![
+        LogEntry::new(
+            0,
+            Payload::Telemetry(Telemetry::RoomJoined {
+                room: "proj@00000000".into(),
+            }),
+        ),
+        LogEntry::new(
+            1,
+            Payload::Telemetry(Telemetry::RoomJoined {
+                room: "review".into(),
+            }),
+        ),
+        LogEntry::new(
+            2,
+            Payload::Telemetry(Telemetry::RoomLeft {
+                room: "proj@00000000".into(),
+            }),
+        ),
+        LogEntry::new(3, Payload::user("unrelated")),
+    ];
+    assert_eq!(
+        room_memberships(&entries),
+        std::collections::BTreeSet::from(["review".to_string()])
+    );
+}
+
 /// `scripts/migrate-log-archived.py` appends this exact line to an existing log, so the
 /// serialized form of an `Archived` entry is pinned here.
 #[test]

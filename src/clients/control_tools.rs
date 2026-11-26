@@ -44,6 +44,7 @@ mod host_executor;
 mod instructions;
 mod interrupt;
 mod message;
+mod mount;
 mod notify;
 mod pace;
 mod proposal;
@@ -51,6 +52,7 @@ mod read_image;
 pub mod resources;
 mod results;
 mod review_level;
+mod rooms;
 mod settle;
 mod state;
 mod status;
@@ -78,12 +80,17 @@ pub use host_executor::HostExecutor;
 pub use instructions::{MCP_INSTRUCTIONS, server_config};
 pub use interrupt::Interrupt;
 pub use message::Message;
+pub use mount::{MountState, MountTools};
 pub use notify::Notify;
 pub use pace::Pace;
 pub use proposal::Proposal;
 pub use read_image::Image;
 pub use results::{EntriesResult, ImageResult, StateResult};
 pub use review_level::ReviewLevel;
+pub use rooms::{
+    History as RoomHistoryVerb, Join as RoomJoin, Leave as RoomLeave, List as RoomListVerb,
+    Post as RoomPostVerb, RoomState,
+};
 pub use settle::Settle;
 pub use state::State;
 pub use status::{McpStatus, Status};
@@ -158,6 +165,16 @@ pub fn in_session_server(
     caller: String,
 ) -> Box<dyn crate::tools::ControlServer> {
     crate::tools::control_server(Control::in_session(host, caller))
+}
+
+/// The `rooms__*` verbs a hosted session's toolbox mounts (docs/rooms.md), built over the
+/// host with `caller`'s membership. Installed by the process that serves the host, as the
+/// session-control factory is.
+pub fn in_session_rooms_server(
+    host: &std::sync::Arc<crate::host::Host>,
+    caller: String,
+) -> Box<dyn crate::tools::RoomServer> {
+    crate::tools::room_server(RoomState::in_session(HostExecutor::new(host, caller)))
 }
 
 /// The in-session set, mounted in a session's toolbox as `Provider::Sessions`

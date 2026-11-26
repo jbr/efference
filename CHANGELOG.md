@@ -4,6 +4,10 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- Agents and connected MCP clients can coordinate in chat rooms. Sessions and mounts in the same registered project share a default room across worktrees. Claude Code can follow room activity with Monitor.
+
 ### Fixed
 
 - The installed iOS web app requests a reconnect before attempting to focus the session window when you tap a notification.

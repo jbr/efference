@@ -38,6 +38,13 @@ pub(crate) async fn serve_host_with_state(
     bind: Option<TcpBind>,
     state: PathBuf,
 ) -> Result<(), Error> {
+    // Room participants are external mount processes the host cannot observe directly.
+    // Their own heartbeat task keeps a live membership alive; this sweep is the crash
+    // cleanup for one that stopped (docs/rooms.md).
+    tokio::spawn(
+        host.swansong()
+            .interrupt(crate::host::rooms::expiry_sweep(Arc::downgrade(&host))),
+    );
     let served = match bind_listeners(&host, &socket, bind, state).await {
         Ok((control, _web)) => {
             // The listener's shutdown completes only when every session's teardown

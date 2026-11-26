@@ -293,7 +293,20 @@ does not name `control_tools` either: the process that serves it installs a
 the binary installs `control_tools::in_session_server`), and boot asks the host for the
 server it mounts. A host with none installed boots sessions without the `agents__*` tools.
 The toolbox holds the server over the verbs as a `ControlServer` trait object, the one
-provider whose calls go through a boxed future. The session's model reaches its project's other
+provider whose calls go through a boxed future.
+
+The room verbs (`rooms__list`, `rooms__join`, `rooms__leave`, `rooms__post`,
+`rooms__history`) are a second such set, under `Provider::Rooms`
+(`src/tools/rooms.rs`, docs/rooms.md). Unlike the agents verbs they are always mounted for
+a hosted session, not gated by the `[tools]` table: an ungranted room call reaches the
+spotter like any other action, with the room name in its input. `control_tools::RoomState`
+implements the `RoomsControl` trait both for a session's own toolbox (the host in-process)
+and for an `efference mcp` mount (the participant routes over the control channel); the
+host installs `control_tools::in_session_rooms_server` as its `MountRoomControl`. On a
+mount, `rooms__history` takes `follow`, which answers with a loopback WebSocket URL for
+the room's new posts and presence events — a session says that stream is served by a mount
+([rooms.md](rooms.md), `src/clients/control_tools/rooms/stream.rs`).
+ The session's model reaches its project's other
 sessions by tool call, under namespaced wire names (`agents__message`, `agents__status`,
 `agents__create`). None is granted by default, so the spotter judges each call, apart from three kinds that clear on the fast path: a denying or escalating `decide`, a successor's `archive` of its predecessor, and a supervisor's `archive` of a session it supervises ([permissions.md](permissions.md)). The spotter's request includes the session's supervisor and the sessions it supervises. Acting verbs never block: an in-session caller hears its
 children through its inbox (below) rather than through a waiting call. What a supervising
