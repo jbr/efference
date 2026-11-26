@@ -2388,9 +2388,10 @@ before the gated call is in the tree; both are robustness rather than paths that
 normally render.
 
 Because the affordance sits in the flow rather than pinned, it can be scrolled
-away from. While an `IntersectionObserver` reports the in-flow controls out of
-view — or the file viewer is open, which occludes the surface without moving
-it out of the observer's geometric view (the `covered` prop from `App`; the
+away from. While an `IntersectionObserver` reports the entire in-flow command
+card out of view — or the file viewer is open, which occludes the surface
+without moving it out of the observer's geometric view (the `covered` prop from
+`App`; the
 float renders above the viewer, its jump-to-call link dropped because the
 tail it would land on is behind the viewer) — a **floating gate panel** pins
 above the dock — and it is the one place

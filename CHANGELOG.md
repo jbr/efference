@@ -6,8 +6,9 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Fixed
 
-- Pending questions now appear promptly after tapping a notification in the installed iOS web app, without reopening the session.
+- The installed iOS web app requests a reconnect before attempting to focus the session window when you tap a notification.
 - The web transcript clears completed thinking and command previews when it catches up after a reconnect.
+- Floating permission controls no longer overlap a visible inline command card while scrolling.
 
 ## [2026.11.0] - 2026-11-25
 

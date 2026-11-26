@@ -210,9 +210,9 @@ export function GateSurface({
   // gate — it may be covering text the operator is reading. Expanded again
   // per call.
   const [floatOpen, setFloatOpen] = useState(true);
-  // The in-flow surface is scrolled out of view; the floating panel or cue
-  // stands in for it. It never scrolls on its own — arriving at a decision
-  // is the operator's move to make, not the page's.
+  // The gated entry is scrolled out of view; the floating panel or cue stands
+  // in for it. It never scrolls on its own — arriving at a decision is the
+  // operator's move to make, not the page's.
   const [away, setAway] = useState(false);
   // State rather than a ref: the in-flow surface moves between the column
   // and the call's slot, and the observer has to follow it.
@@ -248,11 +248,17 @@ export function GateSurface({
 
   useEffect(() => {
     if (surface === null) return;
+    // The float stands in for the whole gated card, so the card is what has
+    // to leave the view. Observing only the reason-and-controls box inside it
+    // floated while the card's call block was still on screen — the panel then
+    // covered the visible part of the entry it was lifting. Before the call is
+    // in the transcript the in-flow surface is its own card.
+    const card = surface.closest(".t-entry") ?? surface;
     const observer = new IntersectionObserver(
       ([entry]) => setAway(!entry.isIntersecting),
       { threshold: 0 },
     );
-    observer.observe(surface);
+    observer.observe(card);
     return () => observer.disconnect();
   }, [surface]);
 
