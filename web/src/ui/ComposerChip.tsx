@@ -1,5 +1,6 @@
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
+import { readableOccurrence } from "../api/document.ts";
 import type { ReferenceDefinition } from "../api/types.ts";
 import { ReferenceChip } from "./ComposerReferences.tsx";
 
@@ -20,7 +21,11 @@ export function ComposerChip({
       contentEditable={false}
     >
       <ReferenceChip
-        label={definition.label}
+        label={
+          target.type === "agent"
+            ? readableOccurrence(definition)
+            : definition.label
+        }
         detail={
           target.type === "filesystem"
             ? target.path

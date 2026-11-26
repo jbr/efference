@@ -109,6 +109,36 @@ describe("sent structured Markdown", () => {
     expect(count(html, 'class="attachment-image"')).toBe(1);
   });
 
+  it("keeps a session chip clickable with one @ and the readable spelling for copy", () => {
+    // The composer submits the bare id as the definition's display label; the
+    // chip and the literal fallbacks derive `@session` from the target.
+    const document: UserContent = {
+      content: [
+        { Text: "check " },
+        { Reference: "s" },
+        { Text: ", `" },
+        { Reference: "s" },
+        { Text: "`, and the literal @solid-field." },
+      ],
+      references: {
+        s: {
+          label: "solid-field",
+          target: { type: "agent", session: "solid-field" },
+        },
+      },
+    };
+    const html = renderToStaticMarkup(<SentDocument document={document} />);
+    expect(html).toContain(
+      '<a class="reference-chip" href="/sessions/solid-field/"><span class="reference-chip-label">@solid-field</span></a>',
+    );
+    expect(html).toContain("<code>@solid-field</code>");
+    expect(html).toContain("the literal @solid-field.");
+    // One chip, one @ in it, and no decorative icon beside the label.
+    expect(count(html, 'class="reference-chip"')).toBe(1);
+    expect(html).not.toContain("@@");
+    expect(html).not.toContain("reference-kind");
+  });
+
   it("leaves missing and prototype-name IDs as text, not links or chips", () => {
     const html = render([
       { Text: "Missing: " },

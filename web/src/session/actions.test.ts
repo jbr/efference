@@ -4,6 +4,7 @@
 
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiError } from "../api/http.ts";
+import type { UserContent } from "../api/types.ts";
 import { recallTurn, resolveGate, submitTurn } from "./actions.ts";
 import { pushPendingTurn, Store } from "./store.ts";
 
@@ -122,6 +123,34 @@ test("a send while a question shows names it", async () => {
   await submitTurn(store, "main");
   const body = JSON.parse(fetch.mock.calls[0][1].body as string);
   expect(body.answers).toBe("toolu_q");
+});
+
+test("a structured send keeps its document on the pending echo", async () => {
+  const store = new Store();
+  const document: UserContent = {
+    content: [{ Text: "look at " }, { Reference: "r" }],
+    references: {
+      r: {
+        label: "solid-field",
+        target: { type: "agent", session: "solid-field" },
+      },
+    },
+  };
+  const fetch = vi.fn().mockResolvedValue(
+    json(202, {
+      status: "accepted",
+      submission_id: "x",
+      delivery: "queued",
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  await submitTurn(store, "look at @solid-field", [], document);
+  const posted = JSON.parse(fetch.mock.calls[0][1].body as string);
+  expect(posted.content).toEqual(document.content);
+  expect(posted.references).toEqual(document.references);
+  const pending = store.snapshot().pendingTurns[0];
+  expect(pending.document).toEqual(document);
+  expect(pending.text).toBe("look at @solid-field");
 });
 
 test("a send refused for a pending question shows it and keeps the draft", async () => {

@@ -613,11 +613,15 @@ function StreamingTail({
 
 /** The submitted turns the daemon accepted but has not put on the wire —
  * dimmed, `⋯`-marked echoes after the live tail, re-rendered as committed
- * turns when the matching `User` entry streams back (`session/store.ts`). */
+ * turns when the matching `User` entry streams back (`session/store.ts`). A
+ * structured turn renders its submitted document, so its references are the
+ * same chips the committed turn will show. */
 function PendingTurns({
   pending,
   answering,
   onRecall,
+  workspace,
+  onOpenReference,
 }: {
   pending: PendingTurn[];
   /** An `ask` is pending: what is sent now is its reply, which is never
@@ -625,13 +629,26 @@ function PendingTurns({
    * its next step" (docs/web-client.md). */
   answering: boolean;
   onRecall: (id: string) => void;
+  workspace?: string;
+  onOpenReference?: OpenReference;
 }) {
   return (
     <>
       {pending.map((turn) => (
         <Entry key={`pending:${turn.id}`} label="you" as="user pending">
-          <Markdown>{turn.text}</Markdown>
-          <SentAttachments attachments={turn.attachments} />
+          {turn.document === null ? (
+            <>
+              <Markdown>{turn.text}</Markdown>
+              <SentAttachments attachments={turn.attachments} />
+            </>
+          ) : (
+            <SentDocument
+              document={turn.document}
+              workspace={workspace}
+              onOpenReference={onOpenReference}
+              legacyAttachments={turn.attachments}
+            />
+          )}
           {/* A state, then the one thing to do about it — two pieces, not
               one run of text. */}
           <div className="pending-mark">
@@ -745,6 +762,8 @@ export function TranscriptContent({
         pending={pending}
         answering={ask !== null}
         onRecall={onRecall}
+        workspace={workspace}
+        onOpenReference={onOpenReference}
       />
     </div>
   );

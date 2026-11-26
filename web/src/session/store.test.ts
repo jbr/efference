@@ -570,7 +570,7 @@ describe("pending turns", () => {
     );
     const s = fold(queued, [logFrame(submitted(1, "sub-a", "first"))]);
     expect(s.pendingTurns).toEqual([
-      { id: "sub-b", text: "second", attachments: [] },
+      { id: "sub-b", text: "second", attachments: [], document: null },
     ]);
   });
 
@@ -580,7 +580,7 @@ describe("pending turns", () => {
       logFrame(submitted(1, "sub-other", "someone else's")),
     ]);
     expect(s.pendingTurns).toEqual([
-      { id: "sub-mine", text: "mine", attachments: [] },
+      { id: "sub-mine", text: "mine", attachments: [], document: null },
     ]);
   });
 
@@ -592,7 +592,7 @@ describe("pending turns", () => {
     );
     const once = fold(queued, [logFrame(submitted(1, "sub-2", "go"))]);
     expect(once.pendingTurns).toEqual([
-      { id: "sub-1", text: "go", attachments: [] },
+      { id: "sub-1", text: "go", attachments: [], document: null },
     ]);
     const twice = fold(once, [logFrame(submitted(2, "sub-1", "go"))]);
     expect(twice.pendingTurns).toEqual([]);
@@ -604,7 +604,7 @@ describe("pending turns", () => {
       logFrame(entry(1, { User: [{ Text: "pending" }] })),
     ]);
     expect(s.pendingTurns).toEqual([
-      { id: "sub-x", text: "pending", attachments: [] },
+      { id: "sub-x", text: "pending", attachments: [], document: null },
     ]);
   });
 

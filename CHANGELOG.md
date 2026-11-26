@@ -10,6 +10,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 - The web transcript clears completed thinking and command previews when it catches up after a reconnect.
 - Floating permission controls no longer overlap a visible inline command card while scrolling.
 - The web transcript shows notices when a session is archived or a provider refuses images, instead of showing raw JSON.
+- Session references stay clickable while a sent message is queued, and show a single `@` in completion and the transcript.
 
 ## [2026.11.0] - 2026-11-25
 

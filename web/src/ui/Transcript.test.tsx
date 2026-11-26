@@ -89,6 +89,7 @@ const element = (
       id: `p${i}`,
       text,
       attachments: [],
+      document: null,
     }))}
     ask={over.ask ?? null}
     gatedCall={null}

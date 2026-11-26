@@ -251,6 +251,13 @@ test("click accepts an exact agent and does not send or notify", async () => {
   expect(view.host.querySelector("[role=listbox]")?.textContent).toContain(
     "@exact-agent",
   );
+  const row = view.host.querySelector<HTMLElement>('[role="option"]')!;
+  expect(row.querySelector(".reference-completion-label")?.textContent).toBe(
+    "@exact-agent",
+  );
+  // The label carries the @; the kind adds no second one.
+  expect(row.querySelector(".reference-kind")).toBeNull();
+  expect(row.textContent?.match(/@/g)).toHaveLength(1);
   await act(async () => {
     view.host.querySelector<HTMLButtonElement>('[role="option"]')!.click();
   });

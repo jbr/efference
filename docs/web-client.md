@@ -1345,7 +1345,9 @@ living in `public/`). Runtime matte backgrounds use canvas blobs instead:
 `ui/SentDocument.tsx` renders structured occurrences in committed user turns
 without the composer's remove or access controls. Within the session workspace,
 a filesystem chip reveals its resolved file or directory in the Files sidebar.
-An agent chip links to that session. Non-image attachment chips download the
+An agent chip links to that session. The chip spells the session's `@` once:
+the label carries it and the kind adds no second mark, so copying the chip
+yields `@session`. Non-image attachment chips download the
 file; image thumbnails appear on their own lines at their authored positions,
 with a 100px cap on the longest edge, and open in the attachment lightbox.
 Plain text that spells the same path or handle remains prose. The full chip
@@ -1436,7 +1438,10 @@ renders immediately as a dimmed user turn marked "Queued · the agent reads it a
 its next step", with a Recall link beside it, after the live
 tail, and flips to a committed turn when the matching `User` entry streams
 back — the operator's delivery signal, which matters most across a reconnect,
-when "did that land?" is otherwise unanswerable from the screen. The queue
+when "did that land?" is otherwise unanswerable from the screen. A structured
+turn's echo renders the document it submitted, so its reference chips are
+already the committed turn's chips; a turn with no references keeps the
+readable flat text. The queue
 lives on the session (`pendingTurns`), keyed by the submission id the submit
 action mints and the daemon echoes onto the resulting `User` entry
 (docs/control-api.md), so settling is an exact lookup: the fold drops the

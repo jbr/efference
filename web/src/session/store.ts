@@ -12,6 +12,7 @@ import type {
   ProcessState,
   Spot,
   StreamDelta,
+  UserContent,
 } from "../api/types.ts";
 import type { Frame, TopicValues } from "../api/frames.ts";
 import type { LogEntry, Seq } from "../api/entry.ts";
@@ -111,12 +112,17 @@ export interface Session {
   processCalls: Record<CallId, number>;
 }
 
-/** One queued delivery echo: the submitted text (for display) under the
- * submission id its `User` entry will carry (docs/control-api.md). */
+/** One queued delivery echo: the submitted turn under the submission id its
+ * `User` entry will carry (docs/control-api.md). */
 export interface PendingTurn {
   id: string;
+  /** The submitted text's readable spelling, shown when the turn has no
+   * structured document. */
   text: string;
   attachments: Arrival[];
+  /** The turn's document as submitted, so the echo renders the same reference
+   * chips the committed `User` entry will (docs/web-client.md). */
+  document: UserContent | null;
 }
 
 /** The turns an `ask` handed back to the composer. */
@@ -174,12 +180,16 @@ export function pushPendingTurn(
   id: string,
   text: string,
   attachments: Arrival[] = [],
+  document: UserContent | null = null,
 ): Session {
   if (session.entries.some((e) => e.submission_id === id)) return session;
   if (session.withdrawn.includes(id)) return session;
   return {
     ...session,
-    pendingTurns: [...session.pendingTurns, { id, text, attachments }],
+    pendingTurns: [
+      ...session.pendingTurns,
+      { id, text, attachments, document },
+    ],
   };
 }
 

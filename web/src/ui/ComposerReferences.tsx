@@ -13,16 +13,15 @@ export interface CompletionOption {
   kind: ReferenceKind;
 }
 
+/** The glyph that leads a chip or completion row. A session's label already
+ * spells the readable `@session`, and the sent chip's icon text is not
+ * selectable (`SentDocument.css`), so an `@` here would both duplicate the
+ * label and vanish from copied prose. */
 function Kind({ kind }: { kind: ReferenceKind }) {
+  if (kind === "agent") return null;
   return (
     <span className="reference-kind" aria-hidden="true">
-      {kind === "directory"
-        ? "▱"
-        : kind === "agent"
-          ? "@"
-          : kind === "attachment"
-            ? "↗"
-            : "≡"}
+      {kind === "directory" ? "▱" : kind === "attachment" ? "↗" : "≡"}
     </span>
   );
 }

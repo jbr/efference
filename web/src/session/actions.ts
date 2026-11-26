@@ -77,6 +77,7 @@ export async function submitTurn(
       id,
       document === null ? text : documentReadable(document),
       attachments,
+      document,
     ),
   );
 }
