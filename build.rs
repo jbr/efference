@@ -21,14 +21,23 @@ fn main() {
         }
         Err(e) => {
             eprintln!("Warning: Failed to build theme set: {e}");
-            eprintln!("This is likely because git submodules weren't fetched.");
-            eprintln!("Run: git submodule update --init --recursive");
-            eprintln!("Creating empty theme set as fallback (ferritin will fail at runtime)");
+            eprintln!(
+                "No theme could be loaded from assets/themes, including the bundled default."
+            );
+            eprintln!("The TUI will fail to load a theme.");
             let empty_theme_set = syntect::highlighting::ThemeSet::new();
             generate_themes_module(&empty_theme_set, out_dir);
         }
     }
 }
+
+/// The default theme ships in the tree rather than in an optional submodule, so a
+/// checkout whose theme submodules are uninitialized still has the TUI's default
+/// (`DEFAULT_THEME`) available. It is loaded before the submodule directories; a
+/// submodule that provides the same theme is inserted under the same name later,
+/// so a full checkout keeps the appearance it had.
+const BUNDLED_DEFAULT_DIR: &str = "assets/themes/default";
+const BUNDLED_DEFAULT_THEME: &str = "assets/themes/default/Catppuccin Frappe.tmTheme";
 
 fn build_theme_set() -> Result<syntect::highlighting::ThemeSet, Box<dyn std::error::Error>> {
     use syntect::highlighting::ThemeSet;
@@ -40,26 +49,16 @@ fn build_theme_set() -> Result<syntect::highlighting::ThemeSet, Box<dyn std::err
         return Err("assets/themes directory not found".into());
     }
 
+    // The bundled default theme is not in a submodule and must be present either way.
+    add_theme_file(&mut theme_set, Path::new(BUNDLED_DEFAULT_THEME));
+
     // Load standalone .tmTheme files from the themes directory
     for entry in fs::read_dir(&assets_dir)? {
         let entry = entry?;
         let path = entry.path();
 
         if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("tmTheme") {
-            match ThemeSet::get_theme(&path) {
-                Ok(theme) => {
-                    let theme_name = path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("unknown")
-                        .to_string();
-                    println!("Loaded theme: {theme_name}");
-                    theme_set.themes.insert(theme_name, theme);
-                }
-                Err(e) => {
-                    eprintln!("Warning: Failed to load theme {path:?}: {e}");
-                }
-            }
+            add_theme_file(&mut theme_set, &path);
         }
     }
 
@@ -67,6 +66,12 @@ fn build_theme_set() -> Result<syntect::highlighting::ThemeSet, Box<dyn std::err
     for entry in fs::read_dir(&assets_dir)? {
         let entry = entry?;
         let path = entry.path();
+
+        // Already loaded above. When a submodule provides the same theme, it is
+        // inserted here under the same name and so is the one kept.
+        if path.as_path() == Path::new(BUNDLED_DEFAULT_DIR) {
+            continue;
+        }
 
         if path.is_dir() {
             // Try to load all themes from this directory
@@ -90,6 +95,25 @@ fn build_theme_set() -> Result<syntect::highlighting::ThemeSet, Box<dyn std::err
     }
 
     Ok(theme_set)
+}
+
+/// Load one `.tmTheme` file into `theme_set`, naming it by its file stem. A file
+/// that fails to load is reported and skipped; the build continues with the rest.
+fn add_theme_file(theme_set: &mut syntect::highlighting::ThemeSet, path: &Path) {
+    match syntect::highlighting::ThemeSet::get_theme(path) {
+        Ok(theme) => {
+            let theme_name = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("unknown")
+                .to_string();
+            println!("Loaded theme: {theme_name}");
+            theme_set.themes.insert(theme_name, theme);
+        }
+        Err(e) => {
+            eprintln!("Warning: Failed to load theme {path:?}: {e}");
+        }
+    }
 }
 
 fn generate_themes_module(theme_set: &syntect::highlighting::ThemeSet, out_dir: &Path) {

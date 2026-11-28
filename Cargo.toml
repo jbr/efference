@@ -277,9 +277,9 @@ trillium-client = { version = "0.9.21", features = ["sse", "websockets"] }
 
 [build-dependencies]
 # The theme set is baked at build time from assets/themes/*/*.tmTheme into OUT_DIR
-# (see build.rs, vendored from ferritin). The .tmTheme files come from the git
-# submodules under assets/themes/ — a fresh clone needs
-# `git submodule update --init --recursive` or the build falls back to an empty set.
+# (see build.rs, vendored from ferritin). The default theme is bundled under
+# assets/themes/default/; the other theme collections are git submodules, so a
+# fresh clone without initialized submodules still builds with that default.
 syntect = { version = "5.3", default-features = false, features = [
   "parsing",
   "plist-load",

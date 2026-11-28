@@ -187,7 +187,8 @@ fn resolved(display: TuiConfig) -> Result<TuiConfig> {
 /// Resolve the theme to apply. An explicit name must exist in the built-in set
 /// (or be a `.tmTheme` path) — an unknown one is a hard error listing the
 /// options. With no override, prefer [`DEFAULT_THEME`], falling back to whatever
-/// sorts first if the theme set doesn't include it (e.g. submodules not fetched).
+/// sorts first if the set somehow lacks it; the default is bundled in the source
+/// tree, so only a damaged build reaches that fallback.
 pub(super) fn resolve_theme(theme: Option<String>) -> Result<String> {
     let available = RenderContext::available_themes();
     match theme {

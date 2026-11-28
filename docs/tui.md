@@ -11,6 +11,14 @@ launch; a switch or a hand-off to another session keeps what was read. The host 
 reads it. `dev view` and `dev gallery` take
 `--theme` and `--images` (and `gallery` `--frame-cost`), each overriding its key for one run.
 
+**Built-in themes** are baked into the binary by `build.rs` from the `.tmTheme` files under
+`assets/themes/`. The default, Catppuccin Frappe, is vendored in `assets/themes/default/`
+with its license and provenance, so a checkout whose optional theme submodules are
+uninitialized still builds with the default available. The other themes come from the
+submodule directories and from `efference-lowcontrast.tmTheme` in that directory; when a
+submodule provides the same theme, its copy is inserted later under the same name, so a
+full checkout's appearance is unchanged.
+
 `efference dev gallery` (`tui/gallery.rs`) launches the real TUI on a fixed "one of each element" transcript with no daemon — a live design page that surfaces rendering gaps (literal `~~strike~~`, ordered-lists-as-bullets) the moment you look.
 
 `efference dev view <session>` opens a **recorded** session the same way: the entries come from a session's `log.jsonl` (via `persist::load`, the same decode a live session's entries arrive as) rather than from a daemon's event streams. The session is named — a session id under `.efference/`, a session directory, or a path to a log — and an unresolvable name lists the recent ones rather than opening an empty view. Both offline entry points share one runner (`tui/run.rs`'s `run_offline`), which seeds the event channel and holds every channel far-end for the session's life, so the UI's channels stay open even though no daemon is at their far end.

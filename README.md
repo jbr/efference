@@ -188,7 +188,9 @@ development repository and arrives here with the next publish.
 ## Building
 
 Stable Rust, and pnpm with Node for the web client, which the build compiles into the
-binary. The syntax themes are submodules.
+binary. The default syntax theme is bundled; the other theme collections are
+submodules, and the clone command below fetches them. A clone without
+`--recurse-submodules` still builds with the bundled default.
 
 ```sh
 git clone --recurse-submodules https://github.com/jbr/efference

@@ -8,14 +8,19 @@ use crate::clients::tui::run::{DEFAULT_THEME, resolve_theme};
 
 #[test]
 fn default_prefers_catppuccin_frappe() {
-    // The submodule theme set includes it, so the no-override default is it
-    // (not the sort-first "1337").
+    // The default theme is bundled in the source tree, so the no-override
+    // default is it (not the sort-first "1337") whether or not the optional
+    // theme submodules are initialized.
     assert_eq!(resolve_theme(None).unwrap(), DEFAULT_THEME);
 }
 
 #[test]
 fn a_known_name_passes_through() {
-    assert_eq!(resolve_theme(Some("Nord".into())).unwrap(), "Nord");
+    // A theme in the tree itself, so this holds without the optional submodules.
+    assert_eq!(
+        resolve_theme(Some("efference-lowcontrast".into())).unwrap(),
+        "efference-lowcontrast"
+    );
 }
 
 #[test]
