@@ -41,6 +41,14 @@ addressable — and listed on the `processes` topic — from spawn, and the hand
 is a *property change* on a resource that already exists, never the appearance
 of a new one.
 
+Neither of those runs when the call's future is dropped mid-run: ending a
+session cancels the turn loop, and the tool run is awaited inline in it. So the
+loop holds the foreground id in a drop guard (`ForegroundEntry`, in
+`agent/step/execute.rs`) that the completion path and the detach path each
+release; dropped while still holding the id, it kills the command's process group
+and removes the entry. No drain task owns a foreground entry, so without the guard
+the entry would stay in the running set that teardown waits to empty.
+
 The id has two faces:
 
 - **In prose** — tool results, the triage, `list_processes`, notification sources —
@@ -122,6 +130,14 @@ a group that never leaves the table is blocked in the kernel and no second signa
 can move it — a bounded timer would only choose how long to wait before removing
 scratch out from under a live process. The operator's remaining move is the host's:
 a second shutdown signal ends the process outright.
+
+A foreground command still running when the session ends is the one exception.
+Its entry is gone before teardown starts — the call's drop guard (*Process
+identity*, above) killed its group and removed it as the loop's future was
+dropped — so `reap_all_bg` does not wait for it. Its child handle was dropped
+with the same future, and tokio's orphan queue reaps the leader afterwards;
+nothing awaits that reap, so scratch removal can run while the killed group is
+still in the process table.
 
 ## Spawns are serialized
 

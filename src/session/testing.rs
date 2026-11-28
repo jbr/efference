@@ -11,7 +11,7 @@ use tokio::sync::futures::Notified;
 /// How long a wait may go without its predicate holding before the test fails. A guard
 /// against a wait that cannot succeed, not a bound on how long the awaited event may take:
 /// a wait that succeeds returns at the wake that makes its predicate true, however late.
-const HANG_GUARD: Duration = Duration::from_secs(60);
+pub(crate) const HANG_GUARD: Duration = Duration::from_secs(60);
 
 /// How often [`Session::poll_until`] and `Host::poll_until` read their predicate when no
 /// signal has woken it.

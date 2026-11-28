@@ -1,12 +1,16 @@
 //! Session runtimes stop independently inside one process (docs/control-channel.md).
 
+use super::upstream_hold::start;
 use super::*;
 use crate::curation::spotter::StaticSpotter;
 use crate::curation::triage::Triager;
 use crate::host::runtime::{SessionBoot, SessionRuntime};
 use crate::inference::api::ModelCapabilities;
+use crate::inference::testing::upstream::{Canned, ScriptedUpstream, end_turn, tool_call};
 use crate::platform::spawn::group_alive;
 use crate::record::log::{Provider, Stance};
+use crate::session::submitted::SubmittedTurn;
+use crate::session::testing::HANG_GUARD;
 use std::path::Path;
 use trillium_tokio::Swansong;
 
@@ -171,6 +175,57 @@ async fn one_runtime_stops_without_touching_its_sibling() {
     );
     assert!(!roots.0.join("two/scratch").exists());
     two.finished().await.unwrap();
+}
+
+/// **Ending a session mid-call ends its foreground command.** The session ends while a
+/// foreground `bash` call is still running, so the loop's future is dropped inside the
+/// call and neither of the call's own exits (its result, a detach) runs. Teardown waits
+/// for the process monitor's running set to empty, so it completes only if the call's
+/// entry guard killed the command's group and removed its entry (docs/process-monitor.md).
+/// Teardown does not wait for this command's reap, which tokio performs once the child
+/// handle is dropped, so the group's absence is polled for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ending_a_session_mid_call_ends_its_foreground_command() {
+    let upstream = ScriptedUpstream::new(|n| match n {
+        0 => Canned::stream(tool_call("toolu_1", "bash", r#"{"command":"sleep 600"}"#)),
+        _ => Canned::stream(end_turn()),
+    });
+    let (_host, runtime, dir) = start(&upstream).await;
+    let session = Arc::clone(runtime.session());
+    session.submit_turn(SubmittedTurn::new("go", "s1"));
+    let foreground = || {
+        session
+            .process_states()
+            .into_iter()
+            .find(|process| !process.background)
+            .and_then(|process| process.pid)
+    };
+    session
+        .wait_until("the foreground command is registered", || {
+            foreground().is_some()
+        })
+        .await;
+    let pgid = foreground().unwrap();
+    assert!(group_alive(pgid));
+
+    let ended = tokio::time::timeout(HANG_GUARD, runtime.swansong().shut_down()).await;
+    assert!(
+        ended.is_ok(),
+        "teardown did not complete; the process monitor holds {:?}",
+        session.process_states()
+    );
+    assert!(
+        session.process_states().is_empty(),
+        "the foreground entry was removed"
+    );
+    assert!(
+        !dir.path().join("scratch").exists(),
+        "scratch removed at end"
+    );
+    session
+        .poll_until("the command's process group is gone", || !group_alive(pgid))
+        .await;
+    runtime.finished().await.unwrap();
 }
 
 /// A `first-turn` config makes the harness submit the opening turn when the

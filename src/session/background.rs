@@ -381,6 +381,11 @@ impl Session {
     /// offer: a group that never leaves the table is blocked in the kernel, and
     /// no second signal from anywhere can move it. The operator's own recourse
     /// is the host's — a second shutdown signal ends the process outright.
+    ///
+    /// No drain task owns a *foreground* entry, so this would wait on one
+    /// forever. At teardown none is left: the loop's future has been dropped,
+    /// and the call's drop guard killed and removed its entry
+    /// (docs/process-monitor.md).
     pub async fn reap_all_bg(&self) {
         loop {
             // Registered before the check: `notify_waiters` stores no permit, so

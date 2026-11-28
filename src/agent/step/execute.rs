@@ -191,9 +191,8 @@ async fn run_foreground<F: Frontend>(
     // chunk sink feeds the process monitor's capture alongside the live stream —
     // which is what lets `GET /processes/:id/output` seed a cold-opened
     // client mid-run, and what makes the handoff below a property flip
-    // rather than a re-registration. A `Mutex` (not a `Cell`) so the loop
-    // future stays `Send`.
-    let fg_id = std::sync::Mutex::new(None::<u64>);
+    // rather than a re-registration.
+    let fg = ForegroundEntry::new(shared);
     let command = call
         .input
         .get("command")
@@ -210,11 +209,10 @@ async fn run_foreground<F: Frontend>(
             call,
             frontend.interrupted(),
             |pgid| {
-                *fg_id.lock().unwrap() =
-                    Some(shared.register_foreground(command, pgid, Some(spawning_call)));
+                fg.hold(shared.register_foreground(command, pgid, Some(spawning_call)));
             },
             |chunk| {
-                if let Some(id) = *fg_id.lock().unwrap() {
+                if let Some(id) = fg.id() {
                     shared.push_process_chunk(id, chunk);
                 }
                 shared.publish_delta(StreamDelta::ToolOutput {
@@ -237,7 +235,7 @@ async fn run_foreground<F: Frontend>(
             // telemetry row, which is where a foreground process's
             // ordinal survives the removal (docs/process-monitor.md).
             let mut process_handle = None;
-            if let Some(id) = fg_id.lock().unwrap().take() {
+            if let Some(id) = fg.release() {
                 process_handle = Some(process_monitor::handle(id));
                 shared.conclude_foreground(id);
             }
@@ -252,10 +250,8 @@ async fn run_foreground<F: Frontend>(
         // `tool_use` with a handoff result (`is_error: false`; unlike Ctrl-C, the
         // command wasn't lost, it moved).
         bash::Outcome::Detached(detached) => {
-            let id = fg_id
-                .lock()
-                .unwrap()
-                .take()
+            let id = fg
+                .release()
                 .expect("a detach only reaches a spawned (registered) command");
             let auto_after = detached.auto_after;
             let handle = shared.adopt_background(*detached, id);
@@ -265,6 +261,58 @@ async fn run_foreground<F: Frontend>(
                 process_handle: Some(handle.clone()),
                 ..Acquired::of(RawResult::text(detach_message(auto_after, &handle)))
             }
+        }
+    }
+}
+
+/// A foreground command's process-monitor entry, killed and removed unless the call
+/// concludes or adopts it (docs/process-monitor.md).
+///
+/// Dropping this with the entry still held kills the command's process group and
+/// removes the entry. That is what ends the command when the loop's future is dropped
+/// mid-call: ending a session cancels the loop, and a future dropped mid-flight never
+/// runs the `Done` or `Detached` arm of [`run_foreground`]. A running entry left in the
+/// registry would keep teardown's `reap_all_bg` waiting for a reap that no drain task is
+/// there to report. The `Mutex` (not a `Cell`) keeps the loop future `Send`.
+struct ForegroundEntry<'a> {
+    shared: &'a Session,
+    id: std::sync::Mutex<Option<u64>>,
+}
+
+impl<'a> ForegroundEntry<'a> {
+    fn new(shared: &'a Session) -> Self {
+        Self {
+            shared,
+            id: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// Hold the id the spawn hook minted.
+    fn hold(&self, id: u64) {
+        *self.id.lock().unwrap() = Some(id);
+    }
+
+    /// The held id, once the command has spawned.
+    fn id(&self) -> Option<u64> {
+        *self.id.lock().unwrap()
+    }
+
+    /// Stop managing the entry, for a call that concludes or adopts it itself.
+    fn release(&self) -> Option<u64> {
+        self.id.lock().unwrap().take()
+    }
+}
+
+impl Drop for ForegroundEntry<'_> {
+    fn drop(&mut self) {
+        let id = self
+            .id
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(id) = id {
+            self.shared.kill_process(id);
+            self.shared.conclude_foreground(id);
         }
     }
 }
