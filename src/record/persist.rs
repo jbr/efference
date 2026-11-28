@@ -23,11 +23,13 @@
 //! to a `seq` space somebody else owns.
 //!
 //! A log has one writer. Every sink holds an **exclusive lock** on its file for
-//! as long as it is open — taken by [`Log::create`] and by [`Log::open`],
-//! released by [`Log::close`] or when the `Log` drops — and an existing lock is refused rather than
-//! waited on, so two writers (in one host or in two) cannot interleave their
-//! appends into one `seq` space. Reading a log takes no lock, so a session
-//! running somewhere else can still be read.
+//! as long as it is open — taken by [`Log::create`] and by [`Log::open`], and
+//! released by [`Log::close`] and by the `Log`'s `Drop`, which unlock the file
+//! explicitly rather than leave it to the descriptor's close (a child forked
+//! while the log is open holds a duplicate of the descriptor until it execs). An
+//! existing lock is refused rather than waited on, so two writers (in one host
+//! or in two) cannot interleave their appends into one `seq` space. Reading a
+//! log takes no lock, so a session running somewhere else can still be read.
 //!
 //! [`header`] holds the header and metadata types, [`read`] the strict
 //! read-only loader, [`open`] the writable reopen, [`error`] what either can
@@ -86,7 +88,7 @@ fn writer_lock(file: &File) -> Result<(), LockRefused> {
 /// `end` are then of unknown extent, so later appends are refused before writing
 /// anything; only reopening the log repairs the tail (docs/log-and-projection.md).
 struct Sink {
-    /// The log file, holding the writer lock for as long as the sink lives.
+    /// The log file, holding the writer lock until [`Sink::teardown`] releases it.
     file: File,
     /// The offset just past the last complete line, which is where the next
     /// append begins and where a failed one is cut back to.
@@ -116,6 +118,18 @@ impl Sink {
             #[cfg(test)]
             inject_rollback_failure: false,
         })
+    }
+
+    /// Release the writer lock. Nothing is buffered, so this is the whole of a
+    /// teardown.
+    ///
+    /// Closing the descriptor would not be enough on its own: a child forked
+    /// while the log is open holds a duplicate of it until it execs, and the
+    /// `flock` stays held while any duplicate is open. `File::unlock` is what
+    /// releases the lock with such a child still holding its copy
+    /// (docs/log-and-projection.md).
+    fn teardown(&mut self) -> io::Result<()> {
+        self.file.unlock()
     }
 
     /// Write one complete line, or leave the file as it was.
@@ -211,9 +225,9 @@ impl std::error::Error for RollbackFailed {
 /// so those non-deterministic inputs never leak toward the wire (docs/log-and-projection.md).
 pub struct Log {
     entries: Vec<LogEntry>,
-    /// The JSONL sink, which also holds the file's exclusive writer lock: the
-    /// lock lives on the `File` inside it, so dropping the `Log` (or [`Log::close`])
-    /// releases it.
+    /// The JSONL sink, which also holds the file's exclusive writer lock.
+    /// [`Log::close`] and the `Log`'s `Drop` take the sink and unlock the file;
+    /// taking it leaves `None` behind, so the lock cannot be released twice.
     sink: Option<Sink>,
     /// Set by [`Log::close`]: the session has ended, and an append is an error
     /// rather than an entry that reaches memory and no file.
@@ -402,17 +416,42 @@ impl Log {
     /// calls this, so a log can be reopened as soon as its session has ended
     /// even while a reader (an SSE stream, a handler) still holds the session.
     /// The entries stay readable; appends after it fail.
-    pub fn close(&mut self) {
+    ///
+    /// An error is the platform refusing the unlock. The sink is still done with
+    /// either way: it is taken (so a `Drop` that runs later cannot unlock again)
+    /// and dropped, which closes the descriptor. A poisoned sink's tail is left
+    /// for `open`'s repair, exactly as a killed writer's would be.
+    pub fn close(&mut self) -> io::Result<()> {
         self.closed = true;
-        // Nothing is buffered: each append wrote its line through. Dropping the
-        // sink closes the file and releases its lock. A poisoned sink's tail is
-        // left for `open`'s repair, exactly as a killed writer's would be.
-        drop(self.sink.take());
+        self.release()
+    }
+
+    /// Take the sink and release its lock. Taking it first is what keeps the
+    /// unlock from running twice: afterwards this `Log` holds no descriptor, so
+    /// its `Drop` has nothing to unlock — and could not unlock a descriptor that
+    /// a later `Log` has since acquired in its place.
+    fn release(&mut self) -> io::Result<()> {
+        match self.sink.take() {
+            Some(mut sink) => sink.teardown(),
+            None => Ok(()),
+        }
     }
 
     /// Whether [`close`](Self::close) has run.
     pub fn is_closed(&self) -> bool {
         self.closed
+    }
+}
+
+impl Drop for Log {
+    fn drop(&mut self) {
+        // The lock is released by an explicit unlock rather than left to the
+        // descriptor's close, which a forked child's inherited copy would keep
+        // from releasing. `Drop` cannot return, so a refused unlock is logged;
+        // after `close` the sink is already gone and this does nothing.
+        if let Err(error) = self.release() {
+            log::warn!("log: could not release the writer lock on drop: {error}");
+        }
     }
 }
 

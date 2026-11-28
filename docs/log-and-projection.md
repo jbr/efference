@@ -633,15 +633,23 @@ implies; it takes it so that every sink holds one.
 
 A log has one writer, including across host processes. `Log::create` and
 `Log::open` each take an exclusive advisory lock (`File::try_lock`) on the file
-and hold it until the log is closed — the lock rides on the `File` the sink
-owns, so it is released when the sink goes.
-`Log::close` drops the sink explicitly, and an archive calls it once its last
-append (the worktree retirement) has landed: a `Session` can outlive its
-teardown in whatever still holds it (an open SSE stream, a handler), and the
-lock must not, or a resume right after the archive is refused. A closed log
-keeps its entries for those readers and refuses appends; the SSE streams end
-once they have delivered every entry. Dropping a `Log` that was never closed
-releases the lock the same way.
+and hold it until the log is closed. The lock is released by an explicit
+`File::unlock`, reached through `Log::close` and through the `Log`'s `Drop`.
+Closing the descriptor is not enough on its own: a child forked while the log is
+open holds a duplicate of it until it execs, and the `flock` stays held while any
+duplicate is open, so a child forked just before teardown can refuse the reopen
+that follows. The unlock is what lets the next writer in even while such a child
+still holds its copy.
+
+An archive calls `Log::close` once its last append (the worktree retirement) has
+landed: a `Session` can outlive its teardown in whatever still holds it (an open
+SSE stream, a handler), and the lock must not, or a resume right after the
+archive is refused. `close` takes the sink before unlocking it, so a `Drop` that
+runs afterwards finds nothing to release and cannot unlock a descriptor a later
+log has since acquired. A closed log keeps its entries for those readers and
+refuses appends; the SSE streams end once they have delivered every entry.
+Dropping a `Log` that was never closed unlocks the same way, and logs a warning
+if the platform refuses.
 
 A held lock is refused rather than waited on: the second caller is told which
 log is in use (`OpenError::Held`, and an `io::Error` of kind `WouldBlock` from

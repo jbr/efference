@@ -373,3 +373,65 @@ fn appends_after_open_are_masked_like_any_other() {
 
     std::fs::remove_file(&path).unwrap();
 }
+
+/// The writer lock is released by an explicit unlock, not by the descriptor
+/// being closed: a child forked while the log is open holds a duplicate of the
+/// sink's descriptor until it execs, and the lock stays held while that duplicate
+/// is open, so closing this process's copy alone would leave the log held. A
+/// duplicated descriptor stands in for the child's — the same file description,
+/// and the same lock — without a fork or a scheduling race
+/// (docs/log-and-projection.md, process/testing.md).
+#[cfg(unix)]
+#[test]
+fn teardown_unlocks_a_log_a_duplicated_descriptor_still_holds() {
+    let path = temp_path("inherited-descriptor");
+    let mut log = Log::create(&path, None).unwrap();
+    log.append(0, Payload::user("before teardown")).unwrap();
+    // What the child holds: another descriptor on the same open file
+    // description, which is what the flock is attached to.
+    let inherited = log.sink.as_ref().unwrap().file.try_clone().unwrap();
+
+    let Err(error) = Log::open(&path) else {
+        panic!("a live writer's lock must be refused");
+    };
+    assert!(matches!(error, OpenError::Held { .. }), "{error:?}");
+
+    log.close().unwrap();
+    assert_eq!(
+        entry_lines(&path).len(),
+        1,
+        "close leaves the last entry in the file"
+    );
+    let mut reopened = Log::open(&path)
+        .expect("close unlocks the file while the duplicated descriptor stays open");
+    assert_eq!(reopened.log.entries().len(), 1, "the entry reopens");
+    let seq = reopened
+        .log
+        .append(0, Payload::user("after close"))
+        .unwrap();
+    assert_eq!(seq, 1, "the reopened log continues the sequence");
+
+    // The same unlock is reached when a log is dropped without an explicit
+    // close, and the child's descriptor is open there too.
+    let inherited_again = reopened
+        .log
+        .sink
+        .as_ref()
+        .unwrap()
+        .file
+        .try_clone()
+        .unwrap();
+    let Err(error) = Log::open(&path) else {
+        panic!("the reopened log holds the lock while it lives");
+    };
+    assert!(matches!(error, OpenError::Held { .. }), "{error:?}");
+
+    drop(reopened);
+    let reopened_again = Log::open(&path).expect("drop unlocks the file as close does");
+    assert_eq!(reopened_again.log.entries().len(), 2);
+
+    drop(reopened_again);
+    drop(inherited);
+    drop(inherited_again);
+    std::fs::remove_file(&path).unwrap();
+}

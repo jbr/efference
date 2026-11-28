@@ -111,7 +111,15 @@ impl Session {
     /// be resumed at once, and wake SSE tailers so their streams end once they have
     /// delivered every entry. Readers still holding the session keep its entries.
     pub(crate) fn close_log(&self) {
-        self.log.lock().unwrap().close();
+        let outcome = self.log.lock().unwrap().close();
+        if let Err(error) = outcome {
+            // Nothing is buffered, so the only thing close can fail on is the
+            // unlock itself; a log whose lock stays held refuses the resume the
+            // close exists to allow.
+            self.warn(format_args!(
+                "could not release the session log's writer lock at teardown: {error}"
+            ));
+        }
         self.appended.notify_waiters();
     }
 
