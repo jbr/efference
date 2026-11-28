@@ -29,6 +29,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 - A `cmd` or `op://` entry in `[env]` can no longer hang session creation, resume or a config edit when a process it starts keeps its output open. The 120-second limit now covers the output as well as the command, and the error names the cause; a background process with its output redirected keeps running.
 - A secret printed by a running background process is masked in what triage is shown, as it already was in the session log.
 - A secret in a stdio MCP server's `env` table is masked in the session log when its name matches a mask rule such as `*_TOKEN`, as the same value under `[env]` already was.
+- macOS builds from source, which store secrets through the `security` tool, refuse a secret containing a line break or one too long for a single `security` command line, with an explanation, instead of storing it cut short.
 - Source builds include the default TUI theme even when the optional theme submodules are not initialized.
 - Ordinary messages from connected MCP clients reach sessions waiting on a question as inbox notes, without answering the question. The tool instructions now name the `text` argument.
 

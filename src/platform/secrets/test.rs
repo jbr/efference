@@ -89,9 +89,54 @@ fn a_store_that_cannot_be_opened_fails_the_operation_that_needed_it() {
 fn security_script_quotes_the_value_as_one_word() {
     let script = security_script("inference:a", r#"sk-"x"\y $z 'q' `w`"#);
     assert_eq!(
-        script,
-        "add-generic-password -U -s \"efference\" -a \"inference:a\" -w \"sk-\\\"x\\\"\\\\y $z 'q' `w`\"\n"
+        script.as_deref(),
+        Ok(
+            "add-generic-password -U -s \"efference\" -a \"inference:a\" -w \"sk-\\\"x\\\"\\\\y $z 'q' `w`\"\n"
+        )
     );
+}
+
+/// A line break or NUL in the name or the value would end the command line (or truncate
+/// it) and run the rest as another `security` command, so none is accepted.
+#[test]
+fn security_script_refuses_line_breaks_and_nul() {
+    for bad in ["a\nb", "a\rb", "a\0b", "\n"] {
+        let in_value = security_script("inference:a", bad).unwrap_err();
+        assert!(
+            in_value.contains("the value contains a line break"),
+            "{in_value}"
+        );
+        let in_name = security_script(bad, "value").unwrap_err();
+        assert!(
+            in_name.contains("the name contains a line break"),
+            "{in_name}"
+        );
+        // The refusal never repeats the text it refused.
+        assert!(!in_value.contains(bad) && !in_name.contains(bad));
+    }
+}
+
+/// `security -i` runs a line past [`SECURITY_LINE_LIMIT`] bytes as two commands, the first
+/// cut inside the value, so a script over the limit is refused with its size and the limit,
+/// and one exactly at the limit is accepted. Quotes count twice: each becomes `\"`.
+#[test]
+fn security_script_refuses_a_line_past_the_limit() {
+    let fixed = security_script("inference:a", "").unwrap().len();
+    let fits = "x".repeat(SECURITY_LINE_LIMIT - fixed);
+    let script = security_script("inference:a", &fits).unwrap();
+    assert_eq!(script.len(), SECURITY_LINE_LIMIT);
+
+    let error = security_script("inference:a", &format!("{fits}x")).unwrap_err();
+    assert!(
+        error.contains("4096 bytes") && error.contains("4095 bytes per line"),
+        "{error}"
+    );
+
+    // A JSON grant's quotes are escaped, so the line is longer than the value.
+    let json = "\"k\":\"v\",".repeat(400);
+    assert!(json.len() < SECURITY_LINE_LIMIT);
+    let error = security_script("mcp:server", &json).unwrap_err();
+    assert!(error.contains("bytes per line"), "{error}");
 }
 
 /// A real keychain round trip through `security`, on macOS only. The item is

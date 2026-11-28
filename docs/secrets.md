@@ -50,7 +50,18 @@ table (`~/.efference/config.toml`), which its caller reads and hands it
   what every build shares: an item `security` wrote, `security` reads with no
   prompt. Writes go through `security -i`, which takes its command on stdin, so
   a value never sits on a command line. `find-generic-password` exiting 44 is
-  "no such item".
+  "no such item". `security -i` reads its input in 4096-byte buffers and runs a
+  longer line as two commands: the add is cut inside its `-w` word and still runs,
+  storing the shortened value, and the remainder runs as an unknown command. A
+  newline or carriage return ends the command line, and a NUL can truncate it. So
+  `set` refuses a name or value holding `\n`, `\r` or NUL, and a command line over
+  4095 bytes (newline included), before it starts `security`; the error states the
+  reason and, for length, the size and the limit. Each `"` and `\` in a value
+  takes two bytes on the line, so the limit for a JSON item (`mcp:<server>`, `oauth:<connection>`)
+  is a little under 4 KB of JSON. A refused write on a sign-in or an `oauth:`
+  refresh is returned to the caller; an MCP grant's refresh keeps the new tokens in
+  memory for the session and logs the refusal at warn level, so the next session
+  signs in again.
 - **Linux** — Secret Service in-process over zbus. Nothing there binds an item
   to the binary, so the choice does not arise.
 

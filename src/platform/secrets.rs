@@ -401,7 +401,7 @@ mod security_cli {
     /// the tool a value without putting it on a command line. `-U` updates an
     /// existing item in place.
     pub fn set(name: &str, value: &str) -> Result<(), String> {
-        let script = super::security_script(name, value);
+        let script = super::security_script(name, value)?;
         let mut child = crate::platform::spawn::std(
             Command::new("security")
                 .arg("-i")
@@ -452,16 +452,42 @@ mod security_cli {
     }
 }
 
+/// The most bytes `security -i` takes as one line, newline included. It reads its input in
+/// 4096-byte buffers, which hold 4095 bytes of text, and runs what is left over as a further
+/// command line: an add cut inside its `-w` word still runs, with the shortened value, and
+/// the rest is run as an unknown command (docs/secrets.md).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const SECURITY_LINE_LIMIT: usize = 4095;
+
 /// The `security -i` command line that stores `value` under `name`. Double
 /// quotes delimit a word in that parser, with backslash escaping the quote and
-/// itself; nothing else is interpreted.
+/// itself; nothing else is interpreted. A name or value holding a line break or
+/// NUL, or a line longer than [`SECURITY_LINE_LIMIT`] bytes, has no faithful
+/// spelling as one line, so it is refused (docs/secrets.md).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn security_script(name: &str, value: &str) -> String {
+fn security_script(name: &str, value: &str) -> Result<String, String> {
+    for (what, text) in [("name", name), ("value", value)] {
+        if text.contains(['\n', '\r', '\0']) {
+            return Err(format!(
+                "the {what} contains a line break or NUL byte, which `security -i` cannot \
+                 take inside one command line"
+            ));
+        }
+    }
     let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
-    format!(
+    let script = format!(
         "add-generic-password -U -s {} -a {} -w {}\n",
         quote(SERVICE),
         quote(name),
         quote(value)
-    )
+    );
+    if script.len() > SECURITY_LINE_LIMIT {
+        return Err(format!(
+            "the `security -i` command for this item is {} bytes and `security -i` reads at \
+             most {SECURITY_LINE_LIMIT} bytes per line, so a longer line would store a value \
+             cut short",
+            script.len()
+        ));
+    }
+    Ok(script)
 }
