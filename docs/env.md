@@ -364,6 +364,18 @@ Touch ID) one predictable interaction at session open rather than a block inside
 a turn, and it means the config edit that re-adopts an unchanged reference does
 not prompt again.
 
+**A resolution command is bounded.** The command leads its own process group, and
+one 120-second deadline from the spawn covers both the shell's exit and the end of
+its stdout and stderr pipes. The wait runs synchronously behind session creation,
+resume and config-edit adoption, so a descendant that keeps a pipe open cannot be
+allowed to extend it. When the deadline passes, the group is killed and the
+reference fails: with "did not finish … and was killed" when the shell was still
+running, and with a message naming the descendant's open output when the shell had
+exited. A command whose pipes close before the deadline is not followed by a kill,
+so `sleep 600 >/dev/null 2>&1 &` inside a `cmd` keeps running after the value is
+read. A process that left the group (`setsid`) is not killed; the reader thread
+waiting on its pipe is detached after a short grace period instead of waited for.
+
 **Failure is loud.** At boot, an unresolvable reference fails creation with the
 reference string in the error (a pointer is safe to print). At config-edit time
 the failure is announced to the session on its own notification slot, with the

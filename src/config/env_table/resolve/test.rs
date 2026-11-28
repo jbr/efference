@@ -186,3 +186,169 @@ fn a_command_that_outlives_the_timeout_is_killed() {
     .unwrap_err();
     assert!(error.contains("did not finish"), "{error}");
 }
+
+// ------------------------------------------- the real runner and its descendants
+//
+// These run real processes against a real, short deadline: the subject is what the
+// runner does when the deadline passes while a descendant holds a pipe, which no
+// paused clock or scripted upstream reaches (process/testing.md). Each test asserts a
+// lower bound on the elapsed time (the runner waited for the deadline rather than
+// failing early) and an upper bound far below the 600 s the descendants would hold
+// the pipe for. What a process's death waits on — the kernel delivering SIGKILL and
+// the init process reaping an orphan — nothing signals, so `wait_gone` polls it
+// under one long hang guard that names what it waited for.
+
+const SHORT: Duration = Duration::from_millis(1500);
+
+/// Far above the deadline plus the reader grace, far below the descendants' 600 s.
+const PROMPT: Duration = Duration::from_secs(20);
+
+fn run_in(
+    dir: &std::path::Path,
+    command: &str,
+    timeout: Duration,
+) -> (Result<String, String>, Duration) {
+    let started = Instant::now();
+    let result = run_command(
+        dir,
+        &crate::config::env_table::EnvSnapshot::capture().unwrap(),
+        command,
+        timeout,
+    );
+    (result, started.elapsed())
+}
+
+fn pid_in(file: &std::path::Path) -> u32 {
+    std::fs::read_to_string(file)
+        .unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+        .trim()
+        .parse()
+        .expect("a pid")
+}
+
+fn process_alive(pid: u32) -> bool {
+    // SAFETY: signal 0 checks existence and permission only; no memory effects.
+    #[allow(unsafe_code)]
+    unsafe {
+        libc::kill(pid as libc::pid_t, 0) == 0
+    }
+}
+
+fn wait_gone(what: &str, mut alive: impl FnMut() -> bool) {
+    let hang_guard = Instant::now() + Duration::from_secs(30);
+    while alive() {
+        assert!(Instant::now() < hang_guard, "{what} is still running");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Kills a process the test left running, whether or not the test got to its end.
+struct Reap(u32);
+
+impl Drop for Reap {
+    fn drop(&mut self) {
+        // SAFETY: an FFI call with no memory effects; a gone pid is a benign ESRCH.
+        #[allow(unsafe_code)]
+        unsafe {
+            libc::kill(self.0 as libc::pid_t, libc::SIGKILL);
+        }
+    }
+}
+
+#[test]
+fn a_background_child_holding_stdout_past_the_deadline_is_killed_and_named() {
+    let dir = crate::platform::testing::temp_dir("env-resolve");
+    let pids = dir.path().join("pids");
+    let command = format!(
+        "echo $$ > '{0}'; sleep 600 & echo $! >> '{0}'; echo value",
+        pids.display()
+    );
+    let (result, elapsed) = run_in(dir.path(), &command, SHORT);
+    let error = result.unwrap_err();
+    assert!(
+        error.contains("exited, but a process it started"),
+        "{error}"
+    );
+    assert!(error.contains("process group was killed"), "{error}");
+    assert!(
+        elapsed >= SHORT,
+        "returned before the deadline: {elapsed:?}"
+    );
+    assert!(elapsed < PROMPT, "took {elapsed:?}");
+    let written = std::fs::read_to_string(&pids).unwrap();
+    let (shell, sleeper) = written.split_once('\n').unwrap();
+    let (shell, sleeper): (u32, u32) = (shell.parse().unwrap(), sleeper.trim().parse().unwrap());
+    wait_gone("the background sleep", || process_alive(sleeper));
+    wait_gone("the command's process group", || {
+        crate::platform::spawn::group_alive(shell)
+    });
+}
+
+#[test]
+fn a_command_still_running_at_the_deadline_is_killed_with_its_descendants() {
+    let dir = crate::platform::testing::temp_dir("env-resolve");
+    let pgid = dir.path().join("pgid");
+    let command = format!("echo $$ > '{}'; sleep 600 | cat", pgid.display());
+    let (result, elapsed) = run_in(dir.path(), &command, SHORT);
+    let error = result.unwrap_err();
+    assert!(
+        error.contains("did not finish within 1s and was killed"),
+        "{error}"
+    );
+    assert!(
+        elapsed >= SHORT,
+        "returned before the deadline: {elapsed:?}"
+    );
+    assert!(elapsed < PROMPT, "took {elapsed:?}");
+    let pgid = pid_in(&pgid);
+    wait_gone("the command's process group", || {
+        crate::platform::spawn::group_alive(pgid)
+    });
+}
+
+#[test]
+fn a_background_process_with_redirected_output_outlives_the_command() {
+    let dir = crate::platform::testing::temp_dir("env-resolve");
+    let pid = dir.path().join("pid");
+    let command = format!(
+        "sleep 600 >/dev/null 2>&1 & echo $! > '{}'; echo value",
+        pid.display()
+    );
+    let (result, elapsed) = run_in(dir.path(), &command, Duration::from_secs(60));
+    let sleeper = Reap(pid_in(&pid));
+    assert_eq!(result.unwrap(), "value");
+    assert!(elapsed < PROMPT, "took {elapsed:?}");
+    assert!(
+        process_alive(sleeper.0),
+        "the redirected background process was killed"
+    );
+}
+
+#[test]
+fn a_failing_command_quotes_truncated_stderr() {
+    let dir = crate::platform::testing::temp_dir("env-resolve");
+    let long = "x".repeat(STDERR_QUOTED + 50);
+    let (result, _) = run_in(
+        dir.path(),
+        &format!("echo {long} 1>&2; exit 2"),
+        Duration::from_secs(60),
+    );
+    let error = result.unwrap_err();
+    assert!(error.contains("exited 2"), "{error}");
+    assert!(error.ends_with('…'), "{error}");
+    // The command's own text is in the error too; the quoted stderr is what follows it.
+    let quoted = error.split_once("exited 2: ").unwrap().1;
+    assert_eq!(quoted.chars().count(), STDERR_QUOTED + 1, "{error}");
+}
+
+#[test]
+fn an_ordinary_command_returns_its_trimmed_stdout() {
+    let dir = crate::platform::testing::temp_dir("env-resolve");
+    let (result, elapsed) = run_in(
+        dir.path(),
+        "echo value; echo ignored 1>&2",
+        Duration::from_secs(60),
+    );
+    assert_eq!(result.unwrap(), "value");
+    assert!(elapsed < PROMPT, "took {elapsed:?}");
+}

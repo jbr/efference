@@ -26,6 +26,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 - Session references stay clickable while a sent message is queued, and show a single `@` in completion and the transcript.
 - A finished session releases its log lock immediately, even if a spawned child still holds an inherited file descriptor.
 - Archiving or shutting down a session while a foreground command is running no longer hangs: the command is killed and the session ends.
+- A `cmd` or `op://` entry in `[env]` can no longer hang session creation, resume or a config edit when a process it starts keeps its output open. The 120-second limit now covers the output as well as the command, and the error names the cause; a background process with its output redirected keeps running.
 - Source builds include the default TUI theme even when the optional theme submodules are not initialized.
 - Ordinary messages from connected MCP clients reach sessions waiting on a question as inbox notes, without answering the question. The tool instructions now name the `text` argument.
 

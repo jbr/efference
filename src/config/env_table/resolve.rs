@@ -28,7 +28,8 @@ use super::EnvEntry;
 /// secretsmanager ARNs); each is one line when someone runs one.
 pub const SCHEMES: &[(&str, &str)] = &[("op://", "op read {ref}")];
 
-/// How long a resolution command may run before it is killed. Generous because a
+/// How long a resolution command and its output pipes may stay open before the
+/// command's process group is killed. Generous because a
 /// biometric prompt waits on a human; finite because the boot (and a config-edit
 /// refresh) is synchronous behind it.
 pub const RESOLVE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -243,21 +244,64 @@ impl Resolver {
     }
 }
 
+/// How long [`run_command`] waits for the readers after it has killed the group.
+const READER_GRACE: Duration = Duration::from_millis(500);
+
+/// What one of [`run_command`]'s helper threads reports.
+enum Report {
+    Exit(Result<std::process::ExitStatus, String>),
+    Stdout(String),
+    Stderr(String),
+}
+
+/// The reports [`run_command`] has received so far.
+#[derive(Default)]
+struct Received {
+    status: Option<Result<std::process::ExitStatus, String>>,
+    stdout: Option<String>,
+    stderr: Option<String>,
+}
+
+impl Received {
+    fn take(&mut self, report: Report) {
+        match report {
+            Report::Exit(status) => self.status = Some(status),
+            Report::Stdout(text) => self.stdout = Some(text),
+            Report::Stderr(text) => self.stderr = Some(text),
+        }
+    }
+
+    fn complete(&self) -> bool {
+        self.status.is_some() && self.stdout.is_some() && self.stderr.is_some()
+    }
+}
+
 /// Run `command` under `sh -c` and return its stdout with trailing newlines
-/// removed (`op read` and `security -w` both emit one).
+/// removed (`op read` and `security -w` both emit one) (docs/env.md).
 ///
+/// The command leads its own process group. `sh`'s exit and the end of both
+/// output pipes are each awaited against one deadline, `timeout` after the spawn.
 /// The pipes are drained on their own threads so a chatty command cannot deadlock
-/// on a full buffer, and the child is killed if it outlives `timeout` rather than
-/// parking the boot forever. Stderr is quoted back in the failure — a vault's
-/// diagnostic is the thing an operator needs, and this runs before any masking
-/// exists, so it is capped rather than unbounded.
+/// on a full buffer. When the deadline passes the group is killed
+/// ([`crate::platform::spawn::kill_group`]) and the result is an error, whether
+/// `sh` was still running or had exited while a process it started kept the pipes
+/// open. The readers get a short grace period after the kill and are then
+/// detached: a process that left the group keeps its pipe open, and a thread
+/// waiting on it is leaked rather than waited for. A command that exits with its
+/// pipes closed in time is not followed by a kill, so a process it started with
+/// its output redirected keeps running. Stderr is quoted back in a failure — a
+/// vault's diagnostic is the thing an operator needs, and this runs before any
+/// masking exists, so it is capped rather than unbounded.
 pub fn run_command(
     cwd: &std::path::Path,
     base: &super::EnvSnapshot,
     command: &str,
     timeout: Duration,
 ) -> Result<String, String> {
+    use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+
     let mut cmd = Command::new("sh");
     base.apply(&mut cmd);
     cmd.current_dir(cwd)
@@ -265,9 +309,12 @@ pub fn run_command(
         .arg(command)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .process_group(0);
     let mut child = crate::platform::spawn::std(&mut cmd)
         .map_err(|e| format!("could not run `{command}`: {e}"))?;
+    let deadline = Instant::now() + timeout;
+    let pgid = child.id();
     let mut stdout = child.stdout.take().expect("stdout is piped");
     let mut stderr = child.stderr.take().expect("stderr is piped");
     let drain = |pipe: &mut dyn Read| {
@@ -275,37 +322,71 @@ pub fn run_command(
         let _ = pipe.read_to_string(&mut buf);
         buf
     };
-    std::thread::scope(|scope| {
-        let out = scope.spawn(move || drain(&mut stdout));
-        let err = scope.spawn(move || drain(&mut stderr));
-        let deadline = Instant::now() + timeout;
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break Ok(status),
-                Ok(None) if Instant::now() >= deadline => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break Err(format!(
-                        "`{command}` did not finish within {}s and was killed",
-                        timeout.as_secs()
-                    ));
-                }
-                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-                Err(e) => break Err(format!("could not wait for `{command}`: {e}")),
+    let (tx, rx) = channel();
+    let out_tx = tx.clone();
+    std::thread::spawn(move || {
+        let _ = out_tx.send(Report::Stdout(drain(&mut stdout)));
+    });
+    let err_tx = tx.clone();
+    std::thread::spawn(move || {
+        let _ = err_tx.send(Report::Stderr(drain(&mut stderr)));
+    });
+    std::thread::spawn(move || {
+        let status = child.wait().map_err(|e| e.to_string());
+        let _ = tx.send(Report::Exit(status));
+    });
+
+    let mut received = Received::default();
+    let mut timed_out = false;
+    while !received.complete() {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(report) => received.take(report),
+            Err(RecvTimeoutError::Timeout) => {
+                timed_out = true;
+                break;
             }
-        };
-        let stdout = out.join().unwrap_or_default();
-        let stderr = err.join().unwrap_or_default();
-        match status {
-            Err(e) => Err(e),
-            Ok(status) if status.success() => Ok(stdout.trim_end_matches(['\n', '\r']).to_string()),
-            Ok(status) => Err(format!(
-                "`{command}` exited {}: {}",
-                status.code().unwrap_or(-1),
-                truncate(stderr.trim(), STDERR_QUOTED)
-            )),
+            Err(RecvTimeoutError::Disconnected) => break,
         }
-    })
+    }
+    if timed_out {
+        let exited = received.status.is_some();
+        crate::platform::spawn::kill_group(pgid);
+        let grace = Instant::now() + READER_GRACE;
+        while !received.complete() {
+            match rx.recv_timeout(grace.saturating_duration_since(Instant::now())) {
+                Ok(report) => received.take(report),
+                Err(_) => break,
+            }
+        }
+        return Err(if exited {
+            format!(
+                "`{command}` exited, but a process it started kept its output open for {}s \
+                 and the process group was killed; redirect that process's output \
+                 (for example `>/dev/null 2>&1`) to let it run on its own",
+                timeout.as_secs()
+            )
+        } else {
+            format!(
+                "`{command}` did not finish within {}s and was killed",
+                timeout.as_secs()
+            )
+        });
+    }
+    let status = match received.status {
+        Some(Ok(status)) => status,
+        Some(Err(e)) => return Err(format!("could not wait for `{command}`: {e}")),
+        None => return Err(format!("no exit status was reported for `{command}`")),
+    };
+    if status.success() {
+        let stdout = received.stdout.unwrap_or_default();
+        Ok(stdout.trim_end_matches(['\n', '\r']).to_string())
+    } else {
+        Err(format!(
+            "`{command}` exited {}: {}",
+            status.code().unwrap_or(-1),
+            truncate(received.stderr.unwrap_or_default().trim(), STDERR_QUOTED)
+        ))
+    }
 }
 
 fn truncate(s: &str, max: usize) -> String {
