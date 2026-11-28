@@ -1036,8 +1036,8 @@ short burst is worth absorbing, and an outage is not worth waiting out when the 
 is a prompt the operator answers faster, so a spotter that never answers reaches the
 human after two requests, and one behind an outage after three. Each request records its
 own stages under the `spot` origin ([log-and-projection.md](log-and-projection.md)), so a
-retry is a second request before the `Spot` entry, the first one's `ended` stage naming
-how it finished; the spot's usage entry sums the requests' tokens. (The triager has no
+retry is a second request before the `Spot` entry, the first one's `ended` stage recording
+how it finished; the spot's usage entry sums the requests' tokens and, when every request reports one, the sum of their costs ([transport.md](transport.md), *Session cost telemetry*). (The triager has no
 fallback that is safe to show, so it waits instead: a triage without a verdict holds its
 results until one arrives — [triage.md](triage.md) — never a silent keep-all.)
 

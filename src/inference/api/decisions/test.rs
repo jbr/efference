@@ -130,6 +130,16 @@ fn usage_maps_with_zero_cache_counts() {
     assert_eq!(usage.usage.cache_read_input_tokens, 0);
     assert_eq!(usage.usage.cache_creation_input_tokens, 0);
     assert_eq!(usage.usage.prompt_tokens(), 476);
+    // The response's own `usage.cost` is the receipt's inline cost, so the request is
+    // priced without a generation lookup.
+    assert_eq!(
+        usage.receipt.cost,
+        Some(InlineCost {
+            total_usd: 0.000_019_992,
+            prompt_usd: None,
+            completion_usd: None,
+        })
+    );
 }
 
 /// The first-party API validates its body and answers an unrecognized top-level
@@ -170,6 +180,7 @@ fn the_first_party_response_shape_parses() {
     let usage = decisions.request_usage();
     assert_eq!(usage.id, None);
     assert_eq!(usage.usage.input_tokens, 412);
+    assert_eq!(usage.receipt.cost, None);
 }
 
 /// A provider with no decisions route says so rather than posting a decisions

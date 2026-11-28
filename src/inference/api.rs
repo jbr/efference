@@ -428,6 +428,27 @@ impl RequestUsage {
         self.cache_miss = Some(cache_miss);
         self
     }
+
+    /// Fold another request's spend into this one, so several requests are recorded as
+    /// one ledger entry (a spotter verdict's two decisions requests, docs/permissions.md).
+    /// The model, the served-by upstream and the cache attribution stay this request's.
+    ///
+    /// The entry has a cost only when both requests report one, and then the sum. A
+    /// total over one request's cost would read as the whole entry's, so when either side
+    /// lacks a cost the entry has none and `price_request` sends it to the generation
+    /// lookup (docs/transport.md): `id` becomes the id of a request without a cost, which
+    /// is the one the lookup can still price.
+    pub(crate) fn absorb(&mut self, other: &RequestUsage) {
+        self.usage.add(&other.usage);
+        match (self.receipt.cost, other.receipt.cost) {
+            (Some(mine), Some(theirs)) => self.receipt.cost = Some(mine.plus(theirs)),
+            (Some(_), None) => {
+                self.receipt.cost = None;
+                self.id = other.id.clone();
+            }
+            (None, _) => self.receipt.cost = None,
+        }
+    }
 }
 
 /// What a response reports about its own provenance and price, beside its token
@@ -456,6 +477,19 @@ pub struct InlineCost {
     pub prompt_usd: Option<f64>,
     /// The completion share (`cost_details.upstream_inference_completions_cost`).
     pub completion_usd: Option<f64>,
+}
+
+impl InlineCost {
+    /// The cost of two requests together: totals add, and a share is reported only when
+    /// both requests reported it.
+    pub(crate) fn plus(self, other: InlineCost) -> InlineCost {
+        let both = |a: Option<f64>, b: Option<f64>| Some(a? + b?);
+        InlineCost {
+            total_usd: self.total_usd + other.total_usd,
+            prompt_usd: both(self.prompt_usd, other.prompt_usd),
+            completion_usd: both(self.completion_usd, other.completion_usd),
+        }
+    }
 }
 
 /// The cost-bearing fields of a `usage` object, read alongside [`Usage`] from the

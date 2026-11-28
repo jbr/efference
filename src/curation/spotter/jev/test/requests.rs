@@ -28,6 +28,20 @@ pub(super) fn response(answers: &Value) -> Canned {
     )
 }
 
+/// [`response`] with the generation id and billed cost an OpenRouter response has.
+fn billed_response(answers: &Value, id: &str, cost: Option<f64>) -> Canned {
+    Canned::json(
+        200,
+        json!({
+            "id": id,
+            "model": "jev",
+            "answers": answers,
+            "usage": { "input_tokens": 10, "output_tokens": 0, "cost": cost },
+        })
+        .to_string(),
+    )
+}
+
 /// Answers to every question asked without notes: `asked` at `asked`, the rest at 0.5.
 /// Each request is answered the same way whichever wording it asks, so a reading is
 /// 0.5 unless the two answers to it differ.
@@ -190,4 +204,44 @@ async fn a_failed_or_partial_request_fails_closed() {
         .await;
     assert_eq!(spotting.origin, Origin::Fallback);
     assert_eq!(spotting.usage.map(|u| u.usage.input_tokens), Some(20));
+}
+
+/// The spot is one ledger entry. Both requests' inline costs add into its cost; when one
+/// response has none, the entry has none either (a total over one request would read as
+/// the whole spot's) and carries the id of the request left to price, so the generation
+/// lookup (docs/transport.md) can price it or the session can count it unpriced.
+#[tokio::test]
+async fn the_spots_cost_is_both_requests_cost_or_none() {
+    let both = ScriptedUpstream::new(|n| {
+        billed_response(
+            &answered(0.9),
+            &format!("gen-{n}"),
+            Some(0.25 * (n + 1) as f64),
+        )
+    });
+    let usage = JevSpot::new(endpoint(&both), "jev")
+        .assess(&Config::default(), &call(), &Circumstances::default())
+        .await
+        .usage
+        .expect("both requests billed");
+    assert_eq!(usage.usage.input_tokens, 20);
+    let cost = usage.receipt.cost.expect("both requests carried a cost");
+    assert_eq!(cost.total_usd, 0.75);
+    assert_eq!((cost.prompt_usd, cost.completion_usd), (None, None));
+
+    let one = ScriptedUpstream::new(|n| {
+        billed_response(
+            &answered(0.9),
+            &format!("gen-{n}"),
+            (n == 0).then_some(0.25),
+        )
+    });
+    let usage = JevSpot::new(endpoint(&one), "jev")
+        .assess(&Config::default(), &call(), &Circumstances::default())
+        .await
+        .usage
+        .expect("both requests billed");
+    assert_eq!(usage.usage.input_tokens, 20);
+    assert_eq!(usage.receipt.cost, None);
+    assert_eq!(usage.id.as_deref(), Some("gen-1"));
 }

@@ -160,14 +160,15 @@ impl Spotter for JevSpot {
             futures_lite::future::zip(self.ask(&state, &positive), self.ask(&state, &negative))
                 .await;
 
-        // The spot is one ledger entry with both requests' cost; the id and model are
-        // the positive request's.
+        // The spot is one ledger entry with both requests' spend; the model is the
+        // positive request's, and the cost is the sum when both report one
+        // (`RequestUsage::absorb`).
         let mut usage = None;
         for answered in [&positive, &negative].into_iter().flatten() {
             let request = answered.request_usage();
             match &mut usage {
                 None => usage = Some(request),
-                Some(sum) => sum.usage.add(&request.usage),
+                Some(sum) => sum.absorb(&request),
             }
         }
         let (positive, negative) = match (positive, negative) {

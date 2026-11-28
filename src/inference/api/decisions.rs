@@ -280,10 +280,18 @@ impl Decisions {
     /// This request's spend, in the shape every other request reports
     /// (docs/log-and-projection.md). The cache counts stay 0 because the route
     /// has no cache — a truthful zero, not a missing reading, which is what keeps
-    /// a decisions request out of the cold-streak classification.
+    /// a decisions request out of the cold-streak classification. `usage.cost`, when
+    /// the response has one, is the receipt's inline cost (docs/transport.md).
     pub fn request_usage(&self) -> RequestUsage {
         RequestUsage {
-            receipt: Default::default(),
+            receipt: Receipt {
+                served_by: None,
+                cost: self.usage.cost.map(|total_usd| InlineCost {
+                    total_usd,
+                    prompt_usd: None,
+                    completion_usd: None,
+                }),
+            },
             id: self.id.clone(),
             model: self.model.clone(),
             usage: Usage {

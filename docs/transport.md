@@ -1420,7 +1420,18 @@ byte-stability rule that governs the Messages prefix
 ([log-and-projection.md](log-and-projection.md)) has nothing to hold here. The
 `RequestUsage` a response reports has **zero** cache counts — a truthful zero
 rather than a missing reading, which is what keeps a decisions request out of the
-cold-streak classification.
+cold-streak classification. OpenRouter's response carries `usage.cost` and a `gen-` id;
+the response parser reports the cost as the request's inline cost. System One's response
+carries neither.
+
+A spot is two such requests recorded as one ledger entry, and `RequestUsage::absorb`
+merges them: tokens add, and the entry has a cost (the sum) only when both requests
+reported one. When one did not, the entry has no cost and takes the id of a request
+that has none, so `price_request` sends it to the generation lookup; a lookup prices
+that one request. The two requests are not priced individually, because the entry has
+one id. A System One spot has no id and no cost, so it is neither priced nor
+counted `unpriced`; System One bills $0.042 per million input tokens and nothing for
+output.
 
 A decision model also publishes no per-model capabilities: there is no context
 window, output cap, or cache policy behind a decisions request. `capabilities_url`
@@ -1819,7 +1830,12 @@ completes and a too-early GET 404s; the lag is the upstream's (seconds for
 Anthropic-served models, over a minute for `meta/muse-spark-1.3`), so
 the fetch backs off across six attempts (2s through 300s, `COST_FETCH_DELAYS`
 in `session/metrics.rs`); exhaustion increments `unpriced`, so the total is a
-legible undercount rather than a silent one. On direct Anthropic there is no
+legible undercount rather than a silent one. A request with neither an inline cost
+nor an id has no key for the lookup and is skipped. The lookup goes to
+the main client's endpoint, so a spot's generation id from a different OpenRouter
+account is counted `unpriced` if the lookup does not resolve it, and a
+session whose main provider has no accounting surface reports no cost at all, spots
+included. On direct Anthropic there is no
 per-request cost surface (the Models API has no pricing; the Usage & Cost
 Admin API reports realized org costs in daily buckets under a separate admin
 key) — `usage.cost` is null there and the TUI omits it.
