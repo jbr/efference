@@ -362,6 +362,17 @@ corner from a plain variable: `strip = false`, because injecting it is the point
 A name that is somehow both stripped and valued gets the value (removals run
 before sets).
 
+**A stdio MCP stanza's `env` map** is a literal that is handed to one server, not an
+`[env]` entry, and is masked by name. At boot (and again on each config edit, for the
+edited file's stanzas) `EnvPolicy::absorb_mcp_env` resolves each variable name against
+the table, and a value whose name has `mask` set and is at least the maskability floor
+long joins the needle set, so `GITHUB_TOKEN = "…"` in a stanza is masked by the
+`*_TOKEN` rule as it is under `[env]`. A name the table does not mask, or a value under
+the floor, is not a needle; a name under the floor is reported by name in the
+debug log. A server that echoes a stanza value in a tool result or an error therefore
+returns the marker into the log. The server's stderr goes to the host's debug log and is not
+part of the session log.
+
 `Resolver::with_environment` fixes reference commands to the session's working
 directory and base environment. The CLI supplies both before resolving the origin
 table, and later config edits reuse that resolver. The runner sets child cwd

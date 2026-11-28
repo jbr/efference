@@ -209,7 +209,7 @@ async fn prepare_minting(
 
     let scratch = scaffold::mint_scratch(minted, &mut loaded)?;
 
-    let env_policy = env::build_env_policy(&resolver, &loaded.role.env, &inference, base_env)?;
+    let env_policy = env::build_env_policy(&resolver, &loaded.role, &inference, base_env)?;
 
     // The session's id is its dir's name (docs/control-api.md): the address the
     // control channel, the `sessions` mount's caller field, and the identity line

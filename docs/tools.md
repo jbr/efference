@@ -885,7 +885,8 @@ vocabulary is *host mounts provider*.
 
 The stanza's shape determines the transport — `command`/`args`/`env` spawns a stdio
 subprocess (own process group, killed on drop, stderr drained to the daemon
-log), `url` connects over streamable HTTP (`trillium-client`; the server may
+log; a stanza `env` value under a name the `[env]` table masks, such as `*_TOKEN`, is masked
+in the session log like the same value under `[env]`, [env.md](env.md)), `url` connects over streamable HTTP (`trillium-client`; the server may
 answer a POST as JSON or as a per-request SSE stream, and `Mcp-Session-Id` /
 `MCP-Protocol-Version` are sent as headers once obtained). Declaring a server is the
 human's authority via the reviewed config file; an agent write to that table is

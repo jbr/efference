@@ -40,6 +40,8 @@ pub use snapshot::EnvSnapshot;
 mod resolve;
 pub use resolve::{RESOLVE_TIMEOUT, ResolveError, ResolvedValue, Resolver, SCHEMES, Source};
 
+mod stanza;
+
 mod launch;
 pub use launch::{HOOK_OUTPUT_LIMIT, HOOK_TIMEOUT, LaunchError, environment_at};
 

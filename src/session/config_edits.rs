@@ -177,10 +177,24 @@ impl Session {
     /// newly-written one resolves while the operator who wrote it is present.
     /// Returns whatever failed to resolve, for the caller to hand back to the
     /// edit's author.
+    ///
+    /// The literal `env` of the edited file's stdio MCP stanzas is folded in as well,
+    /// under the table's name rules (docs/env.md), so a stanza an edit adds or changes
+    /// is masked from the edit on.
     pub fn absorb_env_table(
         &self,
         config: &crate::config::Config,
     ) -> Vec<crate::config::env_table::ResolveError> {
+        let below_floor = self
+            .env_policy
+            .absorb_mcp_env(&config.env, &config.mcp_servers);
+        if !below_floor.is_empty() {
+            log::debug!(
+                "env: MCP stanza variable(s) {} are shorter than the maskability floor and \
+                 will not be masked",
+                below_floor.join(", ")
+            );
+        }
         self.env_policy.absorb_config(&config.env)
     }
 

@@ -47,10 +47,11 @@ pub(super) fn resolve_env_values(
 /// second vault prompt.
 pub(super) fn build_env_policy(
     resolver: &std::sync::Arc<Resolver>,
-    table: &std::collections::BTreeMap<String, crate::config::env_table::EnvEntry>,
+    role: &crate::config::Config,
     inference: &crate::inference::SessionInference,
     base_env: crate::config::env_table::EnvSnapshot,
 ) -> Result<EnvPolicy, Error> {
+    let table = &role.env;
     let session_values = resolve_env_table(resolver, table)?;
     let host_credentials = inference.credential_variables().to_vec();
     let withheld: Vec<&String> = host_credentials
@@ -94,7 +95,12 @@ pub(super) fn build_env_policy(
             .join("; ");
         return Err(format!("ambiguous [env] table: {detail}").into());
     }
-    for name in &env_report.below_floor {
+    // A stdio MCP stanza's literal `env` is passed to the server but is no part of the
+    // table or the base environment, so its values are folded in here under the table's
+    // name rules (docs/env.md).
+    let mut below_floor = env_report.below_floor;
+    below_floor.extend(env_report.policy.absorb_mcp_env(table, &role.mcp_servers));
+    for name in &below_floor {
         log::debug!(
             "env: `{name}` is set to fewer than {} characters and will not be masked — \
              too short a needle would shred unrelated output",

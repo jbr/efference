@@ -209,7 +209,7 @@ async fn resume_minting(
         directories.project().to_path_buf(),
         base_env.clone(),
     ));
-    let env_policy = env::build_env_policy(&resolver, &loaded.role.env, &inference, base_env)?;
+    let env_policy = env::build_env_policy(&resolver, &loaded.role, &inference, base_env)?;
     inference.absorb_secrets(&env_policy.masker());
 
     // Before the toolbox mounts on the working directory, a session working in a
