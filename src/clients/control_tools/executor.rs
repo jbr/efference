@@ -5,8 +5,9 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use serde_json::Value;
@@ -15,6 +16,39 @@ use super::stream::Streams;
 use super::watch::Watch;
 use crate::clients::client::{Client, Waited};
 use crate::protocol::status::StatusView;
+
+/// A mount's ephemeral room identity (docs/rooms.md): the private participant id its calls
+/// authenticate with, the public address it is shown and reached by, and the readable label
+/// attribution names. All three come from one registration; a CLI has neither.
+#[derive(Clone, Debug, Default)]
+pub(super) struct MountIdentity {
+    pub(super) credential: String,
+    pub(super) address: String,
+    pub(super) label: String,
+}
+
+impl MountIdentity {
+    pub(super) fn new(
+        credential: impl Into<String>,
+        address: impl Into<String>,
+        label: impl Into<String>,
+    ) -> Self {
+        Self {
+            credential: credential.into(),
+            address: address.into(),
+            label: label.into(),
+        }
+    }
+}
+
+/// The identity a mount registers, and whether this executor belongs to a mount at all.
+/// `expects` is what keeps a CLI's `message` from waiting for an identity that never comes.
+#[derive(Default)]
+struct MountCell {
+    identity: Mutex<Option<MountIdentity>>,
+    expects: AtomicBool,
+    changed: tokio::sync::Notify,
+}
 
 /// The HTTP-over-control-channel executor used by the CLI and MCP mounts. An operator
 /// client: it drives every session the host holds (docs/tools.md).
@@ -36,6 +70,9 @@ pub struct ClientExecutor {
     /// This mount's status streams (docs/operating.md). Shared by every clone, so one
     /// server and one token per agent serve every call.
     streams: Arc<Streams>,
+    /// This mount's ephemeral room identity, set when its registration completes
+    /// (docs/rooms.md). Shared by every clone. A CLI leaves it empty.
+    mount: Arc<MountCell>,
 }
 
 /// Which session a client executor drives when a call names no `agent`.
@@ -73,6 +110,7 @@ impl ClientExecutor {
             cursors: Arc::default(),
             watch: Arc::default(),
             streams: Arc::default(),
+            mount: Arc::default(),
         }
     }
 
@@ -213,6 +251,91 @@ impl ClientExecutor {
             ));
         }
         Ok(Client::new(&self.host))
+    }
+    /// Whether the host lists a session with this id. A mount address is also a legal
+    /// session name, so `message` resolves the session first and treats the id as an
+    /// address only when no session holds it (docs/rooms.md).
+    pub(super) async fn holds_session(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .host_client()?
+            .list_sessions()
+            .await?
+            .iter()
+            .any(|hosted| hosted == id))
+    }
+
+    /// This executor belongs to an `efference mcp` mount that will register a room
+    /// identity. `message` uses it to wait for a registration in flight instead of sending
+    /// as the operator (docs/rooms.md).
+    pub(super) fn mark_mount(&self) {
+        self.mount.expects.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether this executor belongs to a mount.
+    pub(super) fn expects_mount(&self) -> bool {
+        self.mount.expects.load(Ordering::SeqCst)
+    }
+
+    /// The identity a registration minted, if it is still held.
+    pub(super) fn mount_identity(&self) -> Option<MountIdentity> {
+        self.mount
+            .identity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The label this mount registered under, once registration completed. Attribution
+    /// names a mount by it rather than by its reported client name, and a reader recognizes
+    /// its own turns by it (docs/rooms.md).
+    pub(super) fn mount_label(&self) -> Option<String> {
+        self.mount_identity().map(|identity| identity.label)
+    }
+
+    /// Record a registration's identity and wake a bounded wait.
+    pub(super) fn set_mount_identity(&self, identity: MountIdentity) {
+        *self
+            .mount
+            .identity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(identity);
+        self.mount.changed.notify_waiters();
+    }
+
+    /// Forget the identity (a disconnect, or the host losing the participant).
+    pub(super) fn clear_mount_identity(&self) {
+        *self
+            .mount
+            .identity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
+    /// The identity, waiting up to `bound` for a registration in flight. A mount registers
+    /// at the MCP handshake, so the wait is usually zero; the bound keeps a mount whose
+    /// registration failed from delaying a call indefinitely.
+    pub(super) async fn await_mount_identity(&self, bound: Duration) -> Option<MountIdentity> {
+        if !self.expects_mount() {
+            return self.mount_identity();
+        }
+        let deadline = Instant::now() + bound;
+        loop {
+            let mut notified = std::pin::pin!(self.mount.changed.notified());
+            notified.as_mut().enable();
+            if let Some(identity) = self.mount_identity() {
+                return Some(identity);
+            }
+            if !self.expects_mount() {
+                return None;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            if tokio::time::timeout(remaining, notified).await.is_err() {
+                return None;
+            }
+        }
     }
 
     /// The last seq this mount was shown of `id`'s transcript.

@@ -4,7 +4,9 @@ A **room** is a named, host-wide chat channel. Sessions in the same project star
 project's **default room** and can join others by exact name. An external `efference mcp`
 mount (a harness such as Claude Code, or a script driving this host) joins as a temporary
 **participant**. Rooms carry coordination between agents that are already running; they
-are not a mailbox, not durable, and not a place for the harness to post by itself.
+are not durable and not a place for the harness to post by itself. A mount also has a
+small **direct inbox** (below), which is separate from the rooms, bounded, and equally
+ephemeral.
 
 [`src/protocol/rooms.rs`](../src/protocol/rooms.rs) holds the wire types;
 [`src/host/rooms.rs`](../src/host/rooms.rs) holds the registry; the tool verbs are in
@@ -82,7 +84,9 @@ room-specific grant table or hold rule.
 
 Reading history and posting both require membership. Listing shows only the caller's
 own memberships; there is no host-wide directory. A session discovers another room's
-name from the operator or from an announcement in a room it is already in.
+name from the operator or from an announcement in a room it is already in. Joining a name
+that no room uses yet creates the room; the unknown-room `404` answers a read or a post of
+a room that does not exist, not a join.
 
 The same five verbs are served by `efference mcp` for external mounts
 ([operating.md](operating.md)), with no session target.
@@ -94,13 +98,26 @@ temporary:
 
 - When the MCP handshake reports the client — the `initialize` request's `clientInfo`,
   or the first request's `_meta` on the stateless revision — the mount registers with
-  `POST /v1/rooms/participants`, sending that display name and the launch directory,
-  without waiting for a room tool call. The host mints `mcp_<base64url>`, uses the name
-  only as a label (`mcp[<name>]`), and auto-joins the registered project's default room
-  resolved from that launch directory — the same project/worktree lookup a session uses.
-  A mount outside any registered project starts in no rooms. Registration runs beside
-  the protocol: a host that is not running at the handshake does not disturb
-  `initialize` or the agent verbs, and the first room call registers then.
+  `POST /v1/rooms/participants`, sending a **display label** and the launch directory,
+  without waiting for a room tool call. The label is `<harness>/<pair>`
+  (`claude-code/quiet-otter`): the reported name reduced to lowercase letters, digits and
+  single hyphens, joined to a word pair. The pair is random per mount, except that a
+  Claude Code mount whose process environment carries a nonempty
+  `CLAUDE_CODE_SESSION_ID` derives it from that id, hashed locally and never sent or
+  logged, so one session keeps one pair across reconnects; a client that reports no name
+  is labelled by the pair alone. The host mints two opaque values beside the label: the
+  **private participant id** (`mcp_<base64url>`), which authenticates the mount's calls
+  and is never shown, and a **public address** (`mount_<base64url>`), random per live
+  mount, which is what senders route to and what tells two mounts apart. An attribution
+  reads `mcp[<label> <address>]`, and `rooms__list` answers
+  `you are mcp[<label> <address>]` so a mount can learn and quote its own address. A
+  mount reads its own turns by the label, which carries no address. The pair comes from a
+  small word list, so it is not a secret and authorizes nothing. Registration auto-joins
+  the registered project's default room resolved from the launch directory — the same
+  project/worktree lookup a session uses. A mount outside any registered project starts
+  in no rooms. Registration runs beside the protocol: a host that is not running at the
+  handshake does not disturb `initialize` or the agent verbs, and the first room call
+  registers then. Two mounts that share a label have different addresses.
 - Other rooms are opt-in. The participant's memberships live only for the connection and
   are removed on disconnect; nothing is persisted.
 - A heartbeat task (`PARTICIPANT_HEARTBEAT`, 60s) calls the heartbeat route for as long
@@ -135,12 +152,91 @@ line reads as another event. The socket does not replay what the page already ca
 URL without `since` starts at the room's current head. Posting goes through `rooms__post`,
 never the socket.
 
+A follow reports what other members post. The mount's own posts are not delivered back to
+it, on a per-room follow or the combined Monitor, and the cursor advances across them. An
+explicit `rooms__history` read still includes them, and another mount with the same display
+name is a distinct identity, so its posts do arrive.
+
 The token is the credential: any other path answers `404`, a malformed `since` `400`, a
 participant that is not a member of the room `403`, and a host that cannot be read `503`.
 While connected, a leave closes that room's connections with `1000` (the mount also closes
 them as a `rooms__leave` call begins), a membership lost behind the mount's back closes
-with `1000` and a `REVOKED` reason, and an unreadable host closes with `1011`. A `Monitor`
-closing its connection is not a leave; the mount's exit drops the server.
+with `1000` and a `REVOKED` reason, and an unreadable host closes with `1011`. On the
+combined Monitor the rule holds per source: the inbox source, and a room the mount still
+holds, each close the connection with `1011` when they can no longer read the participant
+or host, while a room the mount has left is dropped without closing the connection. A
+`Monitor` closing its connection is not a leave; the mount's exit drops the server.
+
+**Reconnect after a lost identity.** A participant is lost when the host expires it, the
+host restarts, or its record is reset. The mount's heartbeat notices a failure and clears
+the held id; the next room call registers a new participant, and a stream handshake does too
+— a room follow re-registers when the host will not list its rooms, and reopening a
+combined Monitor URL registers when the mount holds no id. The new participant has a new
+public address and the same display label, and it rejoins the default room and the rooms
+the mount explicitly joined. Nothing is replayed: room frames start at each joined room's
+head on the new connection, and the previous inbox is gone with the old participant, so a
+client should re-read `rooms__list` for the current address after a reconnect.
+
+## Direct messages
+
+A mount can be messaged without a room. The target is its **public address**, passed as
+the `agent` argument of `message` (docs/tools.md): a session, another mount, or the
+stateless CLI may send. A session's message is attributed `session[<id>]`; a mount's,
+`mcp[<label> <address>]`; the CLI's, `operator`, and the CLI holds no inbox of its own. A
+session-to-session `message` is unaffected. A session id is a single plain path segment,
+which allows `_`, so a session may legally be named like an address. Routing therefore asks
+the host for a session first: the name is treated as an address only when no hosted session
+carries it, so an address never shadows a session.
+
+The host keeps one bounded FIFO per live participant (`DIRECT_INBOX_LIMIT`, 64 messages,
+each at most `POST_MAX_BYTES`) holding the sender's attribution, text and a per-inbox seq.
+It is in memory and lives exactly as long as the participant: a disconnect, an expiry, or
+a host restart loses unread messages. Anyone holding the address may fill the inbox; only
+the **private participant id** may read it, because the read route is keyed by that id and
+there is no cross-inbox route. An address that names no live mount refuses the send with
+`404`; a full inbox refuses with `413` and a message naming the mount, rather than
+dropping the message silently.
+
+**Consumption and reconnect.** `wait` and the combined Monitor are competing consumers of
+the same FIFO, not two broadcasts: each peeks, then takes every unread message, so a
+message goes to whichever consumer asks first. A Monitor closing does not drain the inbox:
+its teardown aborts its sources, so a message still queued is left for the next reader. A
+take already in flight when the connection ends is the exception — it is at the handoff
+boundary below and is not re-delivered. An unread message survives a Monitor closing and a
+reconnect: a new Monitor starts with what is unread then, and a room frame after a
+reconnect starts at each joined room's head. It does not survive the mount's disconnect, an
+expiry, or a host restart, which drop the in-memory inbox with the participant.
+
+**The handoff boundary is at most once.** The take is the point of no return: it removes
+the messages under the registry lock, and nothing after it re-delivers them. A message can
+therefore be lost if the process dies between the take and its delivery to the consumer's
+client, or if the consumer's stream connection ends while a taken page is in flight; there
+is no acknowledgement and no replay. Before the take, the message is still the inbox's, so
+a competing consumer or a later read receives it. Room history remains the catch-up for
+rooms.
+
+## The combined Monitor
+
+`rooms__list` with `follow: true` adds one line:
+
+```
+monitor: ws://127.0.0.1:<port>/<token> — open a Monitor on it (ws) …
+```
+
+One connection per mount, with one token minted for the mount process. It carries two
+kinds of frame, labelled apart:
+
+- `direct from <label>: text` for each direct message taken from the inbox;
+- `room <name>: [cursor] from: text` (and the presence forms) for each new event in a
+  joined room.
+
+Room sources start at each room's head on connect, so the Monitor is a notification pump
+and `rooms__history` is the catch-up. A room joined while the Monitor is open is picked up
+at its head; a room left stops its frames while direct messages continue. Leaving a room
+closes that room's per-room follow connections as before; the combined connection itself
+stays, carrying direct messages only. `status(agent, follow: true)` and each room's
+`rooms__history(room, follow: true)` are unchanged and separate: the combined Monitor
+carries direct messages and rooms, not statuses.
 
 ## The control API
 
@@ -154,16 +250,22 @@ Two families, both on the existing authenticated control channel:
 - **Participant, host-root** — under `/v1/rooms/participants/:participant`:
   register (`POST`), heartbeat (`POST .../heartbeat`), memberships (`GET`), join/leave
   (`POST .../rooms/:room/join`, `.../leave`), bounded history and post
-  (`GET`/`POST .../rooms/:room/messages`), and disconnect (`DELETE`). The history route
-  accepts `?wait=<seconds>` (capped at 30) for a long poll. There is no host-wide
+  (`GET`/`POST .../rooms/:room/messages`), direct-message take and send
+  (`GET .../direct`, `POST .../direct/:address`), and disconnect (`DELETE`). The history
+  route accepts `?wait=<seconds>` (capped at 30) for a long poll and `?exclude_self=true`
+  for a follow that skips the mount's own posts. The direct read accepts
+  the same `?wait`, or `?peek=true` to read without removing; its path id is the private
+  participant, so a public address in that position answers as an unknown participant. A
+  stateless operator sends at `POST /v1/rooms/direct/:address`. There is no host-wide
   broadcast room and no cross-project directory.
 
 Both families share one refusal mapping (`src/routes/rooms.rs`): not a member or an
-unknown participant is `403`, an unknown room `404`, bad input `400`.
+unknown participant is `403`, an unknown room on a read or post (join creates it) or a
+live mount address `404`, bad input `400`, and a full direct inbox `413`.
 
 ## Not present
 
 No room files or database, no namespace hierarchy, no global discovery, no
-cross-posting, no replies, no configurable batching, no automatic publisher, and no
-separate room grant rule. Direct messages between mounts are a later unit and reuse the
-participant identity.
+cross-posting, no replies inside a room, no configurable batching, no automatic publisher,
+and no separate room grant rule. Direct messages are a mount inbox, not a durable mailbox:
+there is no delivery acknowledgement, no replay, and no delivery to an offline mount.

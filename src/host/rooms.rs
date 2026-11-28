@@ -12,10 +12,16 @@
 //! ([`crate::session::Session::notify`]) without a wake and without an echo to the
 //! publisher. Presence changes reach only the scrollback a `history` read returns; they
 //! never wake a session. Human clients neither generate nor receive presence.
+//!
+//! A mount also has an inbox (docs/rooms.md): a bounded, in-memory FIFO of direct messages,
+//! addressed to its public address and read destructively by `wait` or the combined
+//! Monitor. The address routes and attributes; only the private participant id authenticates
+//! a read. Both the address and the inbox live exactly as long as the participant record.
 
 use super::*;
 use crate::protocol::rooms::{
-    HISTORY_MAX, POST_MAX_BYTES, RoomEvent, RoomEventKind, RoomHistory, SCROLLBACK_LIMIT,
+    ADDRESS_PREFIX, DIRECT_INBOX_LIMIT, DirectInbox, DirectMessage, HISTORY_MAX, POST_MAX_BYTES,
+    RoomEvent, RoomEventKind, RoomHistory, SCROLLBACK_LIMIT, participant_label_with_address,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -46,12 +52,12 @@ impl Member {
     fn label(&self, participants: &BTreeMap<String, Participant>) -> String {
         match self {
             Member::Session(id) => format!("session[{id}]"),
-            Member::Participant(id) => {
-                let name = participants
-                    .get(id)
-                    .map_or("mcp", |participant| participant.name.as_str());
-                format!("mcp[{name}]")
-            }
+            Member::Participant(id) => participants.get(id).map_or_else(
+                || "mcp[mount]".to_string(),
+                |participant| {
+                    participant_label_with_address(&participant.name, &participant.address)
+                },
+            ),
         }
     }
 }
@@ -73,6 +79,12 @@ pub enum RoomsError {
     BadRoomName(String),
     /// A participant id this host does not hold, or has expired.
     UnknownParticipant,
+    /// No live mount holds this public address: it disconnected, expired, or was never
+    /// registered (docs/rooms.md).
+    NoMount(String),
+    /// The target mount's inbox is at [`DIRECT_INBOX_LIMIT`]; it must read before more
+    /// can arrive.
+    InboxFull(String),
     /// The session's log could not record the membership change.
     Log(String),
 }
@@ -93,6 +105,14 @@ impl std::fmt::Display for RoomsError {
             RoomsError::UnknownParticipant => {
                 write!(f, "this mount's room participant is unknown or has expired")
             }
+            RoomsError::NoMount(address) => write!(
+                f,
+                "no live mount at address {address:?}; it may have disconnected or never existed"
+            ),
+            RoomsError::InboxFull(label) => write!(
+                f,
+                "{label}'s inbox already holds {DIRECT_INBOX_LIMIT} unread direct messages; it must read them before more can arrive"
+            ),
             RoomsError::Log(error) => write!(f, "could not record room membership: {error}"),
         }
     }
@@ -106,13 +126,44 @@ type Result<T> = std::result::Result<T, RoomsError>;
 #[derive(Clone, Debug)]
 struct Participant {
     name: String,
+    /// The public routing and attribution address (docs/rooms.md). Distinct from the
+    /// private id that keys this record and authenticates the mount's calls.
+    address: String,
     last_seen: Instant,
+}
+
+/// One mount's direct-message inbox: a bounded FIFO read destructively by whichever of
+/// `wait` or the combined Monitor asks first (docs/rooms.md). Ephemeral: it lives only as
+/// long as the participant record.
+struct Inbox {
+    messages: VecDeque<DirectMessage>,
+    next_seq: u64,
+    changed: Arc<Notify>,
+}
+
+impl Inbox {
+    fn new() -> Self {
+        Self {
+            messages: VecDeque::new(),
+            next_seq: 1,
+            changed: Arc::new(Notify::new()),
+        }
+    }
+}
+
+/// One scrollback entry: the event a reader sees, and the member that authored it. The
+/// author is host-side only — a live follow compares it with its own membership to skip
+/// its own posts, and it never reaches the wire (docs/rooms.md).
+#[derive(Clone, Debug)]
+struct StoredEvent {
+    event: RoomEvent,
+    author: Option<Member>,
 }
 
 /// One room: its scrollback (bounded), the live members, the next cursor to hand out, and
 /// the signal a waiting history read arms.
 struct Room {
-    scrollback: VecDeque<RoomEvent>,
+    scrollback: VecDeque<StoredEvent>,
     /// `member -> its label at join time`. A participant's label includes its client name.
     members: BTreeMap<Member, String>,
     next_cursor: u64,
@@ -129,8 +180,15 @@ impl Room {
         }
     }
 
-    /// Record one event and return it.
-    fn push(&mut self, kind: RoomEventKind, from: String, text: Option<String>) -> RoomEvent {
+    /// Record one event and return it. `author` is the member that caused it, when one did;
+    /// presence events and the operator's posts have none.
+    fn push(
+        &mut self,
+        kind: RoomEventKind,
+        from: String,
+        author: Option<Member>,
+        text: Option<String>,
+    ) -> RoomEvent {
         let cursor = self.next_cursor;
         self.next_cursor += 1;
         let event = RoomEvent {
@@ -140,7 +198,10 @@ impl Room {
             from,
             text,
         };
-        self.scrollback.push_back(event.clone());
+        self.scrollback.push_back(StoredEvent {
+            event: event.clone(),
+            author,
+        });
         while self.scrollback.len() > SCROLLBACK_LIMIT {
             self.scrollback.pop_front();
         }
@@ -148,30 +209,40 @@ impl Room {
     }
 
     /// One bounded page: the events after `since`, oldest first, with `next` the cursor to
-    /// resume from. `presence` decides whether join/leave events are included; `next`
-    /// advances across the events read even when they are filtered out, so a reader that
-    /// hides presence cannot stall on its own cursor.
-    fn history(&self, since: Option<u64>, limit: usize, presence: bool) -> RoomHistory {
+    /// resume from. `presence` decides whether join/leave events are included;
+    /// `exclude_self` leaves posts authored by that member out of the page. `next` advances
+    /// across the events read even when they are filtered out, so a reader that hides
+    /// presence or its own posts cannot stall on its own cursor.
+    fn history(
+        &self,
+        since: Option<u64>,
+        limit: usize,
+        presence: bool,
+        exclude_self: Option<&Member>,
+    ) -> RoomHistory {
         let since = since.unwrap_or(0);
         let limit = limit.max(1);
-        let mut window: Vec<RoomEvent> = self
+        let mut window: Vec<StoredEvent> = self
             .scrollback
             .iter()
-            .filter(|event| event.cursor > since)
+            .filter(|stored| stored.event.cursor > since)
             .take(limit + 1)
             .cloned()
             .collect();
         let truncated = window.len() > limit;
         window.truncate(limit);
-        let next = window.last().map_or(since, |event| event.cursor);
-        let events = if presence {
-            window
-        } else {
-            window
-                .into_iter()
-                .filter(|event| matches!(event.kind, RoomEventKind::Post))
-                .collect()
-        };
+        let next = window.last().map_or(since, |stored| stored.event.cursor);
+        let events = window
+            .into_iter()
+            .filter(|stored| {
+                if !presence && !matches!(stored.event.kind, RoomEventKind::Post) {
+                    return false;
+                }
+                !(matches!(stored.event.kind, RoomEventKind::Post)
+                    && exclude_self.is_some_and(|me| stored.author.as_ref() == Some(me)))
+            })
+            .map(|stored| stored.event)
+            .collect();
         RoomHistory {
             room: String::new(),
             events,
@@ -191,6 +262,11 @@ pub struct Rooms {
 struct Inner {
     rooms: BTreeMap<String, Room>,
     participants: BTreeMap<String, Participant>,
+    /// Public address -> the private participant id it routes to. Addresses are for
+    /// routing and attribution only; nothing here is a read credential (docs/rooms.md).
+    addresses: BTreeMap<String, String>,
+    /// Private participant id -> its inbox. Removed with the participant.
+    inboxes: BTreeMap<String, Inbox>,
 }
 
 impl Rooms {
@@ -236,7 +312,7 @@ impl Rooms {
         entry.members.insert(member.clone(), label.to_string());
         if announce {
             let from = label.to_string();
-            entry.push(RoomEventKind::Joined, from, None);
+            entry.push(RoomEventKind::Joined, from, None, None);
             entry.changed.notify_waiters();
         }
         true
@@ -252,7 +328,7 @@ impl Rooms {
             return false;
         };
         if announce {
-            entry.push(RoomEventKind::Left, label, None);
+            entry.push(RoomEventKind::Left, label, None, None);
             entry.changed.notify_waiters();
         }
         true
@@ -265,7 +341,7 @@ impl Rooms {
         let inner = &mut *inner;
         for room in inner.rooms.values_mut() {
             if let Some(label) = room.members.remove(member) {
-                room.push(RoomEventKind::Left, label, None);
+                room.push(RoomEventKind::Left, label, None, None);
                 room.changed.notify_waiters();
             }
         }
@@ -300,7 +376,7 @@ impl Rooms {
         {
             return Err(RoomsError::NotMember(room.to_string()));
         }
-        let event = entry.push(RoomEventKind::Post, from, Some(text));
+        let event = entry.push(RoomEventKind::Post, from, member.cloned(), Some(text));
         entry.changed.notify_waiters();
         let sessions = entry
             .members
@@ -323,6 +399,7 @@ impl Rooms {
         since: Option<u64>,
         limit: usize,
         presence: bool,
+        exclude_self: Option<&Member>,
     ) -> Result<RoomHistory> {
         let inner = self.lock();
         let entry = inner
@@ -332,21 +409,23 @@ impl Rooms {
         if !entry.members.contains_key(member) {
             return Err(RoomsError::NotMember(room.to_string()));
         }
-        let mut page = entry.history(since, limit, presence);
+        let mut page = entry.history(since, limit, presence, exclude_self);
         page.room = room.to_string();
         Ok(page)
     }
 
-    /// [`history`](Self::history), waiting up to `wait` for the page to become non-empty.
-    /// Interest is registered before the page is read: `notify_waiters` stores no permit,
-    /// so a notify between the read and the await would otherwise be lost.
+    /// [`history`](Self::history) for a participant's live follow, waiting up to `wait` for
+    /// the page to become non-empty or for the scan to advance past events it hid. Presence
+    /// events are included: a waiting read is only ever the follow, which shows them.
+    /// Interest is registered before the page is read: `notify_waiters` stores no permit, so
+    /// a notify between the read and the await would otherwise be lost.
     pub async fn history_waiting(
         &self,
         member: &Member,
         room: &str,
         since: Option<u64>,
         limit: usize,
-        presence: bool,
+        exclude_self: bool,
         wait: Option<Duration>,
     ) -> Result<RoomHistory> {
         let deadline = wait.map(|wait| Instant::now() + wait);
@@ -363,11 +442,21 @@ impl Rooms {
             };
             let mut notified = std::pin::pin!(signal.notified());
             notified.as_mut().enable();
-            let page = self.history(member, room, since, limit, presence)?;
+            let page = self.history(
+                member,
+                room,
+                since,
+                limit,
+                true,
+                exclude_self.then_some(member),
+            )?;
             let Some(deadline) = deadline else {
                 return Ok(page);
             };
-            if !page.events.is_empty() {
+            // A page can hold only the follower's own posts and still have advanced the
+            // cursor. Answer it so the caller resumes from `next` instead of waiting out
+            // the poll for an event it will never show.
+            if !page.events.is_empty() || page.next > since.unwrap_or(0) {
                 return Ok(page);
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -384,15 +473,23 @@ impl Rooms {
     /// Register a mount's temporary identity and auto-join `default_room` when the mount's
     /// project is registered (docs/rooms.md). The reported `name` is a display label; the
     /// host mints the id.
-    pub fn register(&self, name: &str, default_room: Option<String>) -> (String, Vec<String>) {
+    pub fn register(
+        &self,
+        name: &str,
+        default_room: Option<String>,
+    ) -> (String, String, Vec<String>) {
         let name = crate::protocol::rooms::participant_label(name);
         let id = mint_participant_id();
+        let address = mint_address();
         {
             let mut inner = self.lock();
+            inner.addresses.insert(address.clone(), id.clone());
+            inner.inboxes.insert(id.clone(), Inbox::new());
             inner.participants.insert(
                 id.clone(),
                 Participant {
                     name: name.to_string(),
+                    address: address.clone(),
                     last_seen: Instant::now(),
                 },
             );
@@ -401,10 +498,15 @@ impl Rooms {
         if let Some(room) = default_room {
             let member = Member::Participant(id.clone());
             // A participant's default join is a live change, so it is announced.
-            self.join(&member, &room, &format!("mcp[{name}]"), true);
+            self.join(
+                &member,
+                &room,
+                &participant_label_with_address(&name, &address),
+                true,
+            );
             rooms.push(room);
         }
-        (id, rooms)
+        (id, address, rooms)
     }
 
     /// Record a call from a participant; an unknown or expired id is refused.
@@ -424,7 +526,16 @@ impl Rooms {
         let member = Member::Participant(participant.to_string());
         let known = {
             let mut inner = self.lock();
-            inner.participants.remove(participant).is_some()
+            let removed = inner.participants.remove(participant);
+            if let Some(participant) = &removed {
+                inner.addresses.remove(&participant.address);
+            }
+            // The inbox is removed with the participant; wake a waiting read so it
+            // answers "unknown" instead of sleeping out its bound.
+            if let Some(inbox) = inner.inboxes.remove(participant) {
+                inbox.changed.notify_waiters();
+            }
+            removed.is_some()
         };
         if known {
             self.depart(&member);
@@ -450,6 +561,176 @@ impl Rooms {
         };
         for id in stale {
             self.disconnect(&id);
+        }
+    }
+
+    /// The public address a live mount's calls route to, if any. The address is not a
+    /// credential: only the private participant id authenticates a read (docs/rooms.md).
+    pub fn resolve_address(&self, address: &str) -> Option<String> {
+        self.lock().addresses.get(address).cloned()
+    }
+
+    /// A live participant's public address, if it is still registered.
+    pub fn address(&self, participant: &str) -> Option<String> {
+        self.lock()
+            .participants
+            .get(participant)
+            .map(|participant| participant.address.clone())
+    }
+
+    /// A live participant's display label, as stored at registration (docs/rooms.md). The
+    /// label carries no address, so attribution joins the two.
+    pub fn name(&self, participant: &str) -> Option<String> {
+        self.lock()
+            .participants
+            .get(participant)
+            .map(|participant| participant.name.clone())
+    }
+
+    /// Whether `participant` is a live participant.
+    pub fn is_participant(&self, participant: &str) -> bool {
+        self.lock().participants.contains_key(participant)
+    }
+
+    /// Enqueue one direct message from `from` to the live mount at `address`, answering
+    /// the per-inbox seq and the target's label. A full inbox and an address no live mount
+    /// holds are both refused rather than dropped (docs/rooms.md).
+    pub fn send_direct(&self, from: &str, address: &str, text: &str) -> Result<(u64, String)> {
+        let text = text.trim_end().to_string();
+        if text.trim().is_empty() {
+            return Err(RoomsError::EmptyPost);
+        }
+        if text.len() > POST_MAX_BYTES {
+            return Err(RoomsError::PostTooLong);
+        }
+        // A mount that stopped heartbeating more than the TTL ago is gone even if the
+        // backstop sweep has not run yet; its address must not accept a message no one
+        // will read (docs/rooms.md).
+        self.expire();
+        let mut inner = self.lock();
+        let target = inner
+            .addresses
+            .get(address)
+            .cloned()
+            .ok_or_else(|| RoomsError::NoMount(address.to_string()))?;
+        let label = Member::Participant(target.clone()).label(&inner.participants);
+        let inbox = inner
+            .inboxes
+            .get_mut(&target)
+            .ok_or_else(|| RoomsError::NoMount(address.to_string()))?;
+        if inbox.messages.len() >= DIRECT_INBOX_LIMIT {
+            return Err(RoomsError::InboxFull(label));
+        }
+        let seq = inbox.next_seq;
+        inbox.next_seq += 1;
+        inbox.messages.push_back(DirectMessage {
+            seq,
+            at: crate::record::log::Timestamp::now().0,
+            from: from.to_string(),
+            text,
+        });
+        inbox.changed.notify_waiters();
+        Ok((seq, label))
+    }
+
+    /// The unread direct messages for `participant`, without removing them. A consumer
+    /// peeks, then takes only when it is ready to deliver: a destructive read abandoned
+    /// mid-flight (a status winning `wait`, a Monitor teardown) would hand the messages to
+    /// nobody. The take that follows is authoritative, so two consumers racing a peek
+    /// still split one FIFO.
+    pub fn peek_direct(&self, participant: &str) -> Result<DirectInbox> {
+        let mut inner = self.lock();
+        let entry = inner
+            .participants
+            .get_mut(participant)
+            .ok_or(RoomsError::UnknownParticipant)?;
+        entry.last_seen = Instant::now();
+        let inbox = inner
+            .inboxes
+            .get(participant)
+            .ok_or(RoomsError::UnknownParticipant)?;
+        Ok(DirectInbox {
+            messages: inbox.messages.iter().cloned().collect(),
+        })
+    }
+
+    /// A non-destructive read that waits up to `wait` for a message to arrive. `wait` and
+    /// the combined Monitor race this long peek against their other sources and take only
+    /// once it answers non-empty, so no destructive read is left in flight when the other
+    /// source wins (docs/rooms.md).
+    pub async fn peek_direct_waiting(
+        &self,
+        participant: &str,
+        wait: Option<Duration>,
+    ) -> Result<DirectInbox> {
+        self.await_direct(participant, wait, false).await
+    }
+
+    /// Take every unread direct message for `participant`, waiting up to `wait` for one to
+    /// arrive. The take is destructive and atomic under the registry lock, so `wait` and
+    /// the combined Monitor are competing consumers of one FIFO, not two broadcasts
+    /// (docs/rooms.md).
+    pub async fn take_direct(
+        &self,
+        participant: &str,
+        wait: Option<Duration>,
+    ) -> Result<DirectInbox> {
+        self.await_direct(participant, wait, true).await
+    }
+
+    /// The shared wait: interest in the inbox's signal is registered before the queue is
+    /// read, because `notify_waiters` stores no permit and a notify in between would be
+    /// lost. A destructive read drains under the same lock; a peek clones instead.
+    async fn await_direct(
+        &self,
+        participant: &str,
+        wait: Option<Duration>,
+        take: bool,
+    ) -> Result<DirectInbox> {
+        let deadline = wait.map(|wait| Instant::now() + wait);
+        loop {
+            let signal = {
+                let mut inner = self.lock();
+                let entry = inner
+                    .participants
+                    .get_mut(participant)
+                    .ok_or(RoomsError::UnknownParticipant)?;
+                entry.last_seen = Instant::now();
+                // `register` creates the inbox beside the participant and `disconnect`
+                // removes both, so a participant without one is a registration that has not
+                // finished; refuse rather than mint an inbox no disconnect would remove.
+                let inbox = inner
+                    .inboxes
+                    .get_mut(participant)
+                    .ok_or(RoomsError::UnknownParticipant)?;
+                Arc::clone(&inbox.changed)
+            };
+            let mut notified = std::pin::pin!(signal.notified());
+            notified.as_mut().enable();
+            {
+                let mut inner = self.lock();
+                let Some(inbox) = inner.inboxes.get_mut(participant) else {
+                    return Err(RoomsError::UnknownParticipant);
+                };
+                if !inbox.messages.is_empty() {
+                    let messages = if take {
+                        inbox.messages.drain(..).collect()
+                    } else {
+                        inbox.messages.iter().cloned().collect()
+                    };
+                    return Ok(DirectInbox { messages });
+                }
+            }
+            let Some(deadline) = deadline else {
+                return Ok(DirectInbox::default());
+            };
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Ok(DirectInbox::default());
+            }
+            if tokio::time::timeout(remaining, notified).await.is_err() {
+                return Ok(DirectInbox::default());
+            }
         }
     }
 
@@ -484,6 +765,16 @@ fn mint_participant_id() -> String {
     let mut bytes = [0u8; 16];
     rand::fill(&mut bytes);
     format!("mcp_{}", URL_SAFE_NO_PAD.encode(bytes))
+}
+/// A mount's public address: `mount_` and 128 bits of URL-safe randomness, disjoint from
+/// session ids and private participant ids. It routes and attributes; it does not
+/// authorize (docs/rooms.md).
+fn mint_address() -> String {
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let mut bytes = [0u8; 16];
+    rand::fill(&mut bytes);
+    format!("{ADDRESS_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes))
 }
 
 impl Host {
@@ -585,6 +876,7 @@ impl Host {
             since,
             limit.clamp(1, HISTORY_MAX),
             true,
+            None,
         )
     }
 
@@ -615,6 +907,7 @@ impl Host {
             since,
             limit.clamp(1, HISTORY_MAX),
             false,
+            None,
         )
     }
 
@@ -649,9 +942,10 @@ impl Host {
     ) -> crate::protocol::rooms::ParticipantTicket {
         let name = crate::protocol::rooms::participant_label(name);
         let default = self.project_room_for(cwd);
-        let (participant, rooms) = self.rooms.register(&name, default);
+        let (participant, address, rooms) = self.rooms.register(&name, default);
         crate::protocol::rooms::ParticipantTicket {
             participant,
+            address,
             name,
             rooms,
         }
@@ -720,17 +1014,21 @@ impl Host {
             since,
             limit.clamp(1, HISTORY_MAX),
             true,
+            None,
         )
     }
 
     /// A participant's history read that may wait for a new event: the long poll a mount
-    /// follows a room with (docs/rooms.md).
+    /// follows a room with (docs/rooms.md). `exclude_self` leaves the mount's own posts out
+    /// of the page; the excluded author is derived from the authorized participant, never
+    /// from anything the caller sends.
     pub async fn participant_room_history_waiting(
         &self,
         participant: &str,
         room: &str,
         since: Option<u64>,
         limit: usize,
+        exclude_self: bool,
         wait: Option<Duration>,
     ) -> Result<RoomHistory> {
         self.rooms.touch(participant)?;
@@ -740,10 +1038,97 @@ impl Host {
                 room,
                 since,
                 limit.clamp(1, HISTORY_MAX),
-                true,
+                exclude_self,
                 wait,
             )
             .await
+    }
+
+    /// The live participant a public address routes to, if any. Whether it is a session id
+    /// or an address is decided by shape before this is asked.
+    pub fn resolve_room_address(&self, address: &str) -> Option<String> {
+        self.rooms.resolve_address(address)
+    }
+
+    /// A live participant's public address. The mount uses it to show its identity and the
+    /// combined Monitor uses it in its URL.
+    pub fn participant_address(&self, participant: &str) -> Result<String> {
+        self.rooms.touch(participant)?;
+        self.rooms
+            .address(participant)
+            .ok_or(RoomsError::UnknownParticipant)
+    }
+
+    /// A live participant's display label (`<harness>/<pair>`, or the pair alone when the
+    /// client reported no name). The mount's own answer carries it; this is for a caller that
+    /// sees only an attribution.
+    pub fn participant_label(&self, participant: &str) -> Result<String> {
+        self.rooms.touch(participant)?;
+        self.rooms
+            .name(participant)
+            .ok_or(RoomsError::UnknownParticipant)
+    }
+
+    /// A hosted session's direct message to the mount at `address`. The sender's label is
+    /// the session's; the target is resolved and its inbox filled under one lock.
+    pub fn session_send_direct(
+        &self,
+        caller: &str,
+        address: &str,
+        text: &str,
+    ) -> Result<(u64, String)> {
+        self.rooms
+            .send_direct(&format!("session[{caller}]"), address, text)
+    }
+
+    /// A mount's direct message to the mount at `address`, attributed to the sender's
+    /// name and address. The sender's private id authenticates the call.
+    pub fn participant_send_direct(
+        &self,
+        participant: &str,
+        address: &str,
+        text: &str,
+    ) -> Result<(u64, String)> {
+        self.rooms.touch(participant)?;
+        let from = self
+            .rooms
+            .label(&Member::Participant(participant.to_string()));
+        self.rooms.send_direct(&from, address, text)
+    }
+
+    /// The operator's direct message to the mount at `address`, through the stateless CLI
+    /// or an in-session operator client. Attributed to the operator.
+    pub fn operator_send_direct(&self, address: &str, text: &str) -> Result<(u64, String)> {
+        self.rooms.send_direct("operator", address, text)
+    }
+
+    /// Take a mount's unread direct messages, waiting up to `wait` for one to arrive. The
+    /// read is destructive and is the handoff boundary (docs/rooms.md): after it, only the
+    /// caller holds the messages.
+    pub async fn participant_direct(
+        &self,
+        participant: &str,
+        wait: Option<Duration>,
+    ) -> Result<DirectInbox> {
+        self.rooms.expire();
+        self.rooms.take_direct(participant, wait).await
+    }
+    /// A mount's unread direct messages without removing them (docs/rooms.md).
+    pub fn participant_peek_direct(&self, participant: &str) -> Result<DirectInbox> {
+        self.rooms.expire();
+        self.rooms.peek_direct(participant)
+    }
+
+    /// A mount's unread direct messages without removing them, waiting up to `wait` for one
+    /// to arrive (docs/rooms.md). The non-destructive long-poll the combined Monitor and
+    /// `wait` race.
+    pub async fn participant_peek_direct_waiting(
+        &self,
+        participant: &str,
+        wait: Option<Duration>,
+    ) -> Result<DirectInbox> {
+        self.rooms.expire();
+        self.rooms.peek_direct_waiting(participant, wait).await
     }
 
     /// Disconnect a mount's participant: leave every room and drop the identity.

@@ -410,6 +410,18 @@ fn senders_are_plain_names_for_the_reader() {
         (Some("session[parent]"), Some("session[parent]"), "you"),
         (Some("mcp[claude-code]"), Some("mcp[claude-code]"), "you"),
         (Some("mcp[claude-code]"), Some("parent"), "claude-code"),
+        // A mount's turns carry its public address; the reader names itself by the bare
+        // client name, and still reads its own as "you".
+        (
+            Some("mcp[claude-code mount_AbCdEf]"),
+            Some("claude-code"),
+            "you",
+        ),
+        (
+            Some("mcp[claude-code mount_AbCdEf]"),
+            Some("parent"),
+            "claude-code",
+        ),
         (Some("agent[old]"), None, "old"),
         (Some("handoff[prior]"), None, "prior (hand-off)"),
         (Some("handoff[prior]"), Some("prior"), "you (hand-off)"),

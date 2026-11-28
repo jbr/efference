@@ -147,14 +147,33 @@ pub(crate) fn handle_in(input: &Value, key: &str) -> Option<String> {
 /// the `clientInfo` it sent, so a mounting harness is named without saying anything.
 /// `None` (the command line's empty context, or a caller that declared no name) means
 /// the operator, whose turns render no prefix.
-pub(crate) fn turn_source(context: &RequestContext) -> Option<String> {
+pub(crate) fn turn_source(context: &RequestContext, label: Option<&str>) -> Option<String> {
     context
         .client_info()
-        .map(|info| format!("mcp[{}]", info.name))
+        .map(|info| format!("mcp[{}]", label.unwrap_or(&info.name)))
+}
+/// The `source` a mount's `message` carries (docs/rooms.md): its client name with its
+/// public address beside it, so a reply to a session names one mount even when two report
+/// the same name. Without an address — a CLI, or a mount not yet registered — this is
+/// [`turn_source`].
+pub(crate) fn message_source(
+    context: &RequestContext,
+    label: Option<&str>,
+    address: Option<&str>,
+) -> Option<String> {
+    context.client_info().map(|info| {
+        let name = label.unwrap_or(&info.name);
+        match address {
+            Some(address) => crate::protocol::rooms::participant_label_with_address(name, address),
+            None => format!("mcp[{name}]"),
+        }
+    })
 }
 
 /// The reader a call over MCP is, for a status or a transcript that names it "you":
 /// the client's name, as contained in its turns' `source`.
-pub(crate) fn reader_name(context: &RequestContext) -> Option<String> {
-    context.client_info().map(|info| info.name.to_string())
+pub(crate) fn reader_name(context: &RequestContext, label: Option<&str>) -> Option<String> {
+    context
+        .client_info()
+        .map(|info| label.unwrap_or(&info.name).to_string())
 }

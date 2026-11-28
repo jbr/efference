@@ -168,7 +168,7 @@ impl ControlVerb for Create {
         if watched {
             state.watch(&id, Some(&view))?;
         }
-        let me = reader_name(call.context);
+        let me = reader_name(call.context, state.mount_label().as_deref());
         // Its status stream, for a client that holds one open (docs/operating.md).
         // The agent exists either way, so a server that cannot bind is a line in
         // the answer rather than an error.
@@ -182,7 +182,7 @@ impl ControlVerb for Create {
         let reader = Reader::read(operator_relation(&view), &Moves::MCP, me.as_deref());
         let then = match self.first_message() {
             Some(text) => {
-                let source = turn_source(call.context);
+                let source = turn_source(call.context, state.mount_label().as_deref());
                 let turn =
                     crate::session::submitted::SubmittedTurn::new(text, mint_submission_id())
                         .sourced(source);

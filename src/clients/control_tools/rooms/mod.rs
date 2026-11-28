@@ -4,8 +4,10 @@
 //! One verb set serves both places a model calls from. In a session, the state folds
 //! through the host in-process and the caller is the session. In an `efference mcp` mount,
 //! it goes over the control channel as the mount's ephemeral participant, so a mount that
-//! is not registered says that rather than posting as nobody. A mount can also offer a
-//! room's follow stream (`stream.rs`), which a client opens to be notified of new posts.
+//! is not registered says that rather than posting as nobody. A mount's `list` also names
+//! its own public address and, with `follow`, the URL of its combined Monitor (`stream.rs`):
+//! one connection carrying direct messages and joined-room posts, which a client opens to
+//! be notified.
 
 pub(super) mod stream;
 
@@ -16,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::mount::Participant;
 use super::{ClientExecutor, Executor, HostExecutor};
-use crate::protocol::rooms::RoomHistory;
+use crate::protocol::rooms::{RoomHistory, participant_label_with_address};
 use crate::tools::rooms::RoomsControl;
 use std::sync::Arc;
 
@@ -109,6 +111,17 @@ fn render_list(rooms: &[String]) -> String {
     }
 }
 
+/// The mount's own attribution, `mcp[<name> <address>]`, as a post or a direct message
+/// carries it. `list` and `join` print it so the mount can tell a sender where to reach it
+/// (docs/rooms.md).
+async fn identity(participant: &Arc<Participant>) -> Result<String> {
+    let address = participant.address().await?;
+    Ok(participant_label_with_address(
+        &participant.display_name(),
+        &address,
+    ))
+}
+
 /// The line a follow request adds: the URL, and what to do with it.
 fn follow_line(url: &str) -> String {
     format!(
@@ -119,7 +132,9 @@ fn follow_line(url: &str) -> String {
 
 /// One verb call, as both executors read it.
 enum Call {
-    List,
+    List {
+        follow: bool,
+    },
     Join(String),
     Leave(String),
     Post {
@@ -139,7 +154,16 @@ impl Call {
         let host = executor.host()?;
         let caller = executor.caller().to_string();
         match self {
-            Call::List => Ok(render_list(&host.session_rooms(&caller))),
+            Call::List { follow } => {
+                let mut answer = render_list(&host.session_rooms(&caller));
+                if follow {
+                    answer.push_str(
+                        "\nfollow: served by `efference mcp`; a session reads rooms through \
+                         `rooms__history`",
+                    );
+                }
+                Ok(answer)
+            }
             Call::Join(room) => {
                 host.session_join_room(&caller, &room)?;
                 Ok(format!(
@@ -190,11 +214,30 @@ impl Call {
     ) -> Result<String> {
         let client = executor.host_client()?;
         match self {
-            Call::List => Ok(render_list(&client.room_participant_rooms(id).await?)),
+            Call::List { follow } => {
+                let rooms = client.room_participant_rooms(id).await?;
+                let mut answer = format!(
+                    "you are {}\n{}",
+                    identity(participant).await?,
+                    render_list(&rooms)
+                );
+                if follow {
+                    let url = participant.monitor_url().await?;
+                    answer.push_str(&format!(
+                        "\nmonitor: {url} — open a Monitor on it (ws) to read direct messages \
+                         and joined-room posts on one connection"
+                    ));
+                }
+                Ok(answer)
+            }
             Call::Join(room) => {
                 let rooms = client.room_participant_join(id, &room).await?;
                 participant.remember_join(&room);
-                Ok(format!("joined {room}; {}", render_list(&rooms)))
+                Ok(format!(
+                    "joined {room}; {}\nyou are {}",
+                    render_list(&rooms),
+                    identity(participant).await?
+                ))
             }
             Call::Leave(room) => {
                 // Stop following before the host drops the membership, so an in-flight read
@@ -223,6 +266,7 @@ impl Call {
                             since,
                             limit,
                             wait: None,
+                            exclude_self: false,
                         },
                     )
                     .await?;
@@ -238,10 +282,16 @@ impl Call {
 }
 
 /// The rooms this session or mount is in. Membership and scrollback live in the host
-/// process: the scrollback lasts for the host's lifetime.
+/// process: the scrollback lasts for the host's lifetime. A mount also learns its own
+/// `mcp[<label> <address>]` identity here.
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename = "list")]
-pub struct List {}
+pub struct List {
+    /// Also answer with the combined Monitor URL for this mount: direct messages and every
+    /// joined room's new posts on one connection. Offered by an `efference mcp` mount.
+    #[serde(default)]
+    pub follow: bool,
+}
 
 impl ToolMeta for List {
     fn title() -> Option<&'static str> {
@@ -261,7 +311,9 @@ impl ToolMeta for List {
 
 /// Join a room by its exact name. A hosted session's starting room is named in its
 /// instructions; a mount starts in its registered project's default room. Another room's
-/// name is what its members use, and `list` shows the rooms you are already in.
+/// name is what its members use, and `list` shows the rooms you are already in. A name no
+/// room uses yet creates the room. A mount's answer also prints its own
+/// `mcp[<label> <address>]` identity.
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename = "join")]
 pub struct Join {
@@ -386,7 +438,11 @@ impl mcplease::traits::Tool<RoomState> for List {
     type Output = String;
 
     async fn execute(self, state: RoomState, _context: RequestContext) -> Result<String> {
-        state.call(Call::List).await
+        state
+            .call(Call::List {
+                follow: self.follow,
+            })
+            .await
     }
 }
 

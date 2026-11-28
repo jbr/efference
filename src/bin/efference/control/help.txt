@@ -7,7 +7,7 @@ Usage: efference control [OPTIONS] <COMMAND>
 
 Commands:
   create        Start an agent: a new session on this host, optionally with its first message. Answers with its id, model, working directory, where its gates go, and its status. The model is `<connection>/<model>`; omitted, it takes past picks
-  message       Send an agent a message. From a session that drives it — the one that created it, its supervisor, or the operator — the message is its next user message, and an empty one continues it; from anyone else it is a note the agent may set aside. The answer says which happened
+  message       Send an agent a message. From a session that drives it — the one that created it, its supervisor, or the operator — the message is its next user message, and an empty one continues it; from anyone else it is a note the agent may set aside. A mount's public address (shown in room presence and on its posts) sends it a direct message instead. The answer says which happened
   decide        Decide the call an agent is holding for a decision. `allow` runs it. Leave the message blank unless you have useful guidance to deliver with the result; give just the guidance, not an approval announcement. `deny` refuses the call — with a message the agent goes on under it, and a bare deny ends its turn. `escalate` leaves the call held and passes it to whoever decides above you, with a message as a note to them
   interrupt     Stop what an agent is doing now. A running tool is stopped (a command with its process group) and the agent's turn ends; its next turn reads that you interrupted it. A generation in flight ends and the agent goes idle
   archive       End an agent, and the agents it created that end with it. Their logs stay on disk
@@ -114,7 +114,7 @@ Options:
   -h, --help                           Print help (see more with '--help')
 
 $ efference control message --help
-Send an agent a message. From a session that drives it — the one that created it, its supervisor, or the operator — the message is its next user message, and an empty one continues it; from anyone else it is a note the agent may set aside. The answer says which happened
+Send an agent a message. From a session that drives it — the one that created it, its supervisor, or the operator — the message is its next user message, and an empty one continues it; from anyone else it is a note the agent may set aside. A mount's public address (shown in room presence and on its posts) sends it a direct message instead. The answer says which happened
 
 Usage: efference control message [OPTIONS] --agent <AGENT> [WORDS]...
 
@@ -141,7 +141,7 @@ Options:
           Print help (see a summary with '-h')
 
 $ efference control message -h
-Send an agent a message. From a session that drives it — the one that created it, its supervisor, or the operator — the message is its next user message, and an empty one continues it; from anyone else it is a note the agent may set aside. The answer says which happened
+Send an agent a message. From a session that drives it — the one that created it, its supervisor, or the operator — the message is its next user message, and an empty one continues it; from anyone else it is a note the agent may set aside. A mount's public address (shown in room presence and on its posts) sends it a direct message instead. The answer says which happened
 
 Usage: efference control message [OPTIONS] --agent <AGENT> [WORDS]...
 

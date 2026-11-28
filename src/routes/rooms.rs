@@ -24,10 +24,13 @@ pub(crate) fn capture(conn: &Conn, name: &str) -> Option<String> {
 pub(crate) fn refused(error: &RoomsError) -> ErrorCode {
     match error {
         RoomsError::NotMember(_) | RoomsError::UnknownParticipant => ErrorCode::Forbidden,
-        RoomsError::NoRoom(_) => ErrorCode::NotFound,
+        RoomsError::NoRoom(_) | RoomsError::NoMount(_) => ErrorCode::NotFound,
         RoomsError::EmptyPost | RoomsError::PostTooLong | RoomsError::BadRoomName(_) => {
             ErrorCode::BadRequest
         }
+        // The target is alive but its bounded inbox is full; the body says which mount and
+        // that it must read first. 413 is the one non-2xx capacity status the API has.
+        RoomsError::InboxFull(_) => ErrorCode::TooLarge,
         RoomsError::Log(_) => ErrorCode::Internal,
     }
 }

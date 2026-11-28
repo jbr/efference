@@ -54,7 +54,8 @@ whether a newer version is out and prints the install command when one is;
   the sequence a `Monitor` would.
 - **`efference mcp`** — the agent verbs, with `wait` in place of `settle`, and the room
   verbs, served as an MCP server over stdin/stdout, a status stream per agent on loopback
-  (below), and a follow stream per joined room ([rooms.md](rooms.md)).
+  (below), a follow stream per joined room, and a combined Monitor for direct messages and
+  rooms ([rooms.md](rooms.md)).
   The MCP server also advertises and reads the `efference://models` resource and
   its query template ([model-catalog.md](model-catalog.md)). The verbs are written once as mcplease tools (`src/clients/control_tools.rs` and
   `src/clients/control_tools/`, one file per tool) and listed by three tool sets — the command
@@ -95,12 +96,16 @@ Every verb but `create` takes an `agent` id — what `status` lists and `create`
 and `message`, `decide`, `interrupt`, `archive` and `transcript` require it: the tool
 schema marks it required, and a call without one is refused before the tool runs.
 `status` with no agent is the overview of every session on the host, and `wait`'s `agent`
-adds one to the watched set. The mount has no default session. The server's `instructions` and each tool's description are
+adds one to the watched set. The mount has no default session. `message`'s `agent` may
+instead be a mount's public address (`mount_…`, in room presence and on its posts), which sends that
+mount a direct message rather than a turn; the other verbs take session ids. The server's
+`instructions` and each tool's description are
 written for the model reading `tools/list`; the behaviour hints say which tools read and
 which mutate, since the spec's defaults are pessimistic and a mounting harness's approval
 UX reads them. The mount is an operator client: it drives every session, so its
-`message` is the target's next user message, attributed as `mcp[<clientInfo.name>]` from
-the name the client sent at initialize, and its `decide` is recorded under the same name
+`message` is the target's next user message, attributed as
+`mcp[<label> <address>]` from the readable label and public address the client's
+registration produced, and its `decide` is recorded under the same label
 (docs/control-api.md). Its `decide` with `escalate` goes to the operator: the driver is on
 the operator's side, so escalating asks the person. Every answer is plain text: a status, or one sentence saying what
 the call did.
@@ -123,11 +128,20 @@ renders it, and marks each shown; with none, it waits until one arrives or `time
 passes (100 s when omitted; any larger value is accepted). On expiry it says nothing is
 new after that many seconds and gives each watched agent's status line now, marked as not
 new, rather than an error, so a caller never has to tell "still working" from "the socket
-broke". With nothing watched, the call is refused and names the two ways to watch an
-agent; an `agent` the host does not hold is an error naming what it holds. `create`'s
+broke". With nothing watched, a mount that holds a room identity waits for a direct
+message rather than refusing; one that holds none refuses and names the two ways to watch
+an agent. An `agent` the host does not hold is an error naming what it holds. `create`'s
 answer over the mount says the new agent is watched. Claude Code moves a long MCP call to
 a background task and wakes on its result, so a long `timeout_s` (600) is safe there;
 other clients keep it under their own tool-call timeout.
+
+A mount's `wait` also hands over its direct messages ([rooms.md](rooms.md)). A queued
+message goes first, so it is never held behind a status wait; after that the call waits for
+either a new status or a new message and answers whichever arrives first, a message as
+`direct from <label>: text`. The take is destructive and the combined Monitor reads the
+same inbox, so a `wait` and an open Monitor split the messages rather than both receiving
+every one. When its bound passes with neither, it answers that there are no new direct
+messages.
 
 The mount also serves each agent's **status stream**: a WebSocket for a client that
 turns each frame into a notification (`src/clients/control_tools/stream.rs`). Claude Code's
@@ -154,6 +168,12 @@ whole sequence. When the agent ends, the stream sends its ended status and close
 1000. When the follower's stream drops and the host cannot be listed, it closes with 1011
 and a reason saying the host is unreachable, so a closed stream never reads as an agent
 still working.
+
+`rooms__list(follow: true)` is the second kind of Monitor URL: one connection carrying the
+mount's direct messages and every joined room's new posts, labelled `direct from <label>:
+text` and `room <name>: …` ([rooms.md](rooms.md)). It starts each joined room at its head
+on connect, stops a room's frames when the mount leaves it, and keeps direct messages
+flowing; status streams and per-room follow URLs are separate.
 
 Same-user processes can already reach the host socket, so the stream opens nothing new to
 them; another local user needs the token, which appears only in the mounting client's own

@@ -1,6 +1,6 @@
 //! The `transcript` session-control verb (docs/tools.md).
 
-use super::args::{NamedAgent, optional_handle, turn_source};
+use super::args::{NamedAgent, optional_handle, reader_name};
 use super::executor::state_of;
 use super::verb::{ControlVerb, VerbCall};
 use super::{ClientExecutor, HostExecutor};
@@ -90,9 +90,9 @@ impl ControlVerb for Transcript {
     async fn client(self, state: &ClientExecutor, call: &VerbCall<'_>) -> Result<String> {
         let zoom = self.zoom()?;
         let client = state.client(Some(self.agent.id())).await?;
-        // The reader, spelled as its turns' `source` is, so its own turns and decisions
-        // read "you" (docs/control-api.md).
-        let me = turn_source(call.context);
+        // The reader's client name, which `source_name` reads back out of its turns'
+        // `mcp[…]` labels past the mount address, so they read "you" (docs/control-api.md).
+        let me = reader_name(call.context, state.mount_label().as_deref());
         // A zoom sends the handle as given; `zoom` has checked it parses.
         if zoom.is_some() {
             let read = TranscriptRead {

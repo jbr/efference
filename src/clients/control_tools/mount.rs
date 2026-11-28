@@ -6,8 +6,11 @@
 //! selects by wire-name namespace. The participant registers when the MCP handshake
 //! reports the client (the `initialize` request's `clientInfo`, or the first request's
 //! `_meta` on the stateless revision) and auto-joins the registered project's default room
-//! from the mount's launch directory. A heartbeat task keeps the identity alive while the
-//! process runs; `run_stdio` disconnects on a clean exit.
+//! from the mount's launch directory. Registration mints both the private participant id,
+//! which authenticates the mount's calls, and a public address, which is what senders route
+//! to and attribution names; the address is held on the shared executor so the agent verbs
+//! can name the mount without a room call. A heartbeat task keeps the identity alive while
+//! the process runs; `run_stdio` disconnects on a clean exit.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -24,6 +27,7 @@ use mcplease::types::{CallToolResult, RequestContext, meta_keys};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
+use super::executor::MountIdentity;
 use super::rooms::RoomState;
 use super::rooms::stream::Streams;
 use super::{ClientExecutor, Control, Executor, Fallback, mcp, rooms};
@@ -278,28 +282,78 @@ pub(super) struct Participant {
     joined: StdMutex<BTreeSet<String>>,
     /// The mount's follow streams, served on loopback for a client's `Monitor`.
     streams: Streams,
+    /// A counter bumped whenever an explicit join or leave completes, so a combined
+    /// Monitor reconciles its room sources without polling (docs/rooms.md).
+    memberships: tokio::sync::watch::Sender<u64>,
 }
 
 impl Participant {
     pub(super) fn new(executor: ClientExecutor, cwd: PathBuf) -> Arc<Self> {
+        executor.mark_mount();
+        let (memberships, _) = tokio::sync::watch::channel(0);
         Arc::new(Self {
             executor,
             cwd,
-            name: StdMutex::new("mcp".to_string()),
+            name: StdMutex::new(String::new()),
             identity: tokio::sync::Mutex::default(),
             started: AtomicBool::new(false),
             joined: StdMutex::new(BTreeSet::new()),
             streams: Streams::default(),
+            memberships,
         })
+    }
+
+    /// The label this mount registers and is attributed under (docs/rooms.md); `mcp`
+    /// before anything has named it.
+    pub(super) fn display_name(&self) -> String {
+        self.name.lock().map_or_else(
+            |_| "mcp".to_string(),
+            |name| match name.is_empty() {
+                true => "mcp".to_string(),
+                false => name.clone(),
+            },
+        )
+    }
+
+    /// A receiver for the membership counter: `changed()` resolves after each explicit
+    /// join or leave, and the latest value is stored, so a reconcile that races an arm is
+    /// not lost.
+    pub(super) fn membership_watch(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.memberships.subscribe()
+    }
+
+    /// Note that the mount's memberships changed, waking every open combined Monitor.
+    fn memberships_changed(&self) {
+        self.memberships
+            .send_modify(|count| *count = count.wrapping_add(1));
+    }
+
+    /// The mount's public address once registration completed, ensuring it has
+    /// (docs/rooms.md).
+    pub(super) async fn address(&self) -> Result<String> {
+        self.id().await?;
+        self.executor
+            .mount_identity()
+            .map(|identity| identity.address)
+            .ok_or_else(|| anyhow!("this mount's room identity is not registered"))
+    }
+
+    /// The loopback URL of the combined Monitor: direct messages and joined-room posts on
+    /// one connection (docs/rooms.md).
+    pub(super) async fn monitor_url(self: &Arc<Self>) -> Result<String> {
+        self.streams.monitor_url(self).await
     }
 
     /// Note the client's reported name and make sure the lifetime task runs. Idempotent:
     /// only the first call with a runtime spawns.
     pub(super) fn observe(self: &Arc<Self>, name: Option<String>) {
-        if let Some(name) = name
-            && let Ok(mut held) = self.name.lock()
+        // The first report names the mount; later calls (one per tool call) repeat the same
+        // client name and must not draw a new random pair. The label, once made, is what
+        // `register` sends and attribution uses.
+        if let Ok(mut held) = self.name.lock()
+            && held.is_empty()
         {
-            *held = name;
+            *held = super::mount_label::label(name);
         }
         if !self.started.swap(true, Ordering::SeqCst) {
             let Ok(handle) = tokio::runtime::Handle::try_current() else {
@@ -375,12 +429,23 @@ impl Participant {
     }
 
     async fn register(&self) -> Result<String> {
-        let name = self
-            .name
-            .lock()
-            .map_or_else(|_| "mcp".to_string(), |name| name.clone());
+        let name = {
+            let mut held = self
+                .name
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if held.is_empty() {
+                *held = super::mount_label::label(None);
+            }
+            held.clone()
+        };
         let client = self.executor.host_client()?;
         let ticket = client.register_room_participant(&name, &self.cwd).await?;
+        self.executor.set_mount_identity(MountIdentity::new(
+            &ticket.participant,
+            &ticket.address,
+            &ticket.name,
+        ));
         // A re-registration rejoins what this mount explicitly joined; the default room
         // came with the ticket. The host's scrollback is empty after a restart, so this
         // is the membership, not the history.
@@ -403,6 +468,7 @@ impl Participant {
         if let Ok(mut joined) = self.joined.lock() {
             joined.insert(room.to_string());
         }
+        self.memberships_changed();
     }
 
     /// Stop following a room as the mount begins to leave it: the stream closes with `LEFT`
@@ -419,6 +485,7 @@ impl Participant {
             joined.remove(room);
         }
         self.streams.close(room);
+        self.memberships_changed();
     }
 
     /// Keep an existing identity alive for as long as the process runs (docs/rooms.md).
@@ -449,6 +516,7 @@ impl Participant {
                 let mut held = self.identity.lock().await;
                 if held.id.as_deref() == Some(id.as_str()) {
                     held.id = None;
+                    self.executor.clear_mount_identity();
                 }
             }
         }
@@ -473,6 +541,7 @@ impl Participant {
             held.ended = true;
             held.id.take()
         };
+        self.executor.clear_mount_identity();
         if let Some(id) = id
             && let Ok(client) = self.executor.host_client()
         {

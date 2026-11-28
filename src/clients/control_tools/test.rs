@@ -347,10 +347,10 @@ async fn an_unbound_mount_requires_agent() {
 #[test]
 fn source_comes_from_client_info() {
     assert_eq!(
-        args::turn_source(&from_client("claude-code")).as_deref(),
+        args::turn_source(&from_client("claude-code"), None).as_deref(),
         Some("mcp[claude-code]")
     );
-    assert_eq!(args::turn_source(&RequestContext::default()), None);
+    assert_eq!(args::turn_source(&RequestContext::default(), None), None);
 }
 
 /// A state body with a phase marker, so a test can tell which answer it holds.

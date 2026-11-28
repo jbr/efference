@@ -100,7 +100,7 @@ impl CliStatus {
                     })?,
             ],
         };
-        let me = reader_name(call.context);
+        let me = reader_name(call.context, state.mount_label().as_deref());
         follow_status(
             &state.host_client()?,
             &agents,

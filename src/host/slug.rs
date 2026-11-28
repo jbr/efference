@@ -59,6 +59,23 @@ fn draw() -> String {
     )
 }
 
+/// A random `adjective-noun` pair. A mount label uses it where uniqueness is neither
+/// needed nor wanted: two labels may collide, their public addresses do not.
+pub fn random_pair() -> String {
+    draw()
+}
+
+/// The `adjective-noun` pair `digest` selects. A mount label derives its pair from a hash of
+/// its Claude Code session id, so the same session reads the same label across reconnects
+/// while the id itself is never stored or sent.
+pub fn pair_from_digest(digest: &[u8; 32]) -> String {
+    format!(
+        "{}-{}",
+        ADJECTIVES[usize::from(digest[0]) % ADJECTIVES.len()],
+        NOUNS[usize::from(digest[1]) % NOUNS.len()]
+    )
+}
+
 /// Mint an id no current session holds: a random `adjective-noun`, redrawn while
 /// `taken` returns true for the pair. A random name has nothing worth keeping
 /// through a collision, so another draw is used instead of a numbered suffix; only after

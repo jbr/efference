@@ -3,18 +3,23 @@
 //! what it posted, a stream carrying each new post, a connection refused once the mount
 //! left, an open stream closing on leave, a session told the stream is a mount's, and the
 //! connection lifecycle — registration at the MCP handshake, auto-join without a tool
-//! call, a host that is missing at that moment, and removal on a clean disconnect.
+//! call, a host that is missing at that moment, and removal on a clean disconnect. It also
+//! covers direct messages: a session or mount reaching a public address without exposing
+//! the private credential, two same-named mounts staying apart, `wait` handing a message
+//! over without refusing when nothing is watched, and the combined Monitor carrying
+//! rooms and messages on one connection.
 
 use super::*;
 use crate::clients::client::Client;
 use crate::clients::control_tools::{
-    ClientExecutor, HostExecutor, MountState, RoomHistoryVerb as History, RoomJoin as Join,
-    RoomLeave as Leave, RoomListVerb as List, RoomPostVerb as Post, RoomState,
+    ClientExecutor, Control, HostExecutor, Message, MountState, RoomHistoryVerb as History,
+    RoomJoin as Join, RoomLeave as Leave, RoomListVerb as List, RoomPostVerb as Post, RoomState,
+    Wait,
 };
 use futures_lite::StreamExt;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use trillium_client::WebSocketConn;
-use trillium_client::websocket::{ErrorKind, Message};
+use trillium_client::websocket::{ErrorKind, Message as WsMessage};
 use trillium_websockets::tungstenite::protocol::frame::coding::CloseCode;
 
 /// The room verbs as an `efference mcp` mount serves them, over `host`.
@@ -63,7 +68,7 @@ async fn open(url: &str) -> WebSocketConn {
 }
 
 /// What the stream sends next, or a panic after ten seconds of nothing.
-async fn next(ws: &mut WebSocketConn) -> Message {
+async fn next(ws: &mut WebSocketConn) -> WsMessage {
     match tokio::time::timeout(Duration::from_secs(10), ws.next()).await {
         Ok(Some(Ok(message))) => message,
         other => panic!("expected a message, got {other:?}"),
@@ -73,7 +78,7 @@ async fn next(ws: &mut WebSocketConn) -> Message {
 /// The next frame's text.
 async fn frame(ws: &mut WebSocketConn) -> String {
     match next(ws).await {
-        Message::Text(text) => text.to_string(),
+        WsMessage::Text(text) => text.to_string(),
         other => panic!("expected a frame, got {other:?}"),
     }
 }
@@ -81,7 +86,7 @@ async fn frame(ws: &mut WebSocketConn) -> String {
 /// The close the stream ends with: its code and reason.
 async fn close(ws: &mut WebSocketConn) -> (CloseCode, String) {
     match next(ws).await {
-        Message::Close(Some(close)) => (close.code, close.reason.to_string()),
+        WsMessage::Close(Some(close)) => (close.code, close.reason.to_string()),
         other => panic!("expected a close, got {other:?}"),
     }
 }
@@ -119,7 +124,16 @@ async fn a_mount_joins_posts_and_a_session_reads_the_room() {
         .session_room_history("alice", "deck", None, 50)
         .unwrap();
     let text = page.render();
-    assert!(text.contains("mcp[mcp]: hello"), "{text}");
+    let id = state
+        .participant_id()
+        .await
+        .expect("the mount registered a participant");
+    let address = host.participant_address(&id).expect("the mount is live");
+    let label = host.participant_label(&id).expect("the mount is live");
+    assert!(
+        text.contains(&format!("mcp[{label} {address}]: hello")),
+        "{text}"
+    );
     assert!(text.contains("joined: session[alice]"), "{text}");
 
     let read = say(
@@ -172,6 +186,56 @@ async fn a_follow_stream_carries_each_new_post() {
     assert_eq!(
         frame(&mut ws).await,
         format!("[{cursor}] session[alice]: hello")
+    );
+}
+
+/// A follow carries what other members post. The mount's own post is not sent back to it,
+/// and the cursor advances past it; an explicit history read still shows it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_follow_does_not_echo_the_mounts_own_post() {
+    let roots = Roots::new();
+    let host = hosting(&roots, &["alice"]).await;
+    let state = mounted(&host).await;
+    host.session_join_room("alice", "deck").unwrap();
+    say(
+        Join {
+            room: "deck".into(),
+        },
+        &state,
+    )
+    .await;
+
+    let url = followed(&state, "deck").await;
+    let mut ws = open(&url).await;
+
+    say(
+        Post {
+            room: "deck".into(),
+            text: "mine".into(),
+        },
+        &state,
+    )
+    .await;
+    let page = say(
+        History {
+            room: "deck".into(),
+            since: None,
+            limit: None,
+            follow: false,
+        },
+        &state,
+    )
+    .await;
+    assert!(
+        page.contains(": mine"),
+        "explicit history still shows the own post: {page}"
+    );
+
+    // The session's post is the first frame: an echoed own post would have arrived first.
+    let cursor = host.session_post_room("alice", "deck", "theirs").unwrap();
+    assert_eq!(
+        frame(&mut ws).await,
+        format!("[{cursor}] session[alice]: theirs")
     );
 }
 
@@ -327,7 +391,7 @@ async fn the_default_room_name_round_trips_the_participant_routes() {
     let page = host.session_room_history("alice", &room, None, 50).unwrap();
     assert!(
         page.render()
-            .contains(&format!("[{cursor}] mcp[mount]: hello")),
+            .contains(&format!("[{cursor}] mcp[mount {}]: hello", ticket.address)),
         "{}",
         page.render()
     );
@@ -341,6 +405,7 @@ async fn the_default_room_name_round_trips_the_participant_routes() {
                 since: Some(cursor),
                 limit: None,
                 wait: None,
+                exclude_self: false,
             },
         )
         .await
@@ -550,7 +615,7 @@ async fn the_handshake_registers_and_a_clean_exit_removes_the_participant() {
     );
 
     // A call that arrives after the disconnect must not mint a replacement.
-    let after = List {}
+    let after = List { follow: false }
         .execute(watched.rooms().clone(), RequestContext::default())
         .await;
     assert!(after.is_err(), "{after:?}");
@@ -606,4 +671,275 @@ async fn a_missing_host_at_the_handshake_does_not_disturb_the_protocol() {
         .expect("the mount exits when its input closes")
         .expect("the serve task does not panic")
         .expect("the serve loop does not fail");
+}
+
+/// A mount address routes a session's direct message into that mount's inbox, two mounts
+/// that report the same name stay apart, and the public address never authorizes a read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mount_address_routes_a_direct_message_and_keeps_inboxes_private() {
+    let roots = Roots::new();
+    let host = hosting(&roots, &["alice"]).await;
+
+    let (_, first_executor) = mount(&host).await;
+    let first = RoomState::mount_at(first_executor, roots.0.clone());
+    // A room call registers the participant, which is what learns the address.
+    say(List { follow: false }, &first).await;
+    let first_id = first
+        .participant_id()
+        .await
+        .expect("the first mount registered");
+    let first_address = host
+        .participant_address(&first_id)
+        .expect("the first mount is live");
+
+    let (_, second_executor) = mount(&host).await;
+    let second = RoomState::mount_at(second_executor, roots.0.clone());
+    say(List { follow: false }, &second).await;
+    let second_id = second
+        .participant_id()
+        .await
+        .expect("the second mount registered");
+    let second_address = host
+        .participant_address(&second_id)
+        .expect("the second mount is live");
+    assert_ne!(first_address, second_address);
+
+    let session = Control::in_session(&host, "alice".into());
+    let said = Message {
+        agent: first_address.clone().into(),
+        text: "for the first".into(),
+        words: Vec::new(),
+        reply_to: None,
+    }
+    .execute(session, RequestContext::default())
+    .await
+    .expect("a session reaches a mount address");
+    assert!(said.contains("direct message queued"), "{said}");
+
+    let first_inbox = host.participant_direct(&first_id, None).await.unwrap();
+    assert_eq!(first_inbox.messages.len(), 1);
+    assert_eq!(first_inbox.messages[0].text, "for the first");
+    let second_inbox = host.participant_direct(&second_id, None).await.unwrap();
+    assert!(
+        second_inbox.messages.is_empty(),
+        "the same-named mount is isolated"
+    );
+
+    // The read route is keyed by the private participant id; the public address answers
+    // as an unknown participant rather than exposing the inbox.
+    let client = host_root(&host).await;
+    let refused = client
+        .room_participant_peek(&first_address, None)
+        .await
+        .expect_err("a public address is not a read credential");
+    assert!(refused.to_string().contains("unknown"), "{refused}");
+}
+
+/// A mount sends another mount a direct message by its address; the sender's attribution
+/// carries its own address, so two same-named mounts stay apart on the receiving side too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mount_messages_another_mount_by_its_address() {
+    let roots = Roots::new();
+    let host = hosting(&roots, &["alice"]).await;
+
+    let (first_control, first_executor) = mount(&host).await;
+    let first = RoomState::mount_at(first_executor, roots.0.clone());
+    say(List { follow: false }, &first).await;
+    let first_id = first
+        .participant_id()
+        .await
+        .expect("the first mount registered");
+    let first_address = host
+        .participant_address(&first_id)
+        .expect("the first mount is live");
+
+    let (_, second_executor) = mount(&host).await;
+    let second = RoomState::mount_at(second_executor, roots.0.clone());
+    say(List { follow: false }, &second).await;
+    let second_id = second
+        .participant_id()
+        .await
+        .expect("the second mount registered");
+    let second_address = host
+        .participant_address(&second_id)
+        .expect("the second mount is live");
+
+    let said = Message {
+        agent: second_address.into(),
+        text: "review this".into(),
+        words: Vec::new(),
+        reply_to: None,
+    }
+    .execute(first_control, RequestContext::default())
+    .await
+    .expect("a mount reaches another mount's address");
+    assert!(said.contains("direct message queued"), "{said}");
+
+    let inbox = host.participant_direct(&second_id, None).await.unwrap();
+    let first_label = host
+        .participant_label(&first_id)
+        .expect("the first mount is live");
+    assert_eq!(inbox.messages.len(), 1);
+    assert_eq!(
+        inbox.messages[0].from,
+        format!("mcp[{first_label} {first_address}]"),
+        "the sender is named by its address, not only its reported name"
+    );
+}
+
+/// `wait` hands over a direct message even though the mount watches no agents, and a wait
+/// with neither a message nor an agent answers quietly rather than refusing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wait_hands_over_a_direct_message_and_does_not_refuse_when_nothing_is_watched() {
+    let roots = Roots::new();
+    let host = hosting(&roots, &["alice"]).await;
+    let (control, executor) = mount(&host).await;
+    let rooms = RoomState::mount_at(executor, roots.0.clone());
+    say(List { follow: false }, &rooms).await;
+    let id = rooms.participant_id().await.expect("the mount registered");
+    let address = host.participant_address(&id).expect("the mount is live");
+
+    Message {
+        agent: address.into(),
+        text: "please look".into(),
+        words: Vec::new(),
+        reply_to: None,
+    }
+    .execute(
+        Control::in_session(&host, "alice".into()),
+        RequestContext::default(),
+    )
+    .await
+    .expect("the session reaches the mount");
+
+    let said = Wait {
+        agent: None,
+        timeout_s: Some(1),
+    }
+    .execute(control.clone(), RequestContext::default())
+    .await
+    .expect("a mount's wait answers");
+    assert_eq!(said, "direct from session[alice]: please look");
+
+    let quiet = Wait {
+        agent: None,
+        timeout_s: Some(1),
+    }
+    .execute(control, RequestContext::default())
+    .await
+    .expect("a mount watching no agents does not refuse");
+    assert!(quiet.contains("no new direct messages"), "{quiet}");
+}
+
+/// The combined Monitor carries a joined room's posts and the mount's direct messages on one
+/// connection with distinct labels, and leaving the room stops its frames while direct
+/// messages continue.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_combined_monitor_carries_rooms_and_direct_messages_and_room_leave_stops_rooms() {
+    let roots = Roots::new();
+    let host = hosting(&roots, &["alice"]).await;
+    let (_, executor) = mount(&host).await;
+    let rooms = RoomState::mount_at(executor, roots.0.clone());
+    say(List { follow: false }, &rooms).await;
+    let id = rooms.participant_id().await.expect("the mount registered");
+    let address = host.participant_address(&id).expect("the mount is live");
+    host.session_join_room("alice", "deck").unwrap();
+    say(
+        Join {
+            room: "deck".into(),
+        },
+        &rooms,
+    )
+    .await;
+
+    let listed = say(List { follow: true }, &rooms).await;
+    let url = listed
+        .lines()
+        .find_map(|line| line.strip_prefix("monitor: "))
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or_else(|| panic!("no monitor line: {listed}"))
+        .to_string();
+    let mut ws = open(&url).await;
+
+    // The mount's own post to the joined room is not echoed, so the session's post is the
+    // first room frame; the cursor still moves across the skipped one.
+    say(
+        Post {
+            room: "deck".into(),
+            text: "mine".into(),
+        },
+        &rooms,
+    )
+    .await;
+    let cursor = host.session_post_room("alice", "deck", "hello").unwrap();
+    assert_eq!(
+        frame(&mut ws).await,
+        format!("room deck: [{cursor}] session[alice]: hello")
+    );
+
+    let session = || Control::in_session(&host, "alice".into());
+    Message {
+        agent: address.clone().into(),
+        text: "ping".into(),
+        words: Vec::new(),
+        reply_to: None,
+    }
+    .execute(session(), RequestContext::default())
+    .await
+    .unwrap();
+    assert_eq!(frame(&mut ws).await, "direct from session[alice]: ping");
+
+    // Leaving drops the room source; a later post to it produces no frame, and the next
+    // frame is a direct message, so the inbox source survives the leave.
+    say(
+        Leave {
+            room: "deck".into(),
+        },
+        &rooms,
+    )
+    .await;
+    host.session_post_room("alice", "deck", "after the mount left")
+        .unwrap();
+    Message {
+        agent: address.into(),
+        text: "still here".into(),
+        words: Vec::new(),
+        reply_to: None,
+    }
+    .execute(session(), RequestContext::default())
+    .await
+    .unwrap();
+    assert_eq!(
+        frame(&mut ws).await,
+        "direct from session[alice]: still here"
+    );
+}
+
+/// The combined Monitor closes its socket when its inbox source loses the participant, even
+/// though the mount's own process is still alive: a host-side disconnect is not a leave.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_combined_monitor_closes_when_its_inbox_source_loses_the_participant() {
+    let roots = Roots::new();
+    let host = hosting(&roots, &["alice"]).await;
+    let (_control, executor) = mount(&host).await;
+    let rooms = RoomState::mount_at(executor, roots.0.clone());
+    say(List { follow: false }, &rooms).await;
+    let id = rooms.participant_id().await.expect("the mount registered");
+
+    let listed = say(List { follow: true }, &rooms).await;
+    let url = listed
+        .lines()
+        .find_map(|line| line.strip_prefix("monitor: "))
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or_else(|| panic!("no monitor line: {listed}"))
+        .to_string();
+    let mut ws = open(&url).await;
+
+    // The mount's serve task is untouched; only its participant record goes away. The
+    // inbox source's long peek then fails instead of the parent idling on a receiver its
+    // own sender keeps open.
+    assert!(host.disconnect_room_participant(&id));
+    let (code, reason) = close(&mut ws).await;
+    assert_eq!(code, CloseCode::Error);
+    assert!(reason.contains("unreachable"), "{reason}");
 }

@@ -5,7 +5,8 @@
 
 use super::*;
 use crate::protocol::rooms::{
-    HistoryWindow, ParticipantRegistration, ParticipantTicket, RoomHistory, RoomList, RoomPost,
+    DirectInbox, DirectSent, HistoryWindow, ParticipantRegistration, ParticipantTicket,
+    RoomHistory, RoomList, RoomPost,
 };
 
 /// One path segment, percent-encoded: a room name may contain spaces or a `#`, and a
@@ -16,6 +17,22 @@ fn segment(value: &str) -> String {
 
 fn participant_path(participant: &str) -> String {
     format!("/rooms/participants/{}", segment(participant))
+}
+fn direct_path(participant: &str, wait: Option<std::time::Duration>) -> String {
+    let mut path = format!("{}/direct", participant_path(participant));
+    if let Some(wait) = wait {
+        path.push_str(&format!("?wait={}", wait.as_secs()));
+    }
+    path
+}
+/// The non-destructive read's path: `?peek=true`, with the same bounded `?wait` the take
+/// accepts.
+fn peek_path(participant: &str, wait: Option<std::time::Duration>) -> String {
+    let mut path = format!("{}/direct?peek=true", participant_path(participant));
+    if let Some(wait) = wait {
+        path.push_str(&format!("&wait={}", wait.as_secs()));
+    }
+    path
 }
 
 /// The bounded-read path: `?since`, `?limit` and `?wait` in the order the route parses them.
@@ -29,6 +46,9 @@ fn messages_path(participant: &str, room: &str, window: HistoryWindow) -> String
     }
     if let Some(wait) = window.wait {
         query.append_pair("wait", &wait.as_secs().to_string());
+    }
+    if window.exclude_self {
+        query.append_pair("exclude_self", "true");
     }
     format!(
         "{}/rooms/{}/messages?{}",
@@ -145,6 +165,67 @@ impl Client {
         let answer = self.get(&path).await?;
         serde_json::from_str(&answer)
             .with_context(|| format!("parsing the room messages: {answer}"))
+    }
+
+    /// Take this mount's unread direct messages
+    /// (`GET /v1/rooms/participants/:participant/direct`), waiting up to `wait` for one to
+    /// arrive. The read is destructive: after it the messages are this caller's.
+    pub async fn room_participant_direct(
+        &self,
+        participant: &str,
+        wait: Option<std::time::Duration>,
+    ) -> Result<DirectInbox> {
+        let answer = self.get(&direct_path(participant, wait)).await?;
+        serde_json::from_str(&answer).with_context(|| format!("parsing the direct inbox: {answer}"))
+    }
+
+    /// This mount's unread direct messages without removing them
+    /// (`GET /v1/rooms/participants/:participant/direct?peek=true`), waiting up to `wait`
+    /// for one to arrive. A consumer races this long peek, then takes only when it is ready
+    /// to deliver (docs/rooms.md).
+    pub async fn room_participant_peek(
+        &self,
+        participant: &str,
+        wait: Option<std::time::Duration>,
+    ) -> Result<DirectInbox> {
+        let path = peek_path(participant, wait);
+        let answer = self.get(&path).await?;
+        serde_json::from_str(&answer)
+            .with_context(|| format!("parsing the direct inbox peek: {answer}"))
+    }
+
+    /// Send `text` from this mount to the mount at `address`
+    /// (`POST /v1/rooms/participants/:participant/direct/:address`).
+    pub async fn room_participant_send_direct(
+        &self,
+        participant: &str,
+        address: &str,
+        text: &str,
+    ) -> Result<DirectSent> {
+        let path = format!(
+            "{}/direct/{}",
+            participant_path(participant),
+            segment(address)
+        );
+        let body = serde_json::to_string(&RoomPost {
+            text: text.to_string(),
+        })?;
+        let answer = self.post(&path, body).await?;
+        serde_json::from_str(&answer)
+            .with_context(|| format!("parsing the direct send answer: {answer}"))
+    }
+
+    /// Send `text` to the mount at `address` as the operator
+    /// (`POST /v1/rooms/direct/:address`), for the stateless CLI. The operator holds no
+    /// inbox and receives no reply here.
+    pub async fn room_operator_send_direct(&self, address: &str, text: &str) -> Result<DirectSent> {
+        let path = format!("/rooms/direct/{}", segment(address));
+        let body = serde_json::to_string(&RoomPost {
+            text: text.to_string(),
+        })?;
+        let answer = self.post(&path, body).await?;
+        serde_json::from_str(&answer)
+            .with_context(|| format!("parsing the direct send answer: {answer}"))
     }
 
     /// This mount is exiting (`DELETE /v1/rooms/participants/:participant`): drop every

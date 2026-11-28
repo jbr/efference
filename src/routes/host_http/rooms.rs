@@ -23,6 +23,9 @@ fn participant(conn: &Conn) -> Option<String> {
 fn room(conn: &Conn) -> Option<String> {
     capture(conn, "room")
 }
+fn address(conn: &Conn) -> Option<String> {
+    capture(conn, "address")
+}
 
 /// `POST /v1/rooms/participants`: mint this mount's temporary identity and auto-join its
 /// registered project's default room. The reported name is a display label, not an
@@ -176,10 +179,123 @@ pub(crate) async fn messages(conn: Conn) -> Conn {
         Err(message) => return fail(conn, ErrorCode::BadRequest, message),
     };
     match host
-        .participant_room_history_waiting(&participant, &room, since, limit, wait)
+        .participant_room_history_waiting(
+            &participant,
+            &room,
+            since,
+            limit,
+            wants_exclude_self(conn.querystring()),
+            wait,
+        )
         .await
     {
         Ok(page) => views::answer(conn, 200, page),
+        Err(error) => failed(conn, &error),
+    }
+}
+
+/// Whether a history read asked to leave the reader's own posts out (`?exclude_self`, with
+/// the same accepted spellings as [`wants_peek`]). Only a live follow sets it.
+fn wants_exclude_self(query: &str) -> bool {
+    trillium_client::url::form_urlencoded::parse(query.as_bytes()).any(|(name, value)| {
+        name == "exclude_self" && (value.is_empty() || value == "true" || value == "1")
+    })
+}
+
+/// `GET /v1/rooms/participants/:participant/direct`: take this mount's unread direct
+/// messages, with `?wait=<seconds>` for a long-poll. The read is destructive — the
+/// handoff boundary (docs/rooms.md) — and only the private participant id reaches it. A
+/// public address in this position answers as an unknown participant.
+pub(crate) async fn direct(conn: Conn) -> Conn {
+    let Some(host) = host_of(&conn) else {
+        return missing_host(conn);
+    };
+    let Some(participant) = participant(&conn) else {
+        return fail(conn, ErrorCode::BadRequest, "a participant id is required");
+    };
+    let wait = match parse_u64_param(conn.querystring(), "wait") {
+        Ok(Some(seconds)) => Some(Duration::from_secs(seconds.min(30))),
+        Ok(None) => None,
+        Err(message) => return fail(conn, ErrorCode::BadRequest, message),
+    };
+    // `peek` answers without removing; a take is the destructive read that follows. Both
+    // accept `wait`, so a consumer can hold a non-destructive read open and take only once
+    // it answers non-empty (docs/rooms.md).
+    if wants_peek(conn.querystring()) {
+        return match host
+            .participant_peek_direct_waiting(&participant, wait)
+            .await
+        {
+            Ok(inbox) => views::answer(conn, 200, inbox),
+            Err(error) => failed(conn, &error),
+        };
+    }
+    match host.participant_direct(&participant, wait).await {
+        Ok(inbox) => views::answer(conn, 200, inbox),
+        Err(error) => failed(conn, &error),
+    }
+}
+
+/// Whether the inbox read asked for the non-destructive peek (`?peek`, `?peek=true`, or
+/// `?peek=1`).
+fn wants_peek(query: &str) -> bool {
+    trillium_client::url::form_urlencoded::parse(query.as_bytes()).any(|(name, value)| {
+        name == "peek" && (value.is_empty() || value == "true" || value == "1")
+    })
+}
+
+/// `POST /v1/rooms/participants/:participant/direct/:address`: this mount's direct message
+/// to the mount at `address`. The sender's private id authenticates; the address routes.
+pub(crate) async fn send_direct(mut conn: Conn) -> Conn {
+    let Some(host) = host_of(&conn) else {
+        return missing_host(conn);
+    };
+    let (Some(participant), Some(address)) = (participant(&conn), address(&conn)) else {
+        return fail(
+            conn,
+            ErrorCode::BadRequest,
+            "a participant and an address are required",
+        );
+    };
+    let body = conn.request_body_string().await.unwrap_or_default();
+    let body: RoomPost = match serde_json::from_str(&body) {
+        Ok(body) => body,
+        Err(error) => {
+            return fail(
+                conn,
+                ErrorCode::BadRequest,
+                format!("bad direct message body: {error}"),
+            );
+        }
+    };
+    match host.participant_send_direct(&participant, &address, &body.text) {
+        Ok((seq, to)) => views::answer(conn, 200, crate::protocol::rooms::DirectSent { seq, to }),
+        Err(error) => failed(conn, &error),
+    }
+}
+
+/// `POST /v1/rooms/direct/:address`: the operator's direct message to a mount, through the
+/// stateless CLI or an in-session operator client. Attributed to the operator.
+pub(crate) async fn operator_send_direct(mut conn: Conn) -> Conn {
+    let Some(host) = host_of(&conn) else {
+        return missing_host(conn);
+    };
+    let Some(address) = address(&conn) else {
+        return fail(conn, ErrorCode::BadRequest, "an address is required");
+    };
+    let body = conn.request_body_string().await.unwrap_or_default();
+    let body: RoomPost = match serde_json::from_str(&body) {
+        Ok(body) => body,
+        Err(error) => {
+            return fail(
+                conn,
+                ErrorCode::BadRequest,
+                format!("bad direct message body: {error}"),
+            );
+        }
+    };
+    match host.operator_send_direct(&address, &body.text) {
+        Ok((seq, to)) => views::answer(conn, 200, crate::protocol::rooms::DirectSent { seq, to }),
         Err(error) => failed(conn, &error),
     }
 }

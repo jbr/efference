@@ -147,6 +147,17 @@ async fn a_resume_restores_rooms_without_announcing_a_startup() {
     );
 
     let server = host_server(&host).await;
+
+    // A resumed session enters the registry before its rooms are restored, so the
+    // explicit join is awaited as a room event rather than read back from the map.
+    let observer = host.register_room_participant("observer", root.path());
+    host.participant_join_room(&observer.participant, "deck")
+        .expect("the observer joins deck");
+    let base = host
+        .participant_room_history(&observer.participant, "deck", None, 50)
+        .expect("the observer reads deck")
+        .next;
+
     server
         .patch("/sessions/explicit")
         .with_json_body(&serde_json::json!({
@@ -154,22 +165,32 @@ async fn a_resume_restores_rooms_without_announcing_a_startup() {
         }))
         .await
         .assert_status(200);
-    for _ in 0..200 {
-        if host.session("explicit").is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    let announced = tokio::time::timeout(
+        Duration::from_secs(30),
+        host.participant_room_history_waiting(
+            &observer.participant,
+            "deck",
+            Some(base),
+            50,
+            false, // exclude_self; a join is not a post
+            Some(Duration::from_secs(10)),
+        ),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
+            "the explicit resume did not announce its join; rooms: {:?}",
+            host.session_rooms("explicit")
+        )
+    })
+    .expect("the waiting read is served");
+    assert!(
+        announced.render().contains("joined: session[explicit]"),
+        "an explicit resume announces its join: {}",
+        announced.render()
+    );
     assert!(host.session("explicit").is_some(), "the resume adopted it");
     assert_eq!(host.session_rooms("explicit"), ["deck"]);
-    let page = host
-        .session_room_history("explicit", "deck", None, 50)
-        .unwrap();
-    assert!(
-        page.render().contains("joined: session[explicit]"),
-        "an explicit resume announces its join: {}",
-        page.render()
-    );
     host.swansong().shut_down().await;
 }
 

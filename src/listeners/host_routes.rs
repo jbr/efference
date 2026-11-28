@@ -5,11 +5,12 @@
 use super::*;
 use crate::host::entries::Entry;
 use crate::routes::host_http::{
-    catalog_all, catalog_one, create_session, disconnect_participant, end_session, forget_project,
-    host_of, inference_inventory, list_projects, list_sessions, missing_host, no_such_session,
-    participant_heartbeat, participant_join, participant_leave, participant_list,
-    participant_messages, participant_post, patch_session, preview_session, read_session,
-    register_participant, report_attention,
+    catalog_all, catalog_one, create_session, direct_to_participant, disconnect_participant,
+    end_session, forget_project, host_of, inference_inventory, list_projects, list_sessions,
+    missing_host, no_such_session, participant_direct, participant_heartbeat, participant_join,
+    participant_leave, participant_list, participant_messages, participant_post,
+    participant_send_direct, patch_session, preview_session, read_session, register_participant,
+    report_attention,
 };
 use crate::routes::http::control_routes;
 use trillium::Conn;
@@ -69,6 +70,18 @@ pub(crate) fn host_routes(files: bool) -> impl trillium::Handler {
             "/v1/rooms/participants/:participant/rooms/:room/messages",
             participant_post,
         )
+        // Direct messages to a mount (docs/rooms.md): the private id reads its own
+        // inbox, a mount sends from its private id to a public address, and the
+        // stateless operator may send without holding an inbox.
+        .get(
+            "/v1/rooms/participants/:participant/direct",
+            participant_direct,
+        )
+        .post(
+            "/v1/rooms/participants/:participant/direct/:address",
+            participant_send_direct,
+        )
+        .post("/v1/rooms/direct/:address", direct_to_participant)
         // The wildcard remainder becomes the conn's path, so the control routes
         // match `/v1/…` exactly as they do at a session bind's root.
         //

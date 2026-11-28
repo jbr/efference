@@ -5,12 +5,16 @@
 //! operator routes and the host-root participant routes an `efference mcp` mount uses, so
 //! one set of types describes both. Room names are exact strings; the project's default is
 //! [`crate::record::names::rooms::default_room_name`].
+//!
+//! A mount's direct inbox crosses the same host-root routes: [`DirectMessage`] and
+//! [`DirectInbox`] are the wire shapes of the bounded FIFO, and [`ParticipantTicket`]
+//! carries the public address ([`ADDRESS_PREFIX`]) beside the private participant id.
 
 use serde::{Deserialize, Serialize};
 
 /// One event in a room's scrollback: a post, or a live presence change
 /// (docs/rooms.md). `from` is the display label the host attributes the event to —
-/// `session[<id>]`, `mcp[<name>]`, or `operator` — and never an authority.
+/// `session[<id>]`, `mcp[<name> <address>]`, or `operator` — and never an authority.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomEvent {
     /// The event's cursor within its room, monotonic across the host's lifetime. A
@@ -160,9 +164,72 @@ pub struct ParticipantRegistration {
 /// name, and the rooms it auto-joined. Nothing here is persisted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ParticipantTicket {
+    /// The private credential the participant routes authenticate with. Never shown.
     pub participant: String,
+    /// The public routing and attribution address. Shown in presence and to senders.
+    pub address: String,
     pub name: String,
     pub rooms: Vec<String>,
+}
+/// One direct message waiting in a mount's inbox (docs/rooms.md). `from` is the sender's
+/// display label — `session[<id>]`, `mcp[<name> <address>]`, or `operator` — and `text` is
+/// trimmed the way a room post is. The inbox is ephemeral host state, not a log entry.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirectMessage {
+    /// A per-inbox monotonic number, for ordering and for naming a message in an error.
+    pub seq: u64,
+    /// Absolute Unix millis the message was accepted at.
+    pub at: u64,
+    pub from: String,
+    pub text: String,
+}
+
+impl DirectMessage {
+    /// The message as one record, the shape the `wait` result and the Monitor frame share:
+    /// `direct from <label>: text`, with multiline bodies indented like a room post.
+    pub fn line(&self) -> String {
+        format!("direct from {}", attributed(&self.from, &self.text))
+    }
+}
+
+/// A destructive read of a mount's inbox: every unread direct message, oldest first. The
+/// read removes them, so this is the handoff boundary docs/rooms.md describes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirectInbox {
+    pub messages: Vec<DirectMessage>,
+}
+
+impl DirectInbox {
+    /// The inbox as text for a tool result, one record per line. An empty inbox says so
+    /// rather than answering empty.
+    pub fn render(&self) -> String {
+        if self.messages.is_empty() {
+            return "no direct messages".to_string();
+        }
+        self.messages
+            .iter()
+            .map(DirectMessage::line)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+/// A direct message's answer: the inbox seq it landed at and the recipient's label — the
+/// same `mcp[<name> <address>]` attribution a room post carries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirectSent {
+    pub seq: u64,
+    pub to: String,
+}
+
+// The address prefix and its shape test live with the `mcp[…]` label grammar
+// (`record::names::sources`), which reads a reader's name past the address; the wire shapes
+// re-export them here (docs/rooms.md).
+pub use crate::record::names::sources::{MOUNT_ADDRESS_PREFIX as ADDRESS_PREFIX, is_mount_address};
+
+/// A mount's attribution: its display name with its public address beside it, so two
+/// same-named mounts read apart: `mcp[claude-code mount_AbC…]`.
+pub fn participant_label_with_address(name: &str, address: &str) -> String {
+    format!("mcp[{} {}]", participant_label(name), address)
 }
 
 /// A history request's bounded window, in query form.
@@ -174,6 +241,10 @@ pub struct HistoryWindow {
     pub limit: Option<usize>,
     /// How long a participant's read may wait for a new event before answering empty.
     pub wait: Option<std::time::Duration>,
+    /// Leave the reader's own posts out of the page. A live follow sets this so its own
+    /// posts are not delivered back to it; an explicit history read leaves it false and
+    /// still sees them. The cursor advances across skipped posts either way (docs/rooms.md).
+    pub exclude_self: bool,
 }
 
 /// The longest room name, in characters: long enough for a readable project label and its
@@ -233,6 +304,11 @@ pub const POST_MAX_BYTES: usize = 16 * 1024;
 /// The most events a room keeps in memory (docs/rooms.md); older events are dropped with
 /// the scrollback, never persisted.
 pub const SCROLLBACK_LIMIT: usize = 500;
+
+/// The most direct messages one mount's inbox holds before senders are refused
+/// (docs/rooms.md). Bounded like the room scrollback: the inbox is ephemeral and a mount
+/// that stops reading must not grow the host without limit.
+pub const DIRECT_INBOX_LIMIT: usize = 64;
 
 #[cfg(test)]
 mod test {

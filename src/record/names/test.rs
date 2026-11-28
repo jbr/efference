@@ -20,6 +20,10 @@ fn a_session_source_names_another_project() {
     assert_eq!(wire_label(&there), "calm-finch (agent in ~/code/mcplease)");
 
     assert_eq!(source_name("mcp[claude-code]"), "claude-code");
+    // A mount's attribution appends its public address; the name is what precedes it, so a
+    // reader still recognizes its own turns. A display name with spaces keeps them.
+    assert_eq!(source_name("mcp[claude-code mount_AbCdEf]"), "claude-code");
+    assert_eq!(source_name("mcp[quiet otter mount_AbCdEf]"), "quiet otter");
     assert_eq!(source_name("agent[parent]"), "parent");
     assert_eq!(source_name("calm-finch"), "calm-finch");
     assert_eq!(wire_label("calm-finch"), "calm-finch");

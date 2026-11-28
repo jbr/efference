@@ -40,7 +40,7 @@ impl ControlVerb for Archive {
         let host = state.host_client()?;
         // A call over MCP names the mounting harness from its clientInfo; the command
         // line's empty context is the operator's own.
-        let source = super::args::turn_source(call.context);
+        let source = super::args::turn_source(call.context, state.mount_label().as_deref());
         let ended_with = host.archive_session(&self.agent, source.as_deref()).await?;
         Ok(answers::archived(&self.agent, &ended_with))
     }

@@ -52,17 +52,47 @@ fn session_parts(source: &str) -> Option<(&str, Option<&str>)> {
     })
 }
 
+/// The prefix a mount's public address carries in an `mcp[…]` attribution:
+/// `mcp[<name> <address>]` (docs/rooms.md). It lives with the label grammar because a
+/// reader that recognizes its own turns has to read a name past the address; the protocol
+/// re-exports it for the wire shapes.
+pub const MOUNT_ADDRESS_PREFIX: &str = "mount_";
+
+/// Whether `value` has the shape of a mount's public address.
+pub fn is_mount_address(value: &str) -> bool {
+    value.starts_with(MOUNT_ADDRESS_PREFIX) && value.len() > MOUNT_ADDRESS_PREFIX.len()
+}
+
 /// The name inside a `session[…]`, `agent[…]` or `mcp[…]` label — a session's id
-/// without the project it may name, or a client's name — and any other label as
-/// written (docs/control-api.md).
+/// without the project it may name, or a client's name without the public address a
+/// mount's attribution appends — and any other label as written (docs/control-api.md).
 pub fn source_name(source: &str) -> &str {
     if let Some(id) = source_session(source) {
         return id;
     }
-    ["agent[", "mcp["]
-        .iter()
-        .find_map(|open| source.strip_prefix(open)?.strip_suffix(']'))
-        .unwrap_or(source)
+    if let Some(inner) = source
+        .strip_prefix("mcp[")
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
+        return mount_name(inner);
+    }
+    if let Some(inner) = source
+        .strip_prefix("agent[")
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
+        return inner;
+    }
+    source
+}
+
+/// The name before the address an `mcp[…]` attribution appends: `quiet-otter mount_AbC`
+/// is `quiet-otter`. Only a final whitespace-separated token shaped as an address is
+/// dropped, so a name that itself contains spaces keeps them.
+fn mount_name(inner: &str) -> &str {
+    match inner.rsplit_once(' ') {
+        Some((name, address)) if is_mount_address(address) => name,
+        _ => inner,
+    }
 }
 
 /// Whether a turn's `source` is another agent's — a session's (`session[<id>]`) or an MCP

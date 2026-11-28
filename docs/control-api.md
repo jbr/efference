@@ -560,7 +560,7 @@ question is pending, from every client (below).
   and the log records which submission produced each turn.
 - `source` names who is submitting, when it is not the operator — client-asserted,
   like `notify`'s source, and not verified. The convention is `web`,
-  `mcp[<clientInfo.name>]`, or `session[<id>]` for another session on the host —
+  `mcp[<label>]`, or `session[<id>]` for another session on the host —
   `session[<id> in <place>]` when that session works in another project, `<place>` its
   project directory with the home directory as `~`.
   Recorded on the resulting `User` entry and rendered as a prefix on its wire block —
@@ -719,7 +719,7 @@ only if that call is still the pending gate.
     decision, so the transcript can tell the note from another message the same sender
     wrote.
   - `source` — who decides, spelled as a turn's `source` is (`web`,
-    `mcp[<clientInfo.name>]`, `session[<id>]`). Client-asserted and unverified, like an
+    `mcp[<label>]`, `session[<id>]`). Client-asserted and unverified, like an
     interrupt's; absent means the operator's own command line or TUI. The web client
     sends `web`; `decide` sends the mounting harness over MCP and the calling session
     in-session; the TUI and `efference control decide` send none.
@@ -899,7 +899,7 @@ same way with nothing streamed. A no-op only when the loop is idle. A verb-route
 resource because it *is* a verb — it signals, it doesn't delete state.
 
 - Body, optional: `{ "source"?: "<string>", "control"?: "<string>" }`. `source` names who
-  is interrupting, spelled as a turn's `source` is (`web`, `mcp[<clientInfo.name>]`,
+  is interrupting, spelled as a turn's `source` is (`web`, `mcp[<label>]`,
   `session[<id>]`); `control` names the affordance (`stop-button`, `status-bar-stop`,
   `esc`, `control-cli`). Both are client-asserted and unverified; absent means the
   operator's own command line or TUI, with no affordance named. The web client's two
@@ -1524,9 +1524,9 @@ counts the lines that grain prints (below), so the last `n` lines are the same l
 whatever mechanism entries lie between them.
 
 - `grain` — `conversation` (the default) or `audit`. Any other value is a `400`.
-- `me` — the reader, as a `source` (`session[<id>]`, `mcp[<name>]`) or a session id. A
-  sender or decider that matches it, by its label or by the name inside the label,
-  reads `you`.
+- `me` — the reader, as a `source` (`session[<id>]`, `mcp[<label>]`) or a session id. A
+  sender or decider whose source names the same label reads `you`; the public address
+  beside the label is ignored, because an attributed turn need not carry one.
 - `seq` — `8`, or `8.2` for the second call of entry 8: the zoom (below). Beside
   `since`, `before`, `tail` or `grain=audit` it is a `400`, since a zoom names one
   entry; a malformed handle is a `400`; a seq the log does not hold, or a call index the
@@ -1635,7 +1635,7 @@ and its one call in full, or lists several by handle; a user turn, a notificatio
 summary is its whole text; any other entry is a one-line description.
 
 The `transcript` control verb reads the audit grain from the command line, and the
-conversation grain over MCP (`me` the mounting client's `mcp[<clientInfo.name>]`) and
+conversation grain over MCP (`me` the mounting client's `mcp[<label>]`) and
 in-session (`me` the calling session). The raw window is for clients that render entries
 themselves.
 
@@ -2068,8 +2068,9 @@ publishes nothing at all — indistinguishable from a hung harness.
 ### Rooms
 
 The ephemeral chat rooms (docs/rooms.md) answer from two families. Bodies are
-`RoomList`, `RoomEvent`/`RoomHistory`, `RoomPost`, `Posted`, `ParticipantRegistration`
-and `ParticipantTicket` in `src/protocol/rooms.rs`.
+`RoomList`, `RoomEvent`/`RoomHistory`, `RoomPost`, `Posted`, `ParticipantRegistration`,
+`ParticipantTicket`, `DirectMessage`/`DirectInbox` and `DirectSent` in
+`src/protocol/rooms.rs`.
 
 Session-scoped, through the selected session's membership:
 
@@ -2081,19 +2082,32 @@ Session-scoped, through the selected session's membership:
 
 Host-root, for an `efference mcp` mount's temporary participant:
 
-- `POST /v1/rooms/participants` — body `{name, cwd}`; mints the id and auto-joins the
-  registered project's default room.
+- `POST /v1/rooms/participants` — body `{name, cwd}`, `name` the mount's display label
+  (`<harness>/<pair>`); mints the private participant id (the credential) and a public
+  `mount_…` address (routing and attribution), and auto-joins the registered project's
+  default room.
 - `POST /v1/rooms/participants/:participant/heartbeat` — liveness; answers the current
   memberships.
 - `GET /v1/rooms/participants/:participant` — memberships.
 - `POST /v1/rooms/participants/:participant/rooms/:room/join` and `.../leave`.
 - `GET /v1/rooms/participants/:participant/rooms/:room/messages?since=&limit=&wait=` —
-  one bounded page; `wait` (capped at 30 s) is a long poll for a non-empty page.
+  one bounded page; `wait` (capped at 30 s) is a long poll for a non-empty page, and
+  `exclude_self=true` leaves the mount's own posts out for a live follow.
 - `POST /v1/rooms/participants/:participant/rooms/:room/messages` — post as the
   participant.
-- `DELETE /v1/rooms/participants/:participant` — disconnect; drops every membership.
+- `GET /v1/rooms/participants/:participant/direct?wait=&peek=` — take the participant's
+  unread direct messages, destructively, answering `DirectInbox`; `wait` (capped at 30 s)
+  long-polls for one, and `peek=true` reads without removing. The path id is the private
+  participant, so a public address in this position is an unknown participant.
+- `POST /v1/rooms/participants/:participant/direct/:address` — send as the participant to
+  the live mount at `address`; answers `DirectSent {seq, to}`.
+- `POST /v1/rooms/direct/:address` — the stateless operator's send to a mount, attributed
+  to `operator`; it acquires no inbox.
+- `DELETE /v1/rooms/participants/:participant` — disconnect; drops every membership, the
+  public address, and the inbox.
 
-A non-member or an unknown participant is `403`, a missing room `404`, bad input `400`.
+A non-member or an unknown participant is `403`, a missing room or live mount address
+`404`, a full direct inbox `413`, bad input `400`.
 
 ## Data shapes referenced above
 

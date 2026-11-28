@@ -39,9 +39,11 @@ pub(crate) use projects::{forget_project, list_projects};
 
 mod rooms;
 pub(crate) use rooms::{
-    disconnect as disconnect_participant, heartbeat as participant_heartbeat,
-    join as participant_join, leave as participant_leave, list as participant_list,
-    messages as participant_messages, post as participant_post, register as register_participant,
+    direct as participant_direct, disconnect as disconnect_participant,
+    heartbeat as participant_heartbeat, join as participant_join, leave as participant_leave,
+    list as participant_list, messages as participant_messages,
+    operator_send_direct as direct_to_participant, post as participant_post,
+    register as register_participant, send_direct as participant_send_direct,
 };
 
 pub(crate) fn host_of(conn: &Conn) -> Option<Arc<Host>> {
