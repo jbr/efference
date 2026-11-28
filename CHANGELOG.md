@@ -100,6 +100,8 @@ host after upgrading rather than mixing a client from one release with a host fr
 
 ### Fixed
 
+- Failed session log writes roll back partial entries so a later append cannot
+  corrupt the log. If rollback itself fails, the writer refuses further appends.
 - **Provider compatibility:**
   - Long inference requests to HTTP/3 providers (such as Google) no longer drop after
     ~30 seconds of silence while waiting for a response.
