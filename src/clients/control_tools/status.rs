@@ -57,13 +57,17 @@ pub(super) fn session_relation(state: &HostExecutor, view: &StatusView, drives: 
     Relation::of_session(view, state.caller(), state.supervises(&view.id), drives)
 }
 
+fn status_agent(agent: &AgentOrAll) -> Option<&str> {
+    agent.id().filter(|id| !id.is_empty())
+}
+
 impl ControlVerb for Status {
     type Output = String;
 
     async fn client(self, state: &ClientExecutor, call: &VerbCall<'_>) -> Result<String> {
         let now = super::now();
         let me = reader_name(call.context, state.mount_address().as_deref());
-        if self.agent.is_none() && state.host_wide() {
+        if status_agent(&self.agent).is_none() && state.host_wide() {
             let host = state.host_client()?;
             let mut lines = Vec::new();
             for row in host.sessions().await? {
@@ -82,7 +86,7 @@ impl ControlVerb for Status {
                 ),
             ));
         }
-        let client = state.client(self.agent.id()).await?;
+        let client = state.client(status_agent(&self.agent)).await?;
         let view = status_in(&state_of(&client).await?)?;
         let reader = operator_reader(&view, me.as_deref());
         Ok(crate::session::status::render(&view, &reader, now))
@@ -92,7 +96,7 @@ impl ControlVerb for Status {
         let now = super::now();
         let host = state.host()?;
         let caller = state.caller();
-        let Some(agent) = self.agent.id() else {
+        let Some(agent) = status_agent(&self.agent) else {
             let mut lines = Vec::new();
             for id in state.project_ids()? {
                 let Some(view) = host.status_view_of(&id) else {
@@ -157,7 +161,7 @@ impl ControlVerb for McpStatus {
         if !self.follow {
             return read.client(state, call).await;
         }
-        let agent = match self.agent.id() {
+        let agent = match status_agent(&self.agent) {
             Some(agent) => agent.to_string(),
             None if state.host_wide() => {
                 return Err(anyhow!("`follow` streams one agent: name it with `agent`"));

@@ -140,6 +140,44 @@ async fn the_overview_reads_every_session_on_the_host() {
     host.swansong().shut_down().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn status_empty_agent_matches_omission_on_both_executors() {
+    let roots = Roots::new();
+    let host = hosting_a_family(&roots).await;
+    for control in [
+        Control::new(Executor::host(&host, "parent".into()), false),
+        mcp_over(&host).await,
+    ] {
+        let mut outputs = Vec::new();
+        for agent in [None, Some("")] {
+            outputs.push(
+                Status {
+                    agent: agent.map(str::to_string).into(),
+                }
+                .execute(control.clone(), RequestContext::default())
+                .await
+                .unwrap(),
+            );
+        }
+        assert_eq!(outputs[0], outputs[1]);
+        assert!(outputs[0].contains("child"), "{}", outputs[0]);
+        let named = Status {
+            agent: "child".into(),
+        }
+        .execute(control.clone(), RequestContext::default())
+        .await
+        .unwrap();
+        assert!(named.contains("child: idle"));
+        assert!(
+            Status { agent: " ".into() }
+                .execute(control, RequestContext::default())
+                .await
+                .is_err()
+        );
+    }
+    host.swansong().shut_down().await;
+}
+
 /// An archive over the host route lists the sessions that ended with it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_archive_names_its_cascade() {
