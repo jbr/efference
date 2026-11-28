@@ -159,7 +159,7 @@ pub(crate) async fn end_session(mut conn: Conn) -> Conn {
 }
 
 /// The optional body of `DELETE /sessions/:session`: who is archiving, spelled as a
-/// turn's `source` is (`web`, `mcp[<name>]`, `session[<id>]`) and recorded on the
+/// turn's `source` is (`web`, a mount's `<harness>/<pair>`, `session[<id>]`) and recorded on the
 /// `Archived` entry (docs/log-and-projection.md).
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct ArchiveOrigin {

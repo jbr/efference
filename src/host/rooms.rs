@@ -20,9 +20,10 @@
 
 use super::*;
 use crate::protocol::rooms::{
-    ADDRESS_PREFIX, DIRECT_INBOX_LIMIT, DirectInbox, DirectMessage, HISTORY_MAX, POST_MAX_BYTES,
-    RoomEvent, RoomEventKind, RoomHistory, SCROLLBACK_LIMIT, participant_label_with_address,
+    DIRECT_INBOX_LIMIT, DirectInbox, DirectMessage, HISTORY_MAX, POST_MAX_BYTES, RoomEvent,
+    RoomEventKind, RoomHistory, SCROLLBACK_LIMIT, harness_part, mount_address,
 };
+use crate::record::names::sources::{MOUNT_HARNESS_FALLBACK, address_parts};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -48,16 +49,16 @@ pub enum Member {
 
 impl Member {
     /// The crate-level label a post or a presence line is attributed to. The participant
-    /// id is deliberately absent: the reported name is a display label, not an identity.
+    /// id is deliberately absent: the address is a public label, not an identity.
     fn label(&self, participants: &BTreeMap<String, Participant>) -> String {
         match self {
             Member::Session(id) => format!("session[{id}]"),
-            Member::Participant(id) => participants.get(id).map_or_else(
-                || "mcp[mount]".to_string(),
-                |participant| {
-                    participant_label_with_address(&participant.name, &participant.address)
-                },
-            ),
+            // A member whose participant record is gone has no address, and a fabricated
+            // one would look routable; the bracket form reads as an unnamed MCP client and
+            // is never an address a sender can target.
+            Member::Participant(id) => participants
+                .get(id)
+                .map_or_else(|| "mcp[unknown]".to_string(), |p| p.address.clone()),
         }
     }
 }
@@ -82,6 +83,10 @@ pub enum RoomsError {
     /// No live mount holds this public address: it disconnected, expired, or was never
     /// registered (docs/rooms.md).
     NoMount(String),
+    /// Every pair for this harness's address is held by a live mount, and the host does not
+    /// suffix or rename a claimed address to make room. Refused rather than handing out an
+    /// address a sender cannot tell apart from another.
+    NoAddress(String),
     /// The target mount's inbox is at [`DIRECT_INBOX_LIMIT`]; it must read before more
     /// can arrive.
     InboxFull(String),
@@ -109,6 +114,10 @@ impl std::fmt::Display for RoomsError {
                 f,
                 "no live mount at address {address:?}; it may have disconnected or never existed"
             ),
+            RoomsError::NoAddress(harness) => write!(
+                f,
+                "no free address remains for harness {harness:?}: every pair is held by a live mount"
+            ),
             RoomsError::InboxFull(label) => write!(
                 f,
                 "{label}'s inbox already holds {DIRECT_INBOX_LIMIT} unread direct messages; it must read them before more can arrive"
@@ -125,8 +134,8 @@ type Result<T> = std::result::Result<T, RoomsError>;
 /// An external mount's temporary identity.
 #[derive(Clone, Debug)]
 struct Participant {
-    name: String,
-    /// The public routing and attribution address (docs/rooms.md). Distinct from the
+    /// The public address the host claimed for it (docs/rooms.md): the attribution its
+    /// posts and direct messages carry and the address a sender names. Distinct from the
     /// private id that keys this record and authenticates the mount's calls.
     address: String,
     last_seen: Instant,
@@ -262,11 +271,51 @@ pub struct Rooms {
 struct Inner {
     rooms: BTreeMap<String, Room>,
     participants: BTreeMap<String, Participant>,
-    /// Public address -> the private participant id it routes to. Addresses are for
-    /// routing and attribution only; nothing here is a read credential (docs/rooms.md).
+    /// Public address -> the private participant id it routes to, for every live mount.
+    /// This is also the claim that keeps two mounts from holding one address; the entry is
+    /// removed when its participant leaves, so a released address is free to reuse.
+    /// Addresses are for routing and attribution only; nothing here is a read credential
+    /// (docs/rooms.md).
     addresses: BTreeMap<String, String>,
     /// Private participant id -> its inbox. Removed with the participant.
     inboxes: BTreeMap<String, Inbox>,
+}
+
+/// The harness and pair a registration proposes, canonicalized: the host does not trust a
+/// client string as an address it did not shape. A well-formed address is taken apart and
+/// its harness reduced to the canonical alphabet (empty, so unusable, falls back to
+/// [`MOUNT_HARNESS_FALLBACK`]); anything not address-shaped does the same wholesale. A pair
+/// that is not one of the host's word pairs is replaced with a fresh one, so a claim always
+/// starts from a pair the collision walk knows.
+fn proposed_parts(proposed: &str) -> (String, String) {
+    let (reported_harness, reported_pair) =
+        address_parts(proposed).unwrap_or((MOUNT_HARNESS_FALLBACK, ""));
+    let harness = harness_part(reported_harness);
+    let harness = if harness.is_empty() {
+        MOUNT_HARNESS_FALLBACK.to_string()
+    } else {
+        harness
+    };
+    let pair = if slug::pair_index(reported_pair).is_some() {
+        reported_pair.to_string()
+    } else {
+        slug::random_pair()
+    };
+    (harness, pair)
+}
+
+/// The address to give a mount: the proposed one when no live mount holds it, otherwise the
+/// next free pair in list order from the proposed pair's place. Only live claims count, so a
+/// released address is free again. `None` when every pair for the harness is claimed.
+fn claim_address(inner: &Inner, harness: &str, pair: &str) -> Option<String> {
+    let proposed = mount_address(harness, pair);
+    if !inner.addresses.contains_key(&proposed) {
+        return Some(proposed);
+    }
+    let start = slug::pair_index(pair).unwrap_or(0);
+    (0..slug::PAIR_COUNT)
+        .map(|offset| mount_address(harness, &slug::pair_at((start + offset) % slug::PAIR_COUNT)))
+        .find(|candidate| !inner.addresses.contains_key(candidate))
 }
 
 impl Rooms {
@@ -471,42 +520,42 @@ impl Rooms {
     }
 
     /// Register a mount's temporary identity and auto-join `default_room` when the mount's
-    /// project is registered (docs/rooms.md). The reported `name` is a display label; the
-    /// host mints the id.
+    /// project is registered (docs/rooms.md). `proposed` is the address the client asks
+    /// for; the host mints the private id and claims the address, taking the next free pair
+    /// in list order if a live mount already holds it.
     pub fn register(
         &self,
-        name: &str,
+        proposed: &str,
         default_room: Option<String>,
-    ) -> (String, String, Vec<String>) {
-        let name = crate::protocol::rooms::participant_label(name);
+    ) -> Result<(String, String, Vec<String>)> {
+        let (harness, pair) = proposed_parts(proposed);
         let id = mint_participant_id();
-        let address = mint_address();
-        {
+        let address = {
+            // The claim and the participant's insertion share one lock, so two mounts can
+            // never both see the same address free, and no caller can observe a claimed
+            // address without the participant that holds it.
             let mut inner = self.lock();
+            let address = claim_address(&inner, &harness, &pair)
+                .ok_or_else(|| RoomsError::NoAddress(harness.clone()))?;
             inner.addresses.insert(address.clone(), id.clone());
             inner.inboxes.insert(id.clone(), Inbox::new());
             inner.participants.insert(
                 id.clone(),
                 Participant {
-                    name: name.to_string(),
                     address: address.clone(),
                     last_seen: Instant::now(),
                 },
             );
-        }
+            address
+        };
         let mut rooms = Vec::new();
         if let Some(room) = default_room {
             let member = Member::Participant(id.clone());
             // A participant's default join is a live change, so it is announced.
-            self.join(
-                &member,
-                &room,
-                &participant_label_with_address(&name, &address),
-                true,
-            );
+            self.join(&member, &room, &address, true);
             rooms.push(room);
         }
-        (id, address, rooms)
+        Ok((id, address, rooms))
     }
 
     /// Record a call from a participant; an unknown or expired id is refused.
@@ -564,12 +613,6 @@ impl Rooms {
         }
     }
 
-    /// The public address a live mount's calls route to, if any. The address is not a
-    /// credential: only the private participant id authenticates a read (docs/rooms.md).
-    pub fn resolve_address(&self, address: &str) -> Option<String> {
-        self.lock().addresses.get(address).cloned()
-    }
-
     /// A live participant's public address, if it is still registered.
     pub fn address(&self, participant: &str) -> Option<String> {
         self.lock()
@@ -578,23 +621,16 @@ impl Rooms {
             .map(|participant| participant.address.clone())
     }
 
-    /// A live participant's display label, as stored at registration (docs/rooms.md). The
-    /// label carries no address, so attribution joins the two.
-    pub fn name(&self, participant: &str) -> Option<String> {
-        self.lock()
-            .participants
-            .get(participant)
-            .map(|participant| participant.name.clone())
-    }
-
     /// Whether `participant` is a live participant.
     pub fn is_participant(&self, participant: &str) -> bool {
         self.lock().participants.contains_key(participant)
     }
 
-    /// Enqueue one direct message from `from` to the live mount at `address`, answering
-    /// the per-inbox seq and the target's label. A full inbox and an address no live mount
-    /// holds are both refused rather than dropped (docs/rooms.md).
+    /// Enqueue one direct message from `from` to the live mount at `address`, answering the
+    /// per-inbox seq and the target's address. A full inbox and an address no live mount
+    /// holds are both refused rather than dropped (docs/rooms.md). Resolution and the
+    /// enqueue happen under one lock, so a single send resolves its recipient once even
+    /// when the address is released and claimed again by another mount.
     pub fn send_direct(&self, from: &str, address: &str, text: &str) -> Result<(u64, String)> {
         let text = text.trim_end().to_string();
         if text.trim().is_empty() {
@@ -613,13 +649,13 @@ impl Rooms {
             .get(address)
             .cloned()
             .ok_or_else(|| RoomsError::NoMount(address.to_string()))?;
-        let label = Member::Participant(target.clone()).label(&inner.participants);
+        let to = Member::Participant(target.clone()).label(&inner.participants);
         let inbox = inner
             .inboxes
             .get_mut(&target)
             .ok_or_else(|| RoomsError::NoMount(address.to_string()))?;
         if inbox.messages.len() >= DIRECT_INBOX_LIMIT {
-            return Err(RoomsError::InboxFull(label));
+            return Err(RoomsError::InboxFull(to));
         }
         let seq = inbox.next_seq;
         inbox.next_seq += 1;
@@ -630,7 +666,7 @@ impl Rooms {
             text,
         });
         inbox.changed.notify_waiters();
-        Ok((seq, label))
+        Ok((seq, to))
     }
 
     /// The unread direct messages for `participant`, without removing them. A consumer
@@ -765,16 +801,6 @@ fn mint_participant_id() -> String {
     let mut bytes = [0u8; 16];
     rand::fill(&mut bytes);
     format!("mcp_{}", URL_SAFE_NO_PAD.encode(bytes))
-}
-/// A mount's public address: `mount_` and 128 bits of URL-safe randomness, disjoint from
-/// session ids and private participant ids. It routes and attributes; it does not
-/// authorize (docs/rooms.md).
-fn mint_address() -> String {
-    use base64::Engine;
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    let mut bytes = [0u8; 16];
-    rand::fill(&mut bytes);
-    format!("{ADDRESS_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes))
 }
 
 impl Host {
@@ -934,21 +960,20 @@ impl Host {
 
     /// Register an external mount's participant identity and auto-join its project's
     /// default room when the launch directory resolves to a registered project
-    /// (docs/rooms.md). A mount outside one starts with no rooms.
+    /// (docs/rooms.md). `proposed` is the address the mount asks for; the ticket carries the
+    /// one the host claimed. A mount outside a registered project starts with no rooms.
     pub fn register_room_participant(
         &self,
-        name: &str,
+        proposed: &str,
         cwd: &Path,
-    ) -> crate::protocol::rooms::ParticipantTicket {
-        let name = crate::protocol::rooms::participant_label(name);
+    ) -> Result<crate::protocol::rooms::ParticipantTicket> {
         let default = self.project_room_for(cwd);
-        let (participant, address, rooms) = self.rooms.register(&name, default);
-        crate::protocol::rooms::ParticipantTicket {
+        let (participant, address, rooms) = self.rooms.register(proposed, default)?;
+        Ok(crate::protocol::rooms::ParticipantTicket {
             participant,
             address,
-            name,
             rooms,
-        }
+        })
     }
 
     /// A mount's liveness call, sent by its heartbeat task whether or not its client is
@@ -1044,28 +1069,12 @@ impl Host {
             .await
     }
 
-    /// The live participant a public address routes to, if any. Whether it is a session id
-    /// or an address is decided by shape before this is asked.
-    pub fn resolve_room_address(&self, address: &str) -> Option<String> {
-        self.rooms.resolve_address(address)
-    }
-
-    /// A live participant's public address. The mount uses it to show its identity and the
-    /// combined Monitor uses it in its URL.
+    /// A live participant's public address. The mount uses it to show its identity, and it
+    /// is the attribution its posts and direct messages carry (docs/rooms.md).
     pub fn participant_address(&self, participant: &str) -> Result<String> {
         self.rooms.touch(participant)?;
         self.rooms
             .address(participant)
-            .ok_or(RoomsError::UnknownParticipant)
-    }
-
-    /// A live participant's display label (`<harness>/<pair>`, or the pair alone when the
-    /// client reported no name). The mount's own answer carries it; this is for a caller that
-    /// sees only an attribution.
-    pub fn participant_label(&self, participant: &str) -> Result<String> {
-        self.rooms.touch(participant)?;
-        self.rooms
-            .name(participant)
             .ok_or(RoomsError::UnknownParticipant)
     }
 
@@ -1081,8 +1090,8 @@ impl Host {
             .send_direct(&format!("session[{caller}]"), address, text)
     }
 
-    /// A mount's direct message to the mount at `address`, attributed to the sender's
-    /// name and address. The sender's private id authenticates the call.
+    /// A mount's direct message to the mount at `address`, attributed to the sender's own
+    /// address. The sender's private id authenticates the call.
     pub fn participant_send_direct(
         &self,
         participant: &str,

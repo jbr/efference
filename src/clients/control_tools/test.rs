@@ -353,6 +353,36 @@ fn source_comes_from_client_info() {
     assert_eq!(args::turn_source(&RequestContext::default(), None), None);
 }
 
+/// A mount that has reported its name but holds no claimed address is attributed to the
+/// unaddressable bracket form, never to the pair it proposed: the host may have given that
+/// pair to another live mount, and naming it would impersonate that mount. The form still
+/// reads as MCP, so pace holds apply, and the mount still sees its own turn as "you".
+#[test]
+fn unregistered_mount_is_attributed_unaddressably() {
+    use crate::record::names::sources::{agent_source, is_mount_address, source_name};
+
+    let executor = ClientExecutor::new(
+        PathBuf::from("/nonexistent/efference/host.sock"),
+        Fallback::None,
+    );
+    let rooms = RoomState::mount_at(executor.clone(), PathBuf::from("."));
+    rooms.observe(Some("claude-code".into()));
+    // The proposal exists at this point; the executor must expose no address for it.
+    assert_eq!(executor.mount_address(), None);
+
+    let context = from_client("claude-code");
+    let source = args::turn_source(&context, executor.mount_address().as_deref())
+        .expect("an MCP call carries a source");
+    assert_eq!(source, "mcp[claude-code]");
+    assert!(!is_mount_address(&source));
+    assert!(agent_source(Some(&source)));
+    assert_eq!(source_name(&source), "claude-code");
+    assert_eq!(
+        args::reader_name(&context, executor.mount_address().as_deref()).as_deref(),
+        Some("claude-code")
+    );
+}
+
 /// A state body with a phase marker, so a test can tell which answer it holds.
 const STATE_BODY: &str = r#"{"loop_phase":{"phase":"requesting"}}"#;
 

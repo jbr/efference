@@ -410,8 +410,20 @@ fn senders_are_plain_names_for_the_reader() {
         (Some("session[parent]"), Some("session[parent]"), "you"),
         (Some("mcp[claude-code]"), Some("mcp[claude-code]"), "you"),
         (Some("mcp[claude-code]"), Some("parent"), "claude-code"),
-        // A mount's turns carry its public address; the reader names itself by the bare
-        // client name, and still reads its own as "you".
+        // A mount's turn carries its public address, and the reader names itself by that
+        // same string, so it reads its own turns as "you".
+        (
+            Some("claude-code/busy-harbor"),
+            Some("claude-code/busy-harbor"),
+            "you",
+        ),
+        (
+            Some("claude-code/busy-harbor"),
+            Some("parent"),
+            "claude-code/busy-harbor",
+        ),
+        // An older turn carries the retired attribution: the reader names itself by the
+        // bare client name, and still reads its own as "you".
         (
             Some("mcp[claude-code mount_AbCdEf]"),
             Some("claude-code"),

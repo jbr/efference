@@ -45,7 +45,7 @@ mod instructions;
 mod interrupt;
 mod message;
 mod mount;
-mod mount_label;
+mod mount_address;
 mod notify;
 mod pace;
 mod proposal;

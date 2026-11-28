@@ -82,6 +82,11 @@ pub(crate) enum ErrorCode {
     /// [`UnsupportedContent`](Self::UnsupportedContent) because the file *is* text
     /// and a client says something different about it. 413.
     TooLarge,
+    /// A mount asked for a public address but every pair for its harness is held by a live
+    /// mount. 503: the request is well formed and the host is otherwise serving, but it
+    /// cannot hand out an address it would not be able to tell apart from another. A client
+    /// acts by waiting for a mount to leave, not by resending.
+    Exhausted,
 }
 
 impl ErrorCode {
@@ -102,6 +107,7 @@ impl ErrorCode {
             Self::TooLarge => 413,
             Self::UnsupportedContent => 415,
             Self::Internal => 500,
+            Self::Exhausted => 503,
         }
     }
 }

@@ -15,7 +15,7 @@ use crate::record::log::{ContentBlock, Payload, ReferenceDefinition, UserContent
 pub struct SubmittedTurn {
     pub submission_id: String,
     /// The client's self-chosen label for who submitted this turn
-    /// (docs/control-api.md): `web`, `mcp[<name>]`, or `session[<id>]`. `None` for
+    /// (docs/control-api.md): `web`, a mount's `<harness>/<pair>`, or `session[<id>]`. `None` for
     /// a turn the operator submitted (the TUI) — the operator is the implicit
     /// default voice on the wire, so no prefix renders.
     pub source: Option<String>,

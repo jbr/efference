@@ -20,6 +20,11 @@ describe("a session source", () => {
     );
     expect(senderName("session[calm-finch]")).toBe("calm-finch");
     expect(senderName("mcp[Claude Desktop]")).toBe("Claude Desktop");
+    // An older mount attribution carried its retired address; the name is what precedes it.
+    expect(senderName("mcp[claude-code mount_AbCdEf]")).toBe("claude-code");
+    expect(senderName("claude-code/busy-harbor")).toBe(
+      "claude-code/busy-harbor",
+    );
     expect(senderName("web")).toBe("you");
   });
 });

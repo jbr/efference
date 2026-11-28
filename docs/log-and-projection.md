@@ -36,7 +36,8 @@ record of which submission produced the entry. It is skipped when `None`, so
 pre-existing logs read back unchanged.
 
 `source` differs from the metadata above: it records who submitted a
-turn when that is not the operator — `web`, `mcp[<name>]`, or `session[<id>]` for
+turn when that is not the operator — `web`, a mount's `<harness>/<pair>` address, or
+`session[<id>]` for
 another session on the host — client-asserted like `notify`'s source. It **is**
 projected: a `User` entry carrying one opens its wire block with a prefix naming the
 speaker, so the model can tell the voices apart when several clients submit into a
@@ -44,7 +45,7 @@ session (docs/control-api.md). The stored `session[<id>]` opens the block as
 `<id> (agent):` (`names::sources::wire_label`), the spelling the preamble teaches
 (`assets/prompts/session.md`), and `session[<id> in <place>]`, from a session in another
 project, as `<id> (agent in <place>):`; every other label opens it as written (`web:`,
-`mcp[<name>]:`). A pinned inbox note's source goes through the same label, so a note
+`claude-code/busy-harbor:`). A pinned inbox note's source goes through the same label, so a note
 from another project opens `⟢ <id> (agent in <place>):`. An `ask`'s reply from a source is prefixed the same way.
 `None` on operator turns and on entries the loop originates itself, and skipped
 when `None`, so an unsourced turn projects and serializes exactly as it did
@@ -166,7 +167,8 @@ before. Each `Resumed` entry skips its own range.
 `PATCH {"state": "archived"}`, a non-detached child ending with its creator, or an
 island's exit), under the turn of the log's last entry. It projects to nothing. `source`
 records who archived it, spelled as a turn's `source` is: `web` from the web client,
-`mcp[<client>]` from a call over MCP, `session[<id>]` from a session archiving one it
+a mount's `<harness>/<pair>` address from a call over MCP, `session[<id>]` from a session
+archiving one it
 drives, and `standalone exit` from an island's exit, which the host records itself. A
 source a client sends is asserted and unverified. It is skipped when `None` (the operator's own
 command line or TUI, a child ending with its creator, a session cancelled while

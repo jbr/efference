@@ -306,7 +306,7 @@ host installs `control_tools::in_session_rooms_server` as its `MountRoomControl`
 mount, `rooms__history` takes `follow`, which answers with a loopback WebSocket URL for
 the room's new posts and presence events — a session says that stream is served by a mount
 — and `rooms__list` takes `follow` for the combined Monitor and answers
-`you are mcp[<label> <address>]`, the mount's own public address
+`you are <harness>/<pair>`, the mount's own public address
 ([rooms.md](rooms.md), `src/clients/control_tools/rooms/stream.rs`).
  The session's model reaches its project's other
 sessions by tool call, under namespaced wire names (`agents__message`, `agents__status`,
@@ -368,12 +368,13 @@ message waits behind the operator's pace hold, docs/control-channel.md), or `lef
 <id>'s inbox; it may set it aside (you don't drive it)`. A message never resolves a gate:
 sent to a session holding a call, it waits in the queue.
 
-A `message` whose `agent` is a mount's public address (`mount_…`) is a **direct message**,
-not a session turn: the host resolves the address to a live participant and fills that
-mount's inbox, attributed `session[<caller id>]`, `mcp[<label> <address>]`, or `operator`
-([rooms.md](rooms.md)). A session, another mount, and the stateless CLI may all send; the
-CLI acquires no inbox. An address that names no live mount is refused as not queued,
-and a full inbox is refused with the mount's label rather than dropping the message.
+A `message` whose `agent` has the shape of a mount's public address
+(`<harness>/<pair>`) is a **direct message**, not a session turn: the host resolves the
+address to a live participant and fills that mount's inbox, attributed
+`session[<caller id>]`, the sender's own address, or `operator` ([rooms.md](rooms.md)). A
+session, another mount, and the stateless CLI may all send; the CLI acquires no inbox. An
+address that names no live mount is refused as not queued, and a full inbox is refused
+with the mount's address rather than dropping the message.
 `reply_to` is refused (a direct message answers no question), and an empty message is
 refused. The recipient reads it through `wait` or the combined Monitor.
 
@@ -453,8 +454,8 @@ later work.
 
 Over `efference mcp` and the command line the executor is `Executor::Client`, an
 operator client: it drives every session the host holds. A message from it is a turn
-sourced `mcp[<label> <address>]` over MCP — its readable label and public room address —
-and unsourced from the command line; `decide`
+sourced by the mount's own `<harness>/<pair>` address over MCP, and unsourced from the
+command line; `decide`
 maps the seq through the target's `status` topic, which carries both the handle and the
 call id; the read cursor is the mount's own, per target, shared by its clones;
 `status` with no agent is every session on the host; `create` waits for the starting

@@ -130,8 +130,8 @@ pub enum Reviewer {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Escalated {
-    /// Who escalated, spelled as a turn's `source` is: `session[<id>]`, `mcp[<name>]`;
-    /// `null` for the operator's own command line.
+    /// Who escalated, spelled as a turn's `source` is: `session[<id>]`, a mount's
+    /// `<harness>/<pair>`; `null` for the operator's own command line.
     pub source: Option<String>,
     /// The session it went to; `null` for the operator.
     pub to: Option<String>,

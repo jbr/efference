@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::mount::Participant;
 use super::{ClientExecutor, Executor, HostExecutor};
-use crate::protocol::rooms::{RoomHistory, participant_label_with_address};
+use crate::protocol::rooms::RoomHistory;
 use crate::tools::rooms::RoomsControl;
 use std::sync::Arc;
 
@@ -111,15 +111,10 @@ fn render_list(rooms: &[String]) -> String {
     }
 }
 
-/// The mount's own attribution, `mcp[<name> <address>]`, as a post or a direct message
-/// carries it. `list` and `join` print it so the mount can tell a sender where to reach it
-/// (docs/rooms.md).
+/// The mount's own address, as its posts and direct messages are attributed. `list` and
+/// `join` print it so the mount can tell a sender where to reach it (docs/rooms.md).
 async fn identity(participant: &Arc<Participant>) -> Result<String> {
-    let address = participant.address().await?;
-    Ok(participant_label_with_address(
-        &participant.display_name(),
-        &address,
-    ))
+    participant.address().await
 }
 
 /// The line a follow request adds: the URL, and what to do with it.
@@ -283,7 +278,7 @@ impl Call {
 
 /// The rooms this session or mount is in. Membership and scrollback live in the host
 /// process: the scrollback lasts for the host's lifetime. A mount also learns its own
-/// `mcp[<label> <address>]` identity here.
+/// `<harness>/<pair>` address here.
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename = "list")]
 pub struct List {
@@ -313,7 +308,7 @@ impl ToolMeta for List {
 /// instructions; a mount starts in its registered project's default room. Another room's
 /// name is what its members use, and `list` shows the rooms you are already in. A name no
 /// room uses yet creates the room. A mount's answer also prints its own
-/// `mcp[<label> <address>]` identity.
+/// `<harness>/<pair>` address.
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename = "join")]
 pub struct Join {

@@ -1,12 +1,12 @@
 //! The `message` session-control verb (docs/tools.md).
 
-use super::args::{NamedAgent, message_source, optional_handle};
+use super::args::{NamedAgent, optional_handle, turn_source};
 use super::executor::{state_of, status_in};
 use super::verb::{ControlVerb, VerbCall};
 use super::{ClientExecutor, HostExecutor};
-use crate::protocol::rooms::is_mount_address;
 use crate::protocol::turns::mint_submission_id;
 use crate::record::log::Notification;
+use crate::record::names::sources::is_mount_address;
 use crate::session::status::answers;
 use anyhow::{Result, anyhow};
 use mcplease::{traits::ToolMeta, types::ToolAnnotations};
@@ -77,9 +77,9 @@ async fn direct_message(
     text: &str,
     answers_a_question: bool,
 ) -> Result<Option<String>> {
-    // A mount address is also a legal session name (`plain_id` allows `_`), so a session
-    // the host holds wins: the address is tried only when no session carries it.
-    if !is_mount_address(agent) || state.holds_session(agent).await? {
+    // A mount's address holds a `/`, which a session id never does (`plain_id`), so the
+    // shape decides between the two and no session can shadow an address.
+    if !is_mount_address(agent) {
         return Ok(None);
     }
     if answers_a_question {
@@ -137,9 +137,8 @@ impl ControlVerb for Message {
             .as_ref()
             .map_or_else(|| self.agent.id().to_string(), |view| view.id.clone());
         let identity = state.mount_identity();
-        let source = message_source(
+        let source = turn_source(
             call.context,
-            identity.as_ref().map(|identity| identity.label.as_str()),
             identity.as_ref().map(|identity| identity.address.as_str()),
         );
         if blank && self.reply_to.is_none() {
@@ -161,10 +160,9 @@ impl ControlVerb for Message {
 
     async fn host(self, state: &HostExecutor, _call: &VerbCall<'_>) -> Result<String> {
         let text = self.text();
-        // A session may legally be named like an address; the host's session wins so
-        // routing never shadows it (docs/rooms.md).
-        let to_mount =
-            is_mount_address(self.agent.id()) && state.host()?.session(self.agent.id()).is_none();
+        // A mount's address holds a `/`, which a session id never does (`plain_id`), so
+        // the shape alone decides between a session and a mount (docs/rooms.md).
+        let to_mount = is_mount_address(self.agent.id());
         if to_mount {
             if self.reply_to.is_some() {
                 return Err(anyhow!(

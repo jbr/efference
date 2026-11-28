@@ -23,7 +23,7 @@ use crate::record::names::tools::ASK;
 /// Who wrote an utterance.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Speaker {
-    /// A person or client: no source, `web`, or `mcp[<name>]`.
+    /// A person or client: no source, `web`, or a mount's `<harness>/<pair>`.
     Operator,
     /// Another session's agent, by id: a turn whose source is `session[<id>]`, which the
     /// spotter reads as the agent supervising this one.

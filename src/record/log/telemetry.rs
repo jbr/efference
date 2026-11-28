@@ -117,7 +117,7 @@ pub enum Telemetry {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct InterruptOrigin {
-    /// Who interrupted, spelled as a turn's `source` is: `web`, `mcp[<name>]`,
+    /// Who interrupted, spelled as a turn's `source` is: `web`, a mount's `<harness>/<pair>`,
     /// `session[<id>]`. Absent for the operator's own command line or TUI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -128,8 +128,8 @@ pub struct InterruptOrigin {
 }
 
 /// Who sent an accepted continue ([`Telemetry::Continue`]), spelled as a turn's `source`
-/// is: `web`, `mcp[<name>]`, `session[<id>]`; absent for the operator's own command line
-/// or TUI (docs/control-api.md).
+/// is: `web`, a mount's `<harness>/<pair>`, `session[<id>]`; absent for the operator's
+/// own command line or TUI (docs/control-api.md).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ContinueOrigin {
@@ -154,7 +154,7 @@ pub struct GateDecision {
     /// The decision as the loop received it: approve, abort, redirect with its
     /// message, or a config edit with its change.
     pub decision: Approval,
-    /// Who decided, spelled as a turn's `source` is: `web`, `mcp[<name>]`,
+    /// Who decided, spelled as a turn's `source` is: `web`, a mount's `<harness>/<pair>`,
     /// `session[<id>]`. Client-asserted, like an interrupt's; absent for the
     /// operator's own command line or TUI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -192,8 +192,8 @@ impl GateDecision {
 pub struct Escalation {
     /// The held call's `tool_use` id.
     pub call_id: CallId,
-    /// Who escalated, spelled as a turn's `source` is: `mcp[<name>]`, `session[<id>]`.
-    /// Absent for the operator's own command line.
+    /// Who escalated, spelled as a turn's `source` is: a mount's `<harness>/<pair>`,
+    /// `session[<id>]`. Absent for the operator's own command line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// The session the call is routed to now; absent when it went to the operator.

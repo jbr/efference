@@ -27,9 +27,10 @@ fn address(conn: &Conn) -> Option<String> {
     capture(conn, "address")
 }
 
-/// `POST /v1/rooms/participants`: mint this mount's temporary identity and auto-join its
-/// registered project's default room. The reported name is a display label, not an
+/// `POST /v1/rooms/participants`: claim this mount's temporary identity and auto-join its
+/// registered project's default room. The proposed address is a public label, not an
 /// identity key; the launch directory is the same one sessions resolve their project from.
+/// The ticket answers with the address the host claimed, which may be a different pair.
 pub(crate) async fn register(mut conn: Conn) -> Conn {
     let Some(host) = host_of(&conn) else {
         return missing_host(conn);
@@ -45,8 +46,10 @@ pub(crate) async fn register(mut conn: Conn) -> Conn {
             );
         }
     };
-    let ticket = host.register_room_participant(&body.name, std::path::Path::new(&body.cwd));
-    views::answer(conn, 200, ticket)
+    match host.register_room_participant(&body.address, std::path::Path::new(&body.cwd)) {
+        Ok(ticket) => views::answer(conn, 200, ticket),
+        Err(error) => failed(conn, &error),
+    }
 }
 
 /// `POST /v1/rooms/participants/:participant/heartbeat`: the mount's liveness call. A

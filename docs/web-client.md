@@ -785,8 +785,9 @@ a `you` label in that gutter beside the accent (2026-08-19, held lightly: it
 reads as cohesive with the labelled column, reversing the first slice's
 label-free user turn, and may reverse back after use). A turn another agent sent
 names its sender in that gutter instead (`senderName`, the transcript's `sender`
-rule): the session's id for `session[<id>]`, the client's name for `mcp[<name>]`,
-with the whole `source` as the label's tooltip and an `agent` class on the row; the
+rule): the session's id for `session[<id>]`, a mount's `<harness>/<pair>` address as
+written (the client's name for an older `mcp[<name>]`), with the whole `source` as the
+label's tooltip and an `agent` class on the row; the
 operator's own clients (no source, or `web`) read `you`. Non-voice entries keep
 their labels, because those genuinely need naming — except calls and thinking,
 which carry their voice by type (a call's intent is its title; thinking is

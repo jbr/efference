@@ -60,14 +60,15 @@ fn messages_path(participant: &str, room: &str, window: HistoryWindow) -> String
 
 impl Client {
     /// Register this mount for the connection (`POST /v1/rooms/participants`): the host
-    /// mints an ephemeral id and auto-joins the registered project's default room.
+    /// claims the proposed address, mints an ephemeral id, and auto-joins the registered
+    /// project's default room. The ticket's `address` is the one actually claimed.
     pub async fn register_room_participant(
         &self,
-        name: &str,
+        address: &str,
         cwd: &std::path::Path,
     ) -> Result<ParticipantTicket> {
         let body = serde_json::to_string(&ParticipantRegistration {
-            name: name.to_string(),
+            address: address.to_string(),
             cwd: cwd.display().to_string(),
         })?;
         let answer = self.post("/rooms/participants", body).await?;

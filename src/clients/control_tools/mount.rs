@@ -6,11 +6,11 @@
 //! selects by wire-name namespace. The participant registers when the MCP handshake
 //! reports the client (the `initialize` request's `clientInfo`, or the first request's
 //! `_meta` on the stateless revision) and auto-joins the registered project's default room
-//! from the mount's launch directory. Registration mints both the private participant id,
-//! which authenticates the mount's calls, and a public address, which is what senders route
-//! to and attribution names; the address is held on the shared executor so the agent verbs
-//! can name the mount without a room call. A heartbeat task keeps the identity alive while
-//! the process runs; `run_stdio` disconnects on a clean exit.
+//! from the mount's launch directory. Registration gets back the private participant id,
+//! which authenticates the mount's calls, and the public address the host claimed, which is
+//! what senders route to and attribution names; the address is held on the shared executor
+//! so the agent verbs can name the mount without a room call. A heartbeat task keeps the
+//! identity alive while the process runs; `run_stdio` disconnects on a clean exit.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -270,8 +270,9 @@ struct Identity {
 pub(super) struct Participant {
     executor: ClientExecutor,
     cwd: PathBuf,
-    /// The client's reported display name, a label only. Set from the handshake's
-    /// `clientInfo`; the registration path reads it once.
+    /// The address this mount proposes, `<harness>/<pair>`. Set once from the handshake's
+    /// `clientInfo`; the registration path sends it and the host answers with what it
+    /// claimed, which may be a different pair.
     name: StdMutex<String>,
     /// The host-minted id, `None` until registered and again after the host loses it,
     /// and whether the mount has disconnected.
@@ -301,18 +302,6 @@ impl Participant {
             streams: Streams::default(),
             memberships,
         })
-    }
-
-    /// The label this mount registers and is attributed under (docs/rooms.md); `mcp`
-    /// before anything has named it.
-    pub(super) fn display_name(&self) -> String {
-        self.name.lock().map_or_else(
-            |_| "mcp".to_string(),
-            |name| match name.is_empty() {
-                true => "mcp".to_string(),
-                false => name.clone(),
-            },
-        )
     }
 
     /// A receiver for the membership counter: `changed()` resolves after each explicit
@@ -348,12 +337,13 @@ impl Participant {
     /// only the first call with a runtime spawns.
     pub(super) fn observe(self: &Arc<Self>, name: Option<String>) {
         // The first report names the mount; later calls (one per tool call) repeat the same
-        // client name and must not draw a new random pair. The label, once made, is what
-        // `register` sends and attribution uses.
+        // client name and must not draw a new random pair. The address, once made, is what
+        // `register` proposes; the host may claim a different one, and only the claim is
+        // ever an attribution.
         if let Ok(mut held) = self.name.lock()
             && held.is_empty()
         {
-            *held = super::mount_label::label(name);
+            *held = super::mount_address::propose(name);
         }
         if !self.started.swap(true, Ordering::SeqCst) {
             let Ok(handle) = tokio::runtime::Handle::try_current() else {
@@ -435,17 +425,14 @@ impl Participant {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if held.is_empty() {
-                *held = super::mount_label::label(None);
+                *held = super::mount_address::propose(None);
             }
             held.clone()
         };
         let client = self.executor.host_client()?;
         let ticket = client.register_room_participant(&name, &self.cwd).await?;
-        self.executor.set_mount_identity(MountIdentity::new(
-            &ticket.participant,
-            &ticket.address,
-            &ticket.name,
-        ));
+        self.executor
+            .set_mount_identity(MountIdentity::new(&ticket.participant, &ticket.address));
         // A re-registration rejoins what this mount explicitly joined; the default room
         // came with the ticket. The host's scrollback is empty after a restart, so this
         // is the membership, not the history.

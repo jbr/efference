@@ -150,7 +150,8 @@ async fn a_resume_restores_rooms_without_announcing_a_startup() {
 
     // A resumed session enters the registry before its rooms are restored, so the
     // explicit join is awaited as a room event rather than read back from the map.
-    let observer = host.register_room_participant("observer", root.path());
+    let observer = host.register_room_participant("boot/o", root.path());
+    let observer = observer.expect("the observer registers");
     host.participant_join_room(&observer.participant, "deck")
         .expect("the observer joins deck");
     let base = host

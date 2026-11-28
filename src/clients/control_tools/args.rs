@@ -143,37 +143,27 @@ pub(crate) fn handle_in(input: &Value, key: &str) -> Option<String> {
     }
 }
 
-/// The `source` a call over MCP carries (docs/control-api.md): the caller named from
-/// the `clientInfo` it sent, so a mounting harness is named without saying anything.
-/// `None` (the command line's empty context, or a caller that declared no name) means
-/// the operator, whose turns render no prefix.
-pub(crate) fn turn_source(context: &RequestContext, label: Option<&str>) -> Option<String> {
-    context
-        .client_info()
-        .map(|info| format!("mcp[{}]", label.unwrap_or(&info.name)))
-}
-/// The `source` a mount's `message` carries (docs/rooms.md): its client name with its
-/// public address beside it, so a reply to a session names one mount even when two report
-/// the same name. Without an address — a CLI, or a mount not yet registered — this is
-/// [`turn_source`].
-pub(crate) fn message_source(
-    context: &RequestContext,
-    label: Option<&str>,
-    address: Option<&str>,
-) -> Option<String> {
-    context.client_info().map(|info| {
-        let name = label.unwrap_or(&info.name);
-        match address {
-            Some(address) => crate::protocol::rooms::participant_label_with_address(name, address),
-            None => format!("mcp[{name}]"),
-        }
+/// The `source` a call over MCP carries (docs/control-api.md): the mount's public address,
+/// the same string a room post is attributed to and a direct message is sent to. `None` (the
+/// command line's empty context, or a caller that declared no name) means the operator,
+/// whose turns render no prefix. With no claimed address the call may be a mount whose
+/// registration has not answered yet, so it is attributed to the unaddressable bracket form
+/// rather than its proposed pair — another live mount may already hold that pair, and
+/// naming it would impersonate that mount. `source_name` reads the bracket form, so the
+/// turn still paces as MCP.
+pub(crate) fn turn_source(context: &RequestContext, address: Option<&str>) -> Option<String> {
+    context.client_info().map(|info| match address {
+        Some(address) => address.to_string(),
+        None => format!("mcp[{}]", info.name),
     })
 }
 
-/// The reader a call over MCP is, for a status or a transcript that names it "you":
-/// the client's name, as contained in its turns' `source`.
-pub(crate) fn reader_name(context: &RequestContext, label: Option<&str>) -> Option<String> {
-    context
-        .client_info()
-        .map(|info| label.unwrap_or(&info.name).to_string())
+/// The reader a call over MCP is, for a status or a transcript that names it "you": the
+/// address, as contained in its turns' `source`. Before an address is claimed it is the
+/// reported client name, matching the unaddressable bracket form `turn_source` writes.
+pub(crate) fn reader_name(context: &RequestContext, address: Option<&str>) -> Option<String> {
+    context.client_info().map(|info| match address {
+        Some(address) => address.to_string(),
+        None => info.name.to_string(),
+    })
 }

@@ -873,7 +873,8 @@ The block (`src/curation/spotter/utterances.rs`) contains every utterance of the
 whole and oldest first (`src/record/utterances.rs`, folded from the judged session's log).
 An utterance is one message with its writer:
 
-- the **operator**: a `User` entry with no source, `web` or `mcp[<name>]`, or an `ask`
+- the **operator**: a `User` entry with no source, `web` or a mount's
+  `<harness>/<pair>` address, or an `ask`
   reply submitted under one of those;
 - a **supervisor**: a `User` entry or an `ask` reply under a `session[<id>]` source, named
   by that id;

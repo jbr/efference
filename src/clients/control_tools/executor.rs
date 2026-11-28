@@ -18,25 +18,19 @@ use crate::clients::client::{Client, Waited};
 use crate::protocol::status::StatusView;
 
 /// A mount's ephemeral room identity (docs/rooms.md): the private participant id its calls
-/// authenticate with, the public address it is shown and reached by, and the readable label
-/// attribution names. All three come from one registration; a CLI has neither.
+/// authenticate with, and the public address it is shown and reached by. Both come from one
+/// registration; a CLI has neither.
 #[derive(Clone, Debug, Default)]
 pub(super) struct MountIdentity {
     pub(super) credential: String,
     pub(super) address: String,
-    pub(super) label: String,
 }
 
 impl MountIdentity {
-    pub(super) fn new(
-        credential: impl Into<String>,
-        address: impl Into<String>,
-        label: impl Into<String>,
-    ) -> Self {
+    pub(super) fn new(credential: impl Into<String>, address: impl Into<String>) -> Self {
         Self {
             credential: credential.into(),
             address: address.into(),
-            label: label.into(),
         }
     }
 }
@@ -252,17 +246,6 @@ impl ClientExecutor {
         }
         Ok(Client::new(&self.host))
     }
-    /// Whether the host lists a session with this id. A mount address is also a legal
-    /// session name, so `message` resolves the session first and treats the id as an
-    /// address only when no session holds it (docs/rooms.md).
-    pub(super) async fn holds_session(&self, id: &str) -> Result<bool> {
-        Ok(self
-            .host_client()?
-            .list_sessions()
-            .await?
-            .iter()
-            .any(|hosted| hosted == id))
-    }
 
     /// This executor belongs to an `efference mcp` mount that will register a room
     /// identity. `message` uses it to wait for a registration in flight instead of sending
@@ -285,11 +268,12 @@ impl ClientExecutor {
             .clone()
     }
 
-    /// The label this mount registered under, once registration completed. Attribution
-    /// names a mount by it rather than by its reported client name, and a reader recognizes
-    /// its own turns by it (docs/rooms.md).
-    pub(super) fn mount_label(&self) -> Option<String> {
-        self.mount_identity().map(|identity| identity.label)
+    /// The address this mount is attributed under: the one the host claimed. Before
+    /// registration answers there is none — the proposed pair is not used, because another
+    /// live mount may already hold it (docs/rooms.md). A reader recognizes its own turns
+    /// by the returned string.
+    pub(super) fn mount_address(&self) -> Option<String> {
+        self.mount_identity().map(|identity| identity.address)
     }
 
     /// Record a registration's identity and wake a bounded wait.
@@ -302,7 +286,9 @@ impl ClientExecutor {
         self.mount.changed.notify_waiters();
     }
 
-    /// Forget the identity (a disconnect, or the host losing the participant).
+    /// Forget the identity (a disconnect, or the host losing the participant). Once the
+    /// participant is gone the host may give that address to another mount, so attribution
+    /// must not keep naming it.
     pub(super) fn clear_mount_identity(&self) {
         *self
             .mount

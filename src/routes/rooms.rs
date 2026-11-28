@@ -31,6 +31,9 @@ pub(crate) fn refused(error: &RoomsError) -> ErrorCode {
         // The target is alive but its bounded inbox is full; the body says which mount and
         // that it must read first. 413 is the one non-2xx capacity status the API has.
         RoomsError::InboxFull(_) => ErrorCode::TooLarge,
+        // The host cannot claim an address the caller could tell apart from a live mount's.
+        // 503: a capacity refusal, not a malformed registration.
+        RoomsError::NoAddress(_) => ErrorCode::Exhausted,
         RoomsError::Log(_) => ErrorCode::Internal,
     }
 }

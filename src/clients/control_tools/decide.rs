@@ -105,7 +105,7 @@ impl ControlVerb for Decide {
     async fn client(self, state: &ClientExecutor, call: &VerbCall<'_>) -> Result<String> {
         let now = super::now();
         let client = state.client(Some(self.agent.id())).await?;
-        let me = reader_name(call.context, state.mount_label().as_deref());
+        let me = reader_name(call.context, state.mount_address().as_deref());
         let moved = |view: &StatusView| {
             let reader = Reader::read(operator_relation(view), &Moves::MCP, me.as_deref());
             anyhow!(answers::gate_moved(&self.seq, view, &reader, now))
@@ -116,7 +116,7 @@ impl ControlVerb for Decide {
         };
         // The decider, as a turn's sender is: the mounting harness from its clientInfo
         // over MCP, nobody (the operator) from the command line.
-        let source = turn_source(call.context, state.mount_label().as_deref());
+        let source = turn_source(call.context, state.mount_address().as_deref());
         let Some(approval) = self.approval() else {
             // An operator client is on the operator's side, so its escalation is sent to the
             // operator (docs/permissions.md).

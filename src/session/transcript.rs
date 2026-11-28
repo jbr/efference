@@ -51,7 +51,7 @@ pub(crate) struct Reading<'a> {
     /// The session read, by id: the header names it, and its own prose is labelled
     /// with it. `None` where no id is known (tests, offline reads).
     pub(crate) session: Option<&'a str>,
-    /// The reader, as a `source` (`session[<id>]`, `mcp[<name>]`) or a session id:
+    /// The reader, as a `source` (`session[<id>]`, a mount's `<harness>/<pair>`) or a session id:
     /// a sender or decider by that name reads "you" ([`sender`]).
     pub(crate) me: Option<&'a str>,
     /// The call held at the gate now, which reads as waiting for a decision.
@@ -83,7 +83,8 @@ impl Reading<'_> {
 /// A sender or a decider as a plain name for the reader `me` (docs/control-api.md):
 /// `operator` for no source, `operator (web)` for the web client, the id or client
 /// name inside a `session[…]`, `agent[…]` or `mcp[…]` label (a session's without the
-/// project it may name), `<id> (hand-off)` for a
+/// project it may name), a mount's `<harness>/<pair>` address as written, `<id>
+/// (hand-off)` for a
 /// hand-off brief, `the permission review` for the loop's own (`review[<level>]`), any
 /// other label as written, and `you` where `me` names the label or the name inside it.
 pub(crate) fn sender(source: Option<&str>, me: Option<&str>) -> String {

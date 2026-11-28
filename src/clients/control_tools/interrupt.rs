@@ -48,7 +48,7 @@ impl ControlVerb for Interrupt {
         if signal {
             // A call over MCP names the mounting harness from its clientInfo; the command
             // line's empty context is the operator's own `efference control interrupt`.
-            let source = turn_source(call.context, state.mount_label().as_deref());
+            let source = turn_source(call.context, state.mount_address().as_deref());
             let control = source.is_none().then(|| "control-cli".to_string());
             client
                 .interrupt(&crate::record::log::InterruptOrigin { source, control })

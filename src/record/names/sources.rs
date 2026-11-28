@@ -52,20 +52,46 @@ fn session_parts(source: &str) -> Option<(&str, Option<&str>)> {
     })
 }
 
-/// The prefix a mount's public address carries in an `mcp[…]` attribution:
-/// `mcp[<name> <address>]` (docs/rooms.md). It lives with the label grammar because a
-/// reader that recognizes its own turns has to read a name past the address; the protocol
-/// re-exports it for the wire shapes.
-pub const MOUNT_ADDRESS_PREFIX: &str = "mount_";
+/// The separator in a mount's public address: `<harness>/<pair>` (docs/rooms.md). A session
+/// id never contains it, so it tells a mount's turns and messages apart from a session's.
+pub const MOUNT_ADDRESS_SEPARATOR: char = '/';
 
-/// Whether `value` has the shape of a mount's public address.
+/// The harness part of a mount's address when its client reported no usable name.
+pub const MOUNT_HARNESS_FALLBACK: &str = "mcp";
+
+/// Whether `value` has the shape of a mount's public address, and so names a mount rather
+/// than a session (whose id holds no `/`) or one of the operator's own clients.
 pub fn is_mount_address(value: &str) -> bool {
-    value.starts_with(MOUNT_ADDRESS_PREFIX) && value.len() > MOUNT_ADDRESS_PREFIX.len()
+    address_parts(value).is_some()
+}
+
+/// The harness and pair a mount address splits into, or `None` when `value` is not
+/// address-shaped. Both parts are lowercase ASCII letters, digits and single hyphens, the
+/// alphabet a mount's harness is reduced to; a pair drawn from the host's word lists is.
+pub fn address_parts(value: &str) -> Option<(&str, &str)> {
+    let (harness, pair) = value.split_once(MOUNT_ADDRESS_SEPARATOR)?;
+    (address_part(harness) && address_part(pair)).then_some((harness, pair))
+}
+
+fn address_part(part: &str) -> bool {
+    !part.is_empty()
+        && part
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+}
+
+/// The prefix a mount's address carried before it was `<harness>/<pair>` (docs/rooms.md):
+/// `mount_…` in an `mcp[…]` attribution. Kept to read a stored log, never to write one.
+const LEGACY_ADDRESS_PREFIX: &str = "mount_";
+
+fn is_legacy_address(value: &str) -> bool {
+    value.starts_with(LEGACY_ADDRESS_PREFIX) && value.len() > LEGACY_ADDRESS_PREFIX.len()
 }
 
 /// The name inside a `session[…]`, `agent[…]` or `mcp[…]` label — a session's id
-/// without the project it may name, or a client's name without the public address a
-/// mount's attribution appends — and any other label as written (docs/control-api.md).
+/// without the project it may name, or a client's name without the address an older
+/// mount's attribution appended — and any other label as written, which is a mount's own
+/// address when the source is one (docs/control-api.md).
 pub fn source_name(source: &str) -> &str {
     if let Some(id) = source_session(source) {
         return id;
@@ -85,21 +111,24 @@ pub fn source_name(source: &str) -> &str {
     source
 }
 
-/// The name before the address an `mcp[…]` attribution appends: `quiet-otter mount_AbC`
-/// is `quiet-otter`. Only a final whitespace-separated token shaped as an address is
-/// dropped, so a name that itself contains spaces keeps them.
+/// The name before the address an older `mcp[…]` attribution appends: `quiet-otter
+/// mount_AbC` is `quiet-otter`. Only a final whitespace-separated token shaped as the
+/// retired address is dropped, so a name that itself contains spaces keeps them.
 fn mount_name(inner: &str) -> &str {
     match inner.rsplit_once(' ') {
-        Some((name, address)) if is_mount_address(address) => name,
+        Some((name, address)) if is_legacy_address(address) => name,
         _ => inner,
     }
 }
 
-/// Whether a turn's `source` is another agent's — a session's (`session[<id>]`) or an MCP
-/// client's (`mcp[<name>]`) — rather than one of the operator's own clients (none, or
-/// `web`). An agent's turn waits behind the operator's pace hold (docs/control-channel.md).
+/// Whether a turn's `source` is another agent's — a session's (`session[<id>]`) or a
+/// mount's (its `<harness>/<pair>` address, or the older `mcp[<name>]`) — rather than one
+/// of the operator's own clients (none, or `web`). An agent's turn waits behind the
+/// operator's pace hold (docs/control-channel.md).
 pub fn agent_source(source: Option<&str>) -> bool {
-    source.is_some_and(|source| source_session(source).is_some() || source.starts_with("mcp["))
+    source.is_some_and(|source| {
+        source_session(source).is_some() || source.starts_with("mcp[") || is_mount_address(source)
+    })
 }
 
 /// How a turn's `source` opens it on the wire (docs/log-and-projection.md): a turn

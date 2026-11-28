@@ -279,8 +279,9 @@ impl Screenplay<'_> {
 
     /// A pending gate that reached the operator by **escalation** (docs/permissions.md):
     /// `source` is the escalator as a turn's `source` spells it (`session[<id>]`,
-    /// `mcp[<name>]`), or `None` for the operator's own command line, and `note` is the
-    /// message it sent with the call. `to` is the operator, the reader of this gate.
+    /// a mount's `<harness>/<pair>`), or `None` for the operator's own command line, and
+    /// `note` is the message it sent with the call. `to` is the operator, the reader of
+    /// this gate.
     pub(crate) fn pending_gate_escalated(
         &mut self,
         call_id: &str,

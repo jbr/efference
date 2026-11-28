@@ -1958,7 +1958,7 @@
       "type": "object"
     },
     "ContinueOrigin": {
-      "description": "Who sent an accepted continue ([`Telemetry::Continue`]), spelled as a turn's `source`\nis: `web`, `mcp[<name>]`, `session[<id>]`; absent for the operator's own command line\nor TUI (docs/control-api.md).",
+      "description": "Who sent an accepted continue ([`Telemetry::Continue`]), spelled as a turn's `source`\nis: `web`, a mount's `<harness>/<pair>`, `session[<id>]`; absent for the operator's\nown command line or TUI (docs/control-api.md).",
       "properties": {
         "source": {
           "type": [
@@ -2889,6 +2889,11 @@
           "const": "too_large",
           "description": "`/files` was asked for a file past the view limit\n([`files::MAX_BYTES`](crate::listeners::files::MAX_BYTES)). Distinct from\n[`UnsupportedContent`](Self::UnsupportedContent) because the file *is* text\nand a client says something different about it. 413.",
           "type": "string"
+        },
+        {
+          "const": "exhausted",
+          "description": "A mount asked for a public address but every pair for its harness is held by a live\nmount. 503: the request is well formed and the host is otherwise serving, but it\ncannot hand out an address it would not be able to tell apart from another. A client\nacts by waiting for a mount to leave, not by resending.",
+          "type": "string"
         }
       ]
     },
@@ -2902,7 +2907,7 @@
           ]
         },
         "source": {
-          "description": "Who escalated, spelled as a turn's `source` is: `session[<id>]`, `mcp[<name>]`;\n`null` for the operator's own command line.",
+          "description": "Who escalated, spelled as a turn's `source` is: `session[<id>]`, a mount's\n`<harness>/<pair>`; `null` for the operator's own command line.",
           "type": [
             "string",
             "null"
@@ -2941,7 +2946,7 @@
           ]
         },
         "source": {
-          "description": "Who escalated, spelled as a turn's `source` is: `mcp[<name>]`, `session[<id>]`.\nAbsent for the operator's own command line.",
+          "description": "Who escalated, spelled as a turn's `source` is: a mount's `<harness>/<pair>`,\n`session[<id>]`. Absent for the operator's own command line.",
           "type": [
             "string",
             "null"
@@ -3186,7 +3191,7 @@
           ]
         },
         "source": {
-          "description": "Who decided, spelled as a turn's `source` is: `web`, `mcp[<name>]`,\n`session[<id>]`. Client-asserted, like an interrupt's; absent for the\noperator's own command line or TUI.",
+          "description": "Who decided, spelled as a turn's `source` is: `web`, a mount's `<harness>/<pair>`,\n`session[<id>]`. Client-asserted, like an interrupt's; absent for the\noperator's own command line or TUI.",
           "type": [
             "string",
             "null"
@@ -3302,7 +3307,7 @@
           ]
         },
         "source": {
-          "description": "Who interrupted, spelled as a turn's `source` is: `web`, `mcp[<name>]`,\n`session[<id>]`. Absent for the operator's own command line or TUI.",
+          "description": "Who interrupted, spelled as a turn's `source` is: `web`, a mount's `<harness>/<pair>`,\n`session[<id>]`. Absent for the operator's own command line or TUI.",
           "type": [
             "string",
             "null"
@@ -3726,7 +3731,7 @@
           "type": "integer"
         },
         "source": {
-          "description": "Who submitted this entry, when that is not the operator\n(docs/control-api.md): the client's self-chosen label — `web`,\n`mcp[<name>]`, or `session[<id>]`. `None` on operator turns and on every\nentry the loop originates itself. Unlike `submission_id`, this **is**\nprojected: a `User` entry with a source opens its wire block with a\n`source:` line (docs/log-and-projection.md). Skipped when `None`, so\nunsourced entries and pre-existing logs read back and serialize\nunchanged.",
+          "description": "Who submitted this entry, when that is not the operator\n(docs/control-api.md): the client's self-chosen label — `web`,\na mount's `<harness>/<pair>`, or `session[<id>]`. `None` on operator turns and on every\nentry the loop originates itself. Unlike `submission_id`, this **is**\nprojected: a `User` entry with a source opens its wire block with a\n`source:` line (docs/log-and-projection.md). Skipped when `None`, so\nunsourced entries and pre-existing logs read back and serialize\nunchanged.",
           "type": [
             "string",
             "null"
@@ -4392,7 +4397,7 @@
           "type": "boolean"
         },
         "source": {
-          "description": "Who is asking, spelled as a turn's `source` is (`web`, `mcp[<name>]`,\n`session[<id>]`); recorded on the `Archived` entry of an `archived` patch and\nread by nothing else (docs/log-and-projection.md).",
+          "description": "Who is asking, spelled as a turn's `source` is (`web`, a mount's `<harness>/<pair>`,\n`session[<id>]`); recorded on the `Archived` entry of an `archived` patch and\nread by nothing else (docs/log-and-projection.md).",
           "type": [
             "string",
             "null"
@@ -4659,7 +4664,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The session was archived on purpose: the counterpart of [`Resumed`], so a host\nrestart can tell a deliberate archive from a session interrupted by the host's\nloss (docs/resumption.md). Projects to nothing, like [`Telemetry`].\n\n`source` is who archived it, spelled as a turn's `source` is (`web`,\n`mcp[<name>]`, `session[<id>]`); client-asserted and unverified, and absent when\nthe caller named none.\n\n[`Telemetry`]: Payload::Telemetry",
+          "description": "The session was archived on purpose: the counterpart of [`Resumed`], so a host\nrestart can tell a deliberate archive from a session interrupted by the host's\nloss (docs/resumption.md). Projects to nothing, like [`Telemetry`].\n\n`source` is who archived it, spelled as a turn's `source` is (`web`,\na mount's `<harness>/<pair>`, `session[<id>]`); client-asserted and\nunverified, and absent when the caller named none.\n\n[`Telemetry`]: Payload::Telemetry",
           "properties": {
             "Archived": {
               "properties": {
@@ -9174,7 +9179,7 @@
         },
         "source": {
           "default": null,
-          "description": "The client's self-chosen label for who is submitting (docs/control-api.md):\n`web`, `mcp[<name>]`, or `session[<id>]`. Client-asserted, like a\nnotification's source. Absent = the operator, whose turns carry no prefix.\nRecorded on the resulting `User` entry as `source` and projected onto its\nwire block when present.",
+          "description": "The client's self-chosen label for who is submitting (docs/control-api.md):\n`web`, a mount's `<harness>/<pair>`, or `session[<id>]`. Client-asserted, like a\nnotification's source. Absent = the operator, whose turns carry no prefix.\nRecorded on the resulting `User` entry as `source` and projected onto its\nwire block when present.",
           "type": [
             "string",
             "null"

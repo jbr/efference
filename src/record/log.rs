@@ -152,7 +152,7 @@ pub struct LogEntry {
     pub submission_id: Option<String>,
     /// Who submitted this entry, when that is not the operator
     /// (docs/control-api.md): the client's self-chosen label — `web`,
-    /// `mcp[<name>]`, or `session[<id>]`. `None` on operator turns and on every
+    /// a mount's `<harness>/<pair>`, or `session[<id>]`. `None` on operator turns and on every
     /// entry the loop originates itself. Unlike `submission_id`, this **is**
     /// projected: a `User` entry with a source opens its wire block with a
     /// `source:` line (docs/log-and-projection.md). Skipped when `None`, so
@@ -221,8 +221,8 @@ pub enum Payload {
     /// loss (docs/resumption.md). Projects to nothing, like [`Telemetry`].
     ///
     /// `source` is who archived it, spelled as a turn's `source` is (`web`,
-    /// `mcp[<name>]`, `session[<id>]`); client-asserted and unverified, and absent when
-    /// the caller named none.
+    /// a mount's `<harness>/<pair>`, `session[<id>]`); client-asserted and
+    /// unverified, and absent when the caller named none.
     ///
     /// [`Telemetry`]: Payload::Telemetry
     Archived {

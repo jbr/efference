@@ -919,7 +919,8 @@ export type ErrorCode =
   | "unauthorized"
   | "forbidden"
   | "unsupported_content"
-  | "too_large";
+  | "too_large"
+  | "exhausted";
 /**
  * Why an assistant entry is **record-only**: it stays in the log for audit, projection
  * skips it, and the loop asks again (docs/transport.md). Skipping it is what lets the
@@ -2421,8 +2422,8 @@ export interface HeldCall {
 export interface Escalated {
   note?: string | null;
   /**
-   * Who escalated, spelled as a turn's `source` is: `session[<id>]`, `mcp[<name>]`;
-   * `null` for the operator's own command line.
+   * Who escalated, spelled as a turn's `source` is: `session[<id>]`, a mount's
+   * `<harness>/<pair>`; `null` for the operator's own command line.
    */
   source: string | null;
   /**
@@ -2578,8 +2579,8 @@ export interface ContextWindow {
 }
 /**
  * Who sent an accepted continue ([`Telemetry::Continue`]), spelled as a turn's `source`
- * is: `web`, `mcp[<name>]`, `session[<id>]`; absent for the operator's own command line
- * or TUI (docs/control-api.md).
+ * is: `web`, a mount's `<harness>/<pair>`, `session[<id>]`; absent for the operator's
+ * own command line or TUI (docs/control-api.md).
  *
  * This interface was referenced by `ControlChannel`'s JSON-Schema
  * via the `definition` "ContinueOrigin".
@@ -3029,8 +3030,8 @@ export interface Escalation {
    */
   note?: string | null;
   /**
-   * Who escalated, spelled as a turn's `source` is: `mcp[<name>]`, `session[<id>]`.
-   * Absent for the operator's own command line.
+   * Who escalated, spelled as a turn's `source` is: a mount's `<harness>/<pair>`,
+   * `session[<id>]`. Absent for the operator's own command line.
    */
   source?: string | null;
   /**
@@ -3228,7 +3229,7 @@ export interface GateDecision {
    */
   note_submission?: string | null;
   /**
-   * Who decided, spelled as a turn's `source` is: `web`, `mcp[<name>]`,
+   * Who decided, spelled as a turn's `source` is: `web`, a mount's `<harness>/<pair>`,
    * `session[<id>]`. Client-asserted, like an interrupt's; absent for the
    * operator's own command line or TUI.
    */
@@ -3276,7 +3277,7 @@ export interface InterruptOrigin {
    */
   control?: string | null;
   /**
-   * Who interrupted, spelled as a turn's `source` is: `web`, `mcp[<name>]`,
+   * Who interrupted, spelled as a turn's `source` is: `web`, a mount's `<harness>/<pair>`,
    * `session[<id>]`. Absent for the operator's own command line or TUI.
    */
   source?: string | null;
@@ -3360,7 +3361,7 @@ export interface LogEntry {
   /**
    * Who submitted this entry, when that is not the operator
    * (docs/control-api.md): the client's self-chosen label — `web`,
-   * `mcp[<name>]`, or `session[<id>]`. `None` on operator turns and on every
+   * a mount's `<harness>/<pair>`, or `session[<id>]`. `None` on operator turns and on every
    * entry the loop originates itself. Unlike `submission_id`, this **is**
    * projected: a `User` entry with a source opens its wire block with a
    * `source:` line (docs/log-and-projection.md). Skipped when `None`, so
@@ -4022,7 +4023,7 @@ export interface PatchSession {
    */
   refuse_authorization: boolean;
   /**
-   * Who is asking, spelled as a turn's `source` is (`web`, `mcp[<name>]`,
+   * Who is asking, spelled as a turn's `source` is (`web`, a mount's `<harness>/<pair>`,
    * `session[<id>]`); recorded on the `Archived` entry of an `archived` patch and
    * read by nothing else (docs/log-and-projection.md).
    */
@@ -5280,7 +5281,7 @@ export interface TurnBody {
   } | null;
   /**
    * The client's self-chosen label for who is submitting (docs/control-api.md):
-   * `web`, `mcp[<name>]`, or `session[<id>]`. Client-asserted, like a
+   * `web`, a mount's `<harness>/<pair>`, or `session[<id>]`. Client-asserted, like a
    * notification's source. Absent = the operator, whose turns carry no prefix.
    * Recorded on the resulting `User` entry as `source` and projected onto its
    * wire block when present.

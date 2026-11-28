@@ -22,7 +22,7 @@ pub struct TranscriptRead<'a> {
     pub seq: Option<&'a str>,
     /// The entry-by-entry audit render (`grain=audit`) instead of the conversation.
     pub audit: bool,
-    /// The reader, as a `source` (`mcp[<name>]`, `session[<id>]`) or a session id: a
+    /// The reader, as a `source` (a mount's `<harness>/<pair>`, `session[<id>]`) or a session id: a
     /// sender or decider by that name reads "you".
     pub me: Option<&'a str>,
 }

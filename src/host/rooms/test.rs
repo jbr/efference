@@ -110,24 +110,135 @@ fn history_is_bounded_and_the_cursor_resumes() {
 }
 
 #[test]
-fn a_participant_is_labelled_by_its_reported_name_not_its_id() {
+fn a_participant_is_attributed_to_its_claimed_address_not_its_id() {
     let rooms = Rooms::default();
-    let (id, address, joined) = rooms.register("claude-code", Some("proj".to_string()));
+    let (id, address, joined) = rooms
+        .register("claude-code/busy-harbor", Some("proj".to_string()))
+        .unwrap();
     assert_eq!(joined, vec!["proj".to_string()]);
     let member = participant(&id);
     assert!(rooms.is_member(&member, "proj"));
-    assert_eq!(rooms.label(&member), format!("mcp[claude-code {address}]"));
+    assert_eq!(rooms.label(&member), address.clone());
     let page = rooms
         .history(&member, "proj", None, 10, true, None)
         .unwrap();
     assert_eq!(page.events[0].kind, RoomEventKind::Joined);
-    assert_eq!(page.events[0].from, format!("mcp[claude-code {address}]"));
+    assert_eq!(page.events[0].from, address.clone());
+}
+
+#[test]
+fn a_taken_address_walks_to_the_next_free_pair_and_a_released_one_is_free_again() {
+    let rooms = Rooms::default();
+    let (first, first_address, _) = rooms.register("claude-code/busy-harbor", None).unwrap();
+    assert_eq!(first_address, "claude-code/busy-harbor");
+    let (second, second_address, _) = rooms.register("claude-code/busy-harbor", None).unwrap();
+    assert_ne!(second_address, first_address);
+    assert!(
+        second_address.starts_with("claude-code/"),
+        "{second_address}"
+    );
+
+    // A claimed address is released with its mount, so the next claimant gets it back.
+    // No burn list: this is the same pair the first mount proposed.
+    assert!(rooms.disconnect(&first));
+    let (_, reused, _) = rooms.register("claude-code/busy-harbor", None).unwrap();
+    assert_eq!(reused, "claude-code/busy-harbor");
+    // The walk never renamed or moved the live mount.
+    assert_eq!(rooms.address(&second), Some(second_address));
+}
+
+#[test]
+fn a_proposal_that_is_not_an_address_falls_back_to_mcp_and_a_fresh_pair() {
+    let rooms = Rooms::default();
+    let (_, address, _) = rooms.register("Claude Desktop", None).unwrap();
+    assert!(address.starts_with("mcp/"), "{address}");
+    assert!(crate::record::names::sources::is_mount_address(&address));
+}
+
+#[test]
+fn a_pair_outside_the_word_lists_is_replaced_with_a_member() {
+    let rooms = Rooms::default();
+    let (_, address, _) = rooms.register("claude-code/not-a-word-pair", None).unwrap();
+    let (harness, pair) = address_parts(&address).expect("the host hands back an address");
+    assert_eq!(harness, "claude-code");
+    assert!(slug::pair_index(pair).is_some(), "{address}");
+}
+
+#[test]
+fn a_harness_is_reduced_to_the_canonical_alphabet_and_length() {
+    let rooms = Rooms::default();
+    // Address-shaped, but with doubled and edge hyphens the canonical alphabet forbids.
+    let (_, address, _) = rooms.register("-claude--code-/busy-harbor", None).unwrap();
+    let (harness, pair) = address_parts(&address).expect("the host hands back an address");
+    assert_eq!(harness, "claude-code");
+    assert_eq!(pair, "busy-harbor");
+
+    let max = crate::protocol::rooms::MOUNT_ADDRESS_MAX_CHARS;
+    let long = format!("{}/busy-harbor", "h".repeat(max + 20));
+    let (_, address, _) = rooms.register(&long, None).unwrap();
+    assert!(address.chars().count() <= max, "{address}");
+    let (harness, pair) = address_parts(&address).expect("the host hands back an address");
+    assert_eq!(pair, "busy-harbor");
+    assert!(harness.chars().all(|ch| ch.is_ascii_lowercase()));
+}
+
+#[test]
+fn a_missing_participants_label_is_not_routable() {
+    let label = participant("gone").label(&BTreeMap::new());
+    assert!(
+        !crate::record::names::sources::is_mount_address(&label),
+        "{label}"
+    );
+    assert!(
+        crate::record::names::sources::agent_source(Some(&label)),
+        "{label}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn simultaneous_registrations_of_one_proposal_never_share_an_address() {
+    let rooms = Arc::new(Rooms::default());
+    let mut tasks = Vec::new();
+    for _ in 0..8 {
+        let rooms = Arc::clone(&rooms);
+        tasks.push(tokio::spawn(async move {
+            rooms
+                .register("claude-code/busy-harbor", None)
+                .expect("the host claims an address")
+                .1
+        }));
+    }
+    let mut claimed = std::collections::BTreeSet::new();
+    for task in tasks {
+        let address = task.await.expect("the registration task runs");
+        assert!(
+            claimed.insert(address.clone()),
+            "{address} was claimed twice"
+        );
+    }
+    assert_eq!(claimed.len(), 8);
+}
+
+#[test]
+fn an_expired_mount_releases_its_address_for_reuse() {
+    let rooms = Rooms::default();
+    let (first, first_address, _) = rooms.register("claude-code/busy-harbor", None).unwrap();
+    {
+        let mut inner = rooms.lock();
+        inner.participants.get_mut(&first).unwrap().last_seen =
+            Instant::now() - PARTICIPANT_TTL - Duration::from_secs(1);
+    }
+    rooms.expire();
+    assert_eq!(rooms.address(&first), None);
+    // Expiry is a disconnect like any other: the paired address is free again.
+    let (_, reused, _) = rooms.register("claude-code/busy-harbor", None).unwrap();
+    assert_eq!(reused, first_address);
 }
 
 #[test]
 fn a_participant_outside_a_registered_project_starts_in_no_rooms() {
     let rooms = Rooms::default();
-    let (id, _address, joined) = rooms.register("claude-code", None);
+    let (id, _address, joined) = rooms.register("claude-code/busy-harbor", None).unwrap();
     assert!(joined.is_empty());
     assert!(rooms.list(&participant(&id)).is_empty());
 }
@@ -135,9 +246,11 @@ fn a_participant_outside_a_registered_project_starts_in_no_rooms() {
 #[test]
 fn disconnect_drops_every_membership_and_announces_each_leave() {
     let rooms = Rooms::default();
-    let (id, address, _) = rooms.register("mount", Some("proj".to_string()));
+    let (id, address, _) = rooms
+        .register("mcp/busy-harbor", Some("proj".to_string()))
+        .unwrap();
     let member = participant(&id);
-    let label = format!("mcp[mount {address}]");
+    let label = address.clone();
     rooms.join(&member, "other", &label, true);
     assert!(rooms.disconnect(&id));
     assert!(!rooms.disconnect(&id));
@@ -157,7 +270,7 @@ fn disconnect_drops_every_membership_and_announces_each_leave() {
 #[test]
 fn a_fresh_participant_survives_an_expiry_sweep_and_an_unknown_one_is_refused() {
     let rooms = Rooms::default();
-    let (id, _address, _) = rooms.register("mount", None);
+    let (id, _address, _) = rooms.register("mcp/busy-harbor", None).unwrap();
     rooms.expire();
     assert!(rooms.touch(&id).is_ok());
     assert_eq!(
@@ -215,17 +328,17 @@ fn a_presence_hiding_page_advances_past_what_it_hides() {
 #[tokio::test]
 async fn direct_messages_resolve_by_public_address_and_stay_in_their_inbox() {
     let rooms = Rooms::default();
-    let (first, first_address, _) = rooms.register("claude-code", None);
-    let (second, second_address, _) = rooms.register("claude-code", None);
-    // Two mounts reporting the same name are still two identities and two inboxes.
+    let (first, first_address, _) = rooms.register("claude-code/busy-harbor", None).unwrap();
+    let (second, second_address, _) = rooms.register("claude-code/busy-harbor", None).unwrap();
+    // Two mounts proposing the same address are still two identities and two inboxes.
     assert_ne!(first_address, second_address);
-    assert_eq!(rooms.resolve_address(&first_address), Some(first.clone()));
+    assert_eq!(rooms.address(&first), Some(first_address.clone()));
 
     let (seq, to) = rooms
         .send_direct("session[alice]", &first_address, "  hello\n")
         .unwrap();
     assert_eq!(seq, 1);
-    assert_eq!(to, format!("mcp[claude-code {first_address}]"));
+    assert_eq!(to, first_address.clone());
     assert_eq!(rooms.peek_direct(&first).unwrap().messages.len(), 1);
     assert!(rooms.peek_direct(&second).unwrap().messages.is_empty());
 
@@ -239,7 +352,7 @@ async fn direct_messages_resolve_by_public_address_and_stay_in_their_inbox() {
 #[tokio::test]
 async fn a_direct_inbox_is_bounded_and_a_take_removes_what_it_returns() {
     let rooms = Rooms::default();
-    let (id, address, _) = rooms.register("mount", None);
+    let (id, address, _) = rooms.register("mcp/busy-harbor", None).unwrap();
     for n in 0..DIRECT_INBOX_LIMIT {
         rooms
             .send_direct("session[a]", &address, &n.to_string())
@@ -247,7 +360,7 @@ async fn a_direct_inbox_is_bounded_and_a_take_removes_what_it_returns() {
     }
     assert_eq!(
         rooms.send_direct("session[a]", &address, "one too many"),
-        Err(RoomsError::InboxFull(format!("mcp[mount {address}]")))
+        Err(RoomsError::InboxFull(address.clone()))
     );
     let taken = rooms.take_direct(&id, None).await.unwrap();
     assert_eq!(taken.messages.len(), DIRECT_INBOX_LIMIT);
@@ -269,7 +382,7 @@ async fn a_direct_inbox_is_bounded_and_a_take_removes_what_it_returns() {
 #[test]
 fn a_peek_does_not_consume() {
     let rooms = Rooms::default();
-    let (id, address, _) = rooms.register("mount", None);
+    let (id, address, _) = rooms.register("mcp/busy-harbor", None).unwrap();
     rooms.send_direct("session[a]", &address, "hello").unwrap();
     assert_eq!(rooms.peek_direct(&id).unwrap().messages.len(), 1);
     assert_eq!(rooms.peek_direct(&id).unwrap().messages.len(), 1);
@@ -278,10 +391,9 @@ fn a_peek_does_not_consume() {
 #[test]
 fn a_disconnected_mount_loses_its_address_and_inbox() {
     let rooms = Rooms::default();
-    let (id, address, _) = rooms.register("mount", None);
+    let (id, address, _) = rooms.register("mcp/busy-harbor", None).unwrap();
     rooms.send_direct("session[a]", &address, "hello").unwrap();
     assert!(rooms.disconnect(&id));
-    assert_eq!(rooms.resolve_address(&address), None);
     assert_eq!(rooms.address(&id), None);
     assert_eq!(
         rooms.send_direct("session[a]", &address, "again"),
@@ -292,7 +404,7 @@ fn a_disconnected_mount_loses_its_address_and_inbox() {
 #[test]
 fn a_send_refuses_a_stale_mount_before_the_backstop_sweep_runs() {
     let rooms = Rooms::default();
-    let (id, address, _) = rooms.register("mount", None);
+    let (id, address, _) = rooms.register("mcp/busy-harbor", None).unwrap();
     // Age the participant past the TTL without letting the periodic sweep run: the send
     // must still refuse the address rather than fill an inbox no live mount will read.
     {
@@ -304,13 +416,12 @@ fn a_send_refuses_a_stale_mount_before_the_backstop_sweep_runs() {
         rooms.send_direct("session[a]", &address, "late"),
         Err(RoomsError::NoMount(address.clone()))
     );
-    assert_eq!(rooms.resolve_address(&address), None);
 }
 
 #[tokio::test]
 async fn a_waiting_take_wakes_for_an_arrival() {
     let rooms = Arc::new(Rooms::default());
-    let (id, address, _) = rooms.register("mount", None);
+    let (id, address, _) = rooms.register("mcp/busy-harbor", None).unwrap();
     let waiting = {
         let rooms = Arc::clone(&rooms);
         let id = id.clone();
@@ -327,7 +438,7 @@ async fn a_waiting_take_wakes_for_an_arrival() {
 #[tokio::test]
 async fn a_waiting_peek_wakes_for_an_arrival_without_consuming() {
     let rooms = Arc::new(Rooms::default());
-    let (id, address, _) = rooms.register("mount", None);
+    let (id, address, _) = rooms.register("mcp/busy-harbor", None).unwrap();
     let waiting = {
         let rooms = Arc::clone(&rooms);
         let id = id.clone();
@@ -352,8 +463,8 @@ async fn a_waiting_peek_wakes_for_an_arrival_without_consuming() {
 #[test]
 fn a_follow_hides_only_the_readers_own_post_and_advances_the_cursor() {
     let rooms = Rooms::default();
-    let (first, _first_address, _) = rooms.register("claude-code", None);
-    let (second, _second_address, _) = rooms.register("claude-code", None);
+    let (first, _first_address, _) = rooms.register("claude-code/busy-harbor", None).unwrap();
+    let (second, _second_address, _) = rooms.register("claude-code/busy-harbor", None).unwrap();
     let first = participant(&first);
     let second = participant(&second);
     rooms.join(&first, "proj", &rooms.label(&first), true);
@@ -392,7 +503,9 @@ fn a_follow_hides_only_the_readers_own_post_and_advances_the_cursor() {
 #[tokio::test]
 async fn a_waiting_follow_answers_a_page_of_only_its_own_posts() {
     let rooms = Rooms::default();
-    let (id, _address, _) = rooms.register("mount", Some("proj".to_string()));
+    let (id, _address, _) = rooms
+        .register("mcp/busy-harbor", Some("proj".to_string()))
+        .unwrap();
     let member = participant(&id);
     let own = rooms
         .post(Some(&member), "proj", "mine", rooms.label(&member))

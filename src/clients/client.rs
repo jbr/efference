@@ -644,7 +644,7 @@ pub enum ContinueOutcome {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TurnOptions<'a> {
     /// Who is submitting, when it is not the operator: the client's self-chosen
-    /// label (`web`, `mcp[<name>]`, `session[<id>]`). `None` submits as the
+    /// label (`web`, a mount's `<harness>/<pair>`, `session[<id>]`). `None` submits as the
     /// operator, who renders no prefix.
     pub source: Option<&'a str>,
 }

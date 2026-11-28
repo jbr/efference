@@ -129,11 +129,7 @@ async fn a_mount_joins_posts_and_a_session_reads_the_room() {
         .await
         .expect("the mount registered a participant");
     let address = host.participant_address(&id).expect("the mount is live");
-    let label = host.participant_label(&id).expect("the mount is live");
-    assert!(
-        text.contains(&format!("mcp[{label} {address}]: hello")),
-        "{text}"
-    );
+    assert!(text.contains(&format!("{address}: hello")), "{text}");
     assert!(text.contains("joined: session[alice]"), "{text}");
 
     let read = say(
@@ -378,7 +374,7 @@ async fn the_default_room_name_round_trips_the_participant_routes() {
 
     let client = host_root(&host).await;
     let ticket = client
-        .register_room_participant("mount", &roots.0)
+        .register_room_participant("mcp/busy-harbor", &roots.0)
         .await
         .expect("the mount registers");
     assert_eq!(ticket.rooms, vec![room.clone()]);
@@ -391,7 +387,7 @@ async fn the_default_room_name_round_trips_the_participant_routes() {
     let page = host.session_room_history("alice", &room, None, 50).unwrap();
     assert!(
         page.render()
-            .contains(&format!("[{cursor}] mcp[mount {}]: hello", ticket.address)),
+            .contains(&format!("[{cursor}] {}: hello", ticket.address)),
         "{}",
         page.render()
     );
@@ -755,7 +751,7 @@ async fn a_mount_messages_another_mount_by_its_address() {
 
     let (_, second_executor) = mount(&host).await;
     let second = RoomState::mount_at(second_executor, roots.0.clone());
-    say(List { follow: false }, &second).await;
+    let shown = say(List { follow: false }, &second).await;
     let second_id = second
         .participant_id()
         .await
@@ -763,6 +759,13 @@ async fn a_mount_messages_another_mount_by_its_address() {
     let second_address = host
         .participant_address(&second_id)
         .expect("the second mount is live");
+    // The attribution the mount is told to show is the address a peer answers to.
+    assert!(
+        shown.contains(&format!("you are {second_address}")),
+        "{shown}"
+    );
+    assert!(!shown.contains("mcp["), "{shown}");
+    assert!(!shown.contains("mount_"), "{shown}");
 
     let said = Message {
         agent: second_address.into(),
@@ -776,14 +779,10 @@ async fn a_mount_messages_another_mount_by_its_address() {
     assert!(said.contains("direct message queued"), "{said}");
 
     let inbox = host.participant_direct(&second_id, None).await.unwrap();
-    let first_label = host
-        .participant_label(&first_id)
-        .expect("the first mount is live");
     assert_eq!(inbox.messages.len(), 1);
     assert_eq!(
-        inbox.messages[0].from,
-        format!("mcp[{first_label} {first_address}]"),
-        "the sender is named by its address, not only its reported name"
+        inbox.messages[0].from, first_address,
+        "the sender is named by its claimed address"
     );
 }
 

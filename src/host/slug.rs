@@ -75,6 +75,30 @@ pub fn pair_from_digest(digest: &[u8; 32]) -> String {
         NOUNS[usize::from(digest[1]) % NOUNS.len()]
     )
 }
+/// How many distinct `adjective-noun` pairs the lists hold.
+pub const PAIR_COUNT: usize = ADJECTIVES.len() * NOUNS.len();
+
+/// The pair at `index` in the lists' order, wrapping past the end. The order is fixed by the
+/// lists, so a collision walk from a known pair always visits the same sequence
+/// (docs/rooms.md).
+pub fn pair_at(index: usize) -> String {
+    let index = index % PAIR_COUNT;
+    format!(
+        "{}-{}",
+        ADJECTIVES[index / NOUNS.len()],
+        NOUNS[index % NOUNS.len()]
+    )
+}
+
+/// The index of `pair` in the lists' order, or `None` for a pair the lists do not hold. The
+/// inverse of [`pair_at`]; a pair outside the lists can still be a mount address, it just
+/// has no place to start a walk from.
+pub fn pair_index(pair: &str) -> Option<usize> {
+    let (adjective, noun) = pair.split_once('-')?;
+    let adjective = ADJECTIVES.iter().position(|word| *word == adjective)?;
+    let noun = NOUNS.iter().position(|word| *word == noun)?;
+    Some(adjective * NOUNS.len() + noun)
+}
 
 /// Mint an id no current session holds: a random `adjective-noun`, redrawn while
 /// `taken` returns true for the pair. A random name has nothing worth keeping
@@ -126,5 +150,20 @@ mod test {
         // pair gets `-3`, so the minter still terminates.
         let id = mint(|candidate| candidate.matches('-').count() == 1 || candidate.ends_with("-2"));
         assert!(id.ends_with("-3"), "{id}");
+    }
+
+    /// A collision walk needs the pair space indexable in a fixed order, and a pair taken
+    /// from the lists must find its place again.
+    #[test]
+    fn the_pair_space_round_trips() {
+        for index in [0, 1, NOUNS.len() - 1, NOUNS.len(), PAIR_COUNT - 1] {
+            let pair = pair_at(index);
+            assert_eq!(pair_index(&pair), Some(index), "{pair}");
+        }
+        assert_eq!(pair_at(PAIR_COUNT), pair_at(0));
+        assert_eq!(pair_index("not-a-pair"), None);
+        assert_eq!(pair_index("busy"), None);
+        // The digest picks the same place in the lists as the index does.
+        assert_eq!(pair_from_digest(&[0u8; 32]), pair_at(0));
     }
 }

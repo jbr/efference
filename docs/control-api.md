@@ -559,8 +559,8 @@ question is pending, from every client (below).
   client that minted the id can settle its own delivery echo by exact key,
   and the log records which submission produced each turn.
 - `source` names who is submitting, when it is not the operator — client-asserted,
-  like `notify`'s source, and not verified. The convention is `web`,
-  `mcp[<label>]`, or `session[<id>]` for another session on the host —
+  like `notify`'s source, and not verified. The convention is `web`, a mount's
+  `<harness>/<pair>` address, or `session[<id>]` for another session on the host —
   `session[<id> in <place>]` when that session works in another project, `<place>` its
   project directory with the home directory as `~`.
   Recorded on the resulting `User` entry and rendered as a prefix on its wire block —
@@ -637,7 +637,7 @@ question is pending, from every client (below).
   `answered` (it was the pending ask's reply).
 - **The operator's pace hold takes precedence over an agent's turn.** A turn from one of the operator's
   clients (no `source`, or `web`) releases a hold; a turn whose `source` is an agent's
-  (`session[…]`, `mcp[…]`) waits behind it, queued and shown in `queued` but not sent to
+  (`session[…]`, a mount's address) waits behind it, queued and shown in `queued` but not sent to
   the loop, and an agent's answer to an `ask` is delivered but leaves the hold in place.
   `PATCH /loop {pace: {held: false}}` releases it too, and the held turns go to the loop
   in submission order ([control-channel.md](control-channel.md)).
@@ -719,7 +719,8 @@ only if that call is still the pending gate.
     decision, so the transcript can tell the note from another message the same sender
     wrote.
   - `source` — who decides, spelled as a turn's `source` is (`web`,
-    `mcp[<label>]`, `session[<id>]`). Client-asserted and unverified, like an
+    a mount's `<harness>/<pair>` address, `session[<id>]`). Client-asserted and
+    unverified, like an
     interrupt's; absent means the operator's own command line or TUI. The web client
     sends `web`; `decide` sends the mounting harness over MCP and the calling session
     in-session; the TUI and `efference control decide` send none.
@@ -899,8 +900,9 @@ same way with nothing streamed. A no-op only when the loop is idle. A verb-route
 resource because it *is* a verb — it signals, it doesn't delete state.
 
 - Body, optional: `{ "source"?: "<string>", "control"?: "<string>" }`. `source` names who
-  is interrupting, spelled as a turn's `source` is (`web`, `mcp[<label>]`,
-  `session[<id>]`); `control` names the affordance (`stop-button`, `status-bar-stop`,
+  is interrupting, spelled as a turn's `source` is (`web`, a mount's
+  `<harness>/<pair>` address, `session[<id>]`); `control` names the affordance
+  (`stop-button`, `status-bar-stop`,
   `esc`, `control-cli`). Both are client-asserted and unverified; absent means the
   operator's own command line or TUI, with no affordance named. The web client's two
   stop buttons send `web` with their own label, the TUI's Esc sends `esc`,
@@ -1524,9 +1526,9 @@ counts the lines that grain prints (below), so the last `n` lines are the same l
 whatever mechanism entries lie between them.
 
 - `grain` — `conversation` (the default) or `audit`. Any other value is a `400`.
-- `me` — the reader, as a `source` (`session[<id>]`, `mcp[<label>]`) or a session id. A
-  sender or decider whose source names the same label reads `you`; the public address
-  beside the label is ignored, because an attributed turn need not carry one.
+- `me` — the reader, as a `source` (`session[<id>]`, a mount's `<harness>/<pair>`
+  address) or a session id. A sender or decider whose source names the same label or
+  address reads `you`.
 - `seq` — `8`, or `8.2` for the second call of entry 8: the zoom (below). Beside
   `since`, `before`, `tail` or `grain=audit` it is a `400`, since a zoom names one
   entry; a malformed handle is a `400`; a seq the log does not hold, or a call index the
@@ -1553,8 +1555,9 @@ whole.
 
 - Prose is whole. A user turn is labelled with its sender as a plain name for the
   reader: `operator` for no source, `operator (web)` for `web`, the id or client name
-  inside `session[…]` or `mcp[…]` (and an older `agent[…]`), `<id> (hand-off)` for `handoff[<id>]`, any
-  other label as written, or `you`. The session's own prose is labelled with its id.
+  inside `session[…]` or `mcp[…]` (and an older `agent[…]`), a mount's
+  `<harness>/<pair>` address as written, `<id> (hand-off)` for `handoff[<id>]`, any other
+  label as written, or `you`. The session's own prose is labelled with its id.
 - A call and its outcome are one line, the parts joined by ` → `: the tool, its command
   or arguments in backticks, ` — ` and its intent; then each escalation (`escalated by
   <escalator> to <next>`, with `: "<note>"` when it carried one, `the operator` when it went
@@ -1635,7 +1638,7 @@ and its one call in full, or lists several by handle; a user turn, a notificatio
 summary is its whole text; any other entry is a one-line description.
 
 The `transcript` control verb reads the audit grain from the command line, and the
-conversation grain over MCP (`me` the mounting client's `mcp[<label>]`) and
+conversation grain over MCP (`me` the mounting client's `<harness>/<pair>` address) and
 in-session (`me` the calling session). The raw window is for clients that render entries
 themselves.
 
@@ -2082,10 +2085,11 @@ Session-scoped, through the selected session's membership:
 
 Host-root, for an `efference mcp` mount's temporary participant:
 
-- `POST /v1/rooms/participants` — body `{name, cwd}`, `name` the mount's display label
-  (`<harness>/<pair>`); mints the private participant id (the credential) and a public
-  `mount_…` address (routing and attribution), and auto-joins the registered project's
-  default room.
+- `POST /v1/rooms/participants` — body `{address, cwd}`, `address` the mount's proposed
+  `<harness>/<pair>`. The host claims it, or the next free pair when a live mount holds
+  it, and mints the private participant id (the credential). The ticket answers the
+  claimed address (routing and attribution) and auto-joins the registered project's
+  default room. A harness whose pairs are all claimed is refused with `503`.
 - `POST /v1/rooms/participants/:participant/heartbeat` — liveness; answers the current
   memberships.
 - `GET /v1/rooms/participants/:participant` — memberships.
@@ -2100,14 +2104,16 @@ Host-root, for an `efference mcp` mount's temporary participant:
   long-polls for one, and `peek=true` reads without removing. The path id is the private
   participant, so a public address in this position is an unknown participant.
 - `POST /v1/rooms/participants/:participant/direct/:address` — send as the participant to
-  the live mount at `address`; answers `DirectSent {seq, to}`.
+  the live mount at `address` (the `<harness>/<pair>` string); answers `DirectSent
+  {seq, to}`.
 - `POST /v1/rooms/direct/:address` — the stateless operator's send to a mount, attributed
   to `operator`; it acquires no inbox.
 - `DELETE /v1/rooms/participants/:participant` — disconnect; drops every membership, the
   public address, and the inbox.
 
 A non-member or an unknown participant is `403`, a missing room or live mount address
-`404`, a full direct inbox `413`, bad input `400`.
+`404`, a full direct inbox `413`, bad input `400`, and an exhausted harness pair space
+`503`.
 
 ## Data shapes referenced above
 
@@ -2157,6 +2163,7 @@ returning the same code cannot disagree about the status:
 | `too_large` | 413 | `/files` was asked for a file past the view limit ([web-bind.md](web-bind.md)) |
 | `unsupported_content` | 415 | `/files` was asked for something it does not serve as text — today, a file that is not valid UTF-8 |
 | `internal` | 500 | a log append or config write failed; absent shared state |
+| `exhausted` | 503 | a mount registration proposed an address but every pair for its harness is held by a live mount; a client waits for one to leave rather than resending |
 
 A code earns its place when a client would *act* differently on it, not when
 the prose differs. (A `cursor_out_of_range` code was once reserved for `?since`

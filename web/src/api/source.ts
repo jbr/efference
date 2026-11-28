@@ -30,12 +30,16 @@ export function sessionSource(
 /** Who sent a turn, as the transcript names them (src/session/transcript.rs,
  * `sender`): `you` for the operator's own clients (no source, or `web`), and
  * otherwise the id or client name inside its `source` label — `parent` for
- * `session[parent]` and `session[parent in ~/code/other]`, `claude-code` for
+ * `session[parent]` and `session[parent in ~/code/other]`, the whole
+ * `claude-code/busy-harbor` address for a mount, and `claude-code` for an older
  * `mcp[claude-code]`. */
 export function senderName(source: string | null | undefined): string {
   if (source === null || source === undefined || source === "web") return "you";
   const session = sessionSource(source);
   if (session !== null) return session.id;
   const match = /^(?:agent|mcp)\[(.+)\]$/.exec(source);
-  return match === null ? source : match[1];
+  if (match === null) return source;
+  // An older attribution appended the mount's retired `mount_…` address; the name is what
+  // precedes it, as `source_name` reads it for the Rust transcript.
+  return match[1].replace(/\smount_\S+$/, "");
 }

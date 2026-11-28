@@ -97,16 +97,16 @@ and `message`, `decide`, `interrupt`, `archive` and `transcript` require it: the
 schema marks it required, and a call without one is refused before the tool runs.
 `status` with no agent is the overview of every session on the host, and `wait`'s `agent`
 adds one to the watched set. The mount has no default session. `message`'s `agent` may
-instead be a mount's public address (`mount_…`, in room presence and on its posts), which sends that
-mount a direct message rather than a turn; the other verbs take session ids. The server's
+instead be a mount's public address (`<harness>/<pair>`, shown in room presence and on
+its posts), which sends that mount a direct message rather than a turn; the other verbs
+take session ids. The server's
 `instructions` and each tool's description are
 written for the model reading `tools/list`; the behaviour hints say which tools read and
 which mutate, since the spec's defaults are pessimistic and a mounting harness's approval
 UX reads them. The mount is an operator client: it drives every session, so its
-`message` is the target's next user message, attributed as
-`mcp[<label> <address>]` from the readable label and public address the client's
-registration produced, and its `decide` is recorded under the same label
-(docs/control-api.md). Its `decide` with `escalate` goes to the operator: the driver is on
+`message` is the target's next user message, attributed to the `<harness>/<pair>`
+address the client's registration claimed, and its `decide` is recorded under the same
+address (docs/control-api.md). Its `decide` with `escalate` goes to the operator: the driver is on
 the operator's side, so escalating asks the person. Every answer is plain text: a status, or one sentence saying what
 the call did.
 

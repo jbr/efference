@@ -90,9 +90,10 @@ impl ControlVerb for Transcript {
     async fn client(self, state: &ClientExecutor, call: &VerbCall<'_>) -> Result<String> {
         let zoom = self.zoom()?;
         let client = state.client(Some(self.agent.id())).await?;
-        // The reader's client name, which `source_name` reads back out of its turns'
-        // `mcp[…]` labels past the mount address, so they read "you" (docs/control-api.md).
-        let me = reader_name(call.context, state.mount_label().as_deref());
+        // The reader's address, which `source_name` reads back out of its turns' source
+        // (an older turn's `mcp[…]` label yields the name instead), so they read "you"
+        // (docs/control-api.md).
+        let me = reader_name(call.context, state.mount_address().as_deref());
         // A zoom sends the handle as given; `zoom` has checked it parses.
         if zoom.is_some() {
             let read = TranscriptRead {

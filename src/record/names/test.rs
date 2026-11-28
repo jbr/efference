@@ -29,6 +29,34 @@ fn a_session_source_names_another_project() {
     assert_eq!(wire_label("calm-finch"), "calm-finch");
 }
 
+/// A mount's current attribution is its address, `<harness>/<pair>`: the whole string is
+/// its name, it is another agent's turn for the pace hold, and the wire writes it as it is.
+#[test]
+fn a_mount_address_is_its_own_name_and_an_agent_source() {
+    let address = "claude-code/busy-harbor";
+    assert!(is_mount_address(address));
+    assert_eq!(address_parts(address), Some(("claude-code", "busy-harbor")));
+    assert_eq!(source_name(address), address);
+    assert!(agent_source(Some(address)));
+    assert_eq!(wire_label(address), address);
+
+    // The retired spellings still read out of a stored log; they are not addresses now.
+    assert!(!is_mount_address("mcp[claude-code]"));
+    assert!(!is_mount_address("mount_AbCdEf"));
+    assert!(agent_source(Some("mcp[claude-code]")));
+    assert_eq!(source_name("mcp[claude-code mount_AbCdEf]"), "claude-code");
+
+    // Shape, not a lookup: the harness and pair alphabets are the whole test.
+    assert!(is_mount_address("mcp/busy-harbor"));
+    assert!(!is_mount_address("claude-code"));
+    assert!(!is_mount_address("Claude Code/busy-harbor"));
+    assert!(!is_mount_address("claude-code/"));
+    assert!(!is_mount_address("/busy-harbor"));
+    assert!(!is_mount_address("claude-code/busy/harbor"));
+    assert!(!agent_source(Some("web")));
+    assert!(!agent_source(None));
+}
+
 /// The tool names are on the wire and in logs already written, and the namespace
 /// spellings are keys in config files: changing a value here changes all of them.
 #[test]

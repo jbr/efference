@@ -98,26 +98,37 @@ temporary:
 
 - When the MCP handshake reports the client — the `initialize` request's `clientInfo`,
   or the first request's `_meta` on the stateless revision — the mount registers with
-  `POST /v1/rooms/participants`, sending a **display label** and the launch directory,
-  without waiting for a room tool call. The label is `<harness>/<pair>`
+  `POST /v1/rooms/participants`, proposing a **public address** and sending the launch
+  directory, without waiting for a room tool call. The address is `<harness>/<pair>`
   (`claude-code/quiet-otter`): the reported name reduced to lowercase letters, digits and
   single hyphens, joined to a word pair. The pair is random per mount, except that a
   Claude Code mount whose process environment carries a nonempty
   `CLAUDE_CODE_SESSION_ID` derives it from that id, hashed locally and never sent or
-  logged, so one session keeps one pair across reconnects; a client that reports no name
-  is labelled by the pair alone. The host mints two opaque values beside the label: the
-  **private participant id** (`mcp_<base64url>`), which authenticates the mount's calls
-  and is never shown, and a **public address** (`mount_<base64url>`), random per live
-  mount, which is what senders route to and what tells two mounts apart. An attribution
-  reads `mcp[<label> <address>]`, and `rooms__list` answers
-  `you are mcp[<label> <address>]` so a mount can learn and quote its own address. A
-  mount reads its own turns by the label, which carries no address. The pair comes from a
-  small word list, so it is not a secret and authorizes nothing. Registration auto-joins
-  the registered project's default room resolved from the launch directory — the same
-  project/worktree lookup a session uses. A mount outside any registered project starts
-  in no rooms. Registration runs beside the protocol: a host that is not running at the
-  handshake does not disturb `initialize` or the agent verbs, and the first room call
-  registers then. Two mounts that share a label have different addresses.
+  logged, so one session proposes the same address across reconnects; a client that
+  reports no usable name proposes `mcp/<pair>`. The pair comes from a small word list, so
+  it is not a secret and authorizes nothing.
+- The host is the authority on the address. Under the registry lock it claims the proposed
+  one, or, when a live mount already holds it, the next free pair in list order for the
+  same harness — never a numeric suffix and never a rename. Only live claims count, so an
+  address released by a disconnect, an expiry or a host restart is free again, and there
+  is no burn list. The ticket answers with the address actually claimed, which the mount
+  shows and peers send to. Two mounts proposing the same pair therefore end up with
+  different addresses, and their attribution and direct messages stay apart. A harness
+  has as many addresses as the pair list has entries; when every pair is held,
+  registration is refused with `503` rather than handing out an address a sender could
+  not tell apart from another. Beside the address the host mints the **private
+  participant id** (`mcp_<base64url>`), which authenticates the mount's calls and is
+  never shown. `rooms__list` answers `you are <address>` so a mount can learn and quote
+  its own address. Self-attribution matches the currently assigned handle, which can
+  change on reconnect. A handle routes to its current owner, not necessarily the mount
+  named in an older transcript, and does not authenticate the reported harness. The host
+  and MCP mount must both use the short-handle registration format; restart the host and
+  start fresh mounts together when upgrading from the separate-address format. Registration
+  auto-joins the registered project's default room resolved from the launch directory —
+  the same project/worktree lookup a session uses. A mount outside any registered project
+  starts in no rooms. Registration runs beside the protocol: a host that is not running
+  at the handshake does not disturb `initialize` or the agent verbs, and the first room
+  call registers then.
 - Other rooms are opt-in. The participant's memberships live only for the connection and
   are removed on disconnect; nothing is persisted.
 - A heartbeat task (`PARTICIPANT_HEARTBEAT`, 60s) calls the heartbeat route for as long
@@ -154,8 +165,8 @@ never the socket.
 
 A follow reports what other members post. The mount's own posts are not delivered back to
 it, on a per-room follow or the combined Monitor, and the cursor advances across them. An
-explicit `rooms__history` read still includes them, and another mount with the same display
-name is a distinct identity, so its posts do arrive.
+explicit `rooms__history` read still includes them, and another mount has a different
+address, so its posts do arrive.
 
 The token is the credential: any other path answers `404`, a malformed `since` `400`, a
 participant that is not a member of the room `403`, and a host that cannot be read `503`.
@@ -171,22 +182,24 @@ or host, while a room the mount has left is dropped without closing the connecti
 host restarts, or its record is reset. The mount's heartbeat notices a failure and clears
 the held id; the next room call registers a new participant, and a stream handshake does too
 — a room follow re-registers when the host will not list its rooms, and reopening a
-combined Monitor URL registers when the mount holds no id. The new participant has a new
-public address and the same display label, and it rejoins the default room and the rooms
-the mount explicitly joined. Nothing is replayed: room frames start at each joined room's
-head on the new connection, and the previous inbox is gone with the old participant, so a
-client should re-read `rooms__list` for the current address after a reconnect.
+combined Monitor URL registers when the mount holds no id. The new participant proposes
+the same address again; the host claims it unless another live mount took it in the
+meantime, in which case the mount gets the next free pair. It rejoins the default room
+and the rooms the mount explicitly joined. Nothing is replayed: room frames start at each
+joined room's head on the new connection, and the previous inbox is gone with the old
+participant, so a client should re-read `rooms__list` for the current address after a
+reconnect.
 
 ## Direct messages
 
 A mount can be messaged without a room. The target is its **public address**, passed as
 the `agent` argument of `message` (docs/tools.md): a session, another mount, or the
-stateless CLI may send. A session's message is attributed `session[<id>]`; a mount's,
-`mcp[<label> <address>]`; the CLI's, `operator`, and the CLI holds no inbox of its own. A
-session-to-session `message` is unaffected. A session id is a single plain path segment,
-which allows `_`, so a session may legally be named like an address. Routing therefore asks
-the host for a session first: the name is treated as an address only when no hosted session
-carries it, so an address never shadows a session.
+stateless CLI may send. A session's message is attributed `session[<id>]`; a mount's, its
+own address; the CLI's, `operator`, and the CLI holds no inbox of its own. A
+session-to-session `message` is unaffected. A session id is a single plain path segment
+(letters, digits, `-`, `_`, `.`), so it can never contain the `/` an address has. Routing
+therefore decides by shape: a name with a `/` is an address, anything else is resolved as
+a session, and an address can never shadow a session.
 
 The host keeps one bounded FIFO per live participant (`DIRECT_INBOX_LIMIT`, 64 messages,
 each at most `POST_MAX_BYTES`) holding the sender's attribution, text and a per-inbox seq.
@@ -226,7 +239,7 @@ monitor: ws://127.0.0.1:<port>/<token> — open a Monitor on it (ws) …
 One connection per mount, with one token minted for the mount process. It carries two
 kinds of frame, labelled apart:
 
-- `direct from <label>: text` for each direct message taken from the inbox;
+- `direct from <address>: text` for each direct message taken from the inbox;
 - `room <name>: [cursor] from: text` (and the presence forms) for each new event in a
   joined room.
 
@@ -251,7 +264,8 @@ Two families, both on the existing authenticated control channel:
   register (`POST`), heartbeat (`POST .../heartbeat`), memberships (`GET`), join/leave
   (`POST .../rooms/:room/join`, `.../leave`), bounded history and post
   (`GET`/`POST .../rooms/:room/messages`), direct-message take and send
-  (`GET .../direct`, `POST .../direct/:address`), and disconnect (`DELETE`). The history
+  (`GET .../direct`, `POST .../direct/:address`), and disconnect (`DELETE`). The `:address`
+  path segment is the `<harness>/<pair>` address. The history
   route accepts `?wait=<seconds>` (capped at 30) for a long poll and `?exclude_self=true`
   for a follow that skips the mount's own posts. The direct read accepts
   the same `?wait`, or `?peek=true` to read without removing; its path id is the private
@@ -261,7 +275,8 @@ Two families, both on the existing authenticated control channel:
 
 Both families share one refusal mapping (`src/routes/rooms.rs`): not a member or an
 unknown participant is `403`, an unknown room on a read or post (join creates it) or a
-live mount address `404`, bad input `400`, and a full direct inbox `413`.
+live mount address `404`, bad input `400`, a full direct inbox `413`, and a harness whose
+pair space is exhausted `503`.
 
 ## Not present
 

@@ -440,7 +440,8 @@ permission to ask would gate a question behind a question.
   reader who sent one adds `returned: your message "…" was returned undelivered; answer
   first, then resend it if it still applies`. A subscribed session reads it in the status
   posted to it, an MCP mount in `status`, `wait` and the status stream (matched by the
-  `mcp[<client>]` source, so two mounts with one client name both read it), and a
+  mount's `<harness>/<pair>` source, so the mount that sent the returned message reads
+  it and another mount does not), and a
   session that drives the asker without a subscription is woken with the same status
   (`Host::post_status`, `host/subscriptions.rs`).
 - **Notifications do not interrupt it.** The reply bypasses the triage (`triage::bypassed`

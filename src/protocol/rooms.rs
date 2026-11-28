@@ -8,13 +8,16 @@
 //!
 //! A mount's direct inbox crosses the same host-root routes: [`DirectMessage`] and
 //! [`DirectInbox`] are the wire shapes of the bounded FIFO, and [`ParticipantTicket`]
-//! carries the public address ([`ADDRESS_PREFIX`]) beside the private participant id.
+//! carries the public address beside the private participant id. A mount's address is
+//! `<harness>/<pair>` ([`mount_address`]): the string its presence, posts and direct
+//! messages are attributed to, and the one a sender names to reach it.
 
+use crate::record::names::sources::MOUNT_HARNESS_FALLBACK;
 use serde::{Deserialize, Serialize};
 
 /// One event in a room's scrollback: a post, or a live presence change
-/// (docs/rooms.md). `from` is the display label the host attributes the event to —
-/// `session[<id>]`, `mcp[<name> <address>]`, or `operator` — and never an authority.
+/// (docs/rooms.md). `from` is the attribution the host gives the event — a mount's
+/// `<harness>/<pair>` address, `session[<id>]`, or `operator` — and never an authority.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomEvent {
     /// The event's cursor within its room, monotonic across the host's lifetime. A
@@ -83,8 +86,8 @@ fn attributed(from: &str, text: &str) -> String {
 }
 
 /// A label as one line: control characters are dropped, so a reported name cannot break
-/// the line or frame it is written into. The host already sanitizes participant labels
-/// (`participant_label`); this keeps every renderer safe from a label built another way.
+/// the line or frame it is written into. The host builds every address in the address
+/// alphabet (`harness_part`); this keeps every renderer safe from a label built another way.
 fn single_line(label: &str) -> String {
     let cleaned: String = label
         .chars()
@@ -152,28 +155,30 @@ pub struct RoomList {
 }
 
 /// What an external mount registers with (docs/rooms.md): the launch directory it resolves
-/// its project from, and the display name its client reports. The name is a label, never an
-/// identity key.
+/// its project from, and the address it proposes. The proposal comes from the client's
+/// reported name and pair; the host claims it, or the next free pair when a live mount
+/// already holds it, and the ticket answers with the address actually claimed.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ParticipantRegistration {
-    pub name: String,
+    pub address: String,
     pub cwd: String,
 }
 
-/// The temporary identity a mount holds for its connection: the host-minted id, the display
-/// name, and the rooms it auto-joined. Nothing here is persisted.
+/// The temporary identity a mount holds for its connection: the host-minted id, the address
+/// it claimed, and the rooms it auto-joined. Nothing here is persisted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ParticipantTicket {
     /// The private credential the participant routes authenticate with. Never shown.
     pub participant: String,
-    /// The public routing and attribution address. Shown in presence and to senders.
+    /// The public address, as claimed by the host: the attribution a post or direct message
+    /// carries and the address a sender names. Shown in presence and to senders.
     pub address: String,
-    pub name: String,
     pub rooms: Vec<String>,
 }
 /// One direct message waiting in a mount's inbox (docs/rooms.md). `from` is the sender's
-/// display label — `session[<id>]`, `mcp[<name> <address>]`, or `operator` — and `text` is
-/// trimmed the way a room post is. The inbox is ephemeral host state, not a log entry.
+/// attribution — a mount's `<harness>/<pair>` address, `session[<id>]`, or `operator` —
+/// and `text` is trimmed the way a room post is. The inbox is ephemeral host state, not a
+/// log entry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DirectMessage {
     /// A per-inbox monotonic number, for ordering and for naming a message in an error.
@@ -213,23 +218,45 @@ impl DirectInbox {
             .join("\n")
     }
 }
-/// A direct message's answer: the inbox seq it landed at and the recipient's label — the
-/// same `mcp[<name> <address>]` attribution a room post carries.
+/// A direct message's answer: the inbox seq it landed at and the recipient's address — the
+/// same `<harness>/<pair>` attribution a room post carries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DirectSent {
     pub seq: u64,
     pub to: String,
 }
 
-// The address prefix and its shape test live with the `mcp[…]` label grammar
-// (`record::names::sources`), which reads a reader's name past the address; the wire shapes
-// re-export them here (docs/rooms.md).
-pub use crate::record::names::sources::{MOUNT_ADDRESS_PREFIX as ADDRESS_PREFIX, is_mount_address};
+/// A mount's public address, `<harness>/<pair>` (docs/rooms.md): one string that is both
+/// the attribution a room event or direct message carries and the address a sender names.
+/// It is fitted to [`MOUNT_ADDRESS_MAX_CHARS`]; the pair stays whole where the harness can
+/// give way, because the pair is the part a collision walk advances.
+pub fn mount_address(harness: &str, pair: &str) -> String {
+    let room = MOUNT_ADDRESS_MAX_CHARS.saturating_sub(pair.chars().count() + 1);
+    let harness: String = harness.chars().take(room).collect();
+    let harness = if harness.is_empty() {
+        MOUNT_HARNESS_FALLBACK
+    } else {
+        harness.as_str()
+    };
+    let room = MOUNT_ADDRESS_MAX_CHARS.saturating_sub(harness.chars().count() + 1);
+    let pair: String = pair.chars().take(room).collect();
+    format!("{harness}/{pair}")
+}
 
-/// A mount's attribution: its display name with its public address beside it, so two
-/// same-named mounts read apart: `mcp[claude-code mount_AbC…]`.
-pub fn participant_label_with_address(name: &str, address: &str) -> String {
-    format!("mcp[{} {}]", participant_label(name), address)
+/// The harness part of a mount address in its alphabet: lowercase ASCII letters, digits and
+/// single hyphens. A reported name of "Claude Code" reads as `claude-code`; an empty result
+/// leaves the address under [`MOUNT_HARNESS_FALLBACK`].
+pub fn harness_part(reported: &str) -> String {
+    let mut out = String::with_capacity(reported.len());
+    for ch in reported.chars() {
+        let ch = ch.to_ascii_lowercase();
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_end_matches('-').to_string()
 }
 
 /// A history request's bounded window, in query form.
@@ -272,28 +299,9 @@ pub fn room_name_error(room: &str) -> Option<String> {
     None
 }
 
-/// The longest participant display label, in characters. A label is written into a
-/// scrollback line and a session notification, and the reported name is whatever the
-/// mount's client calls itself.
-pub const PARTICIPANT_LABEL_MAX_CHARS: usize = 64;
-
-/// A participant's display label: its reported name trimmed, with control characters
-/// dropped and cut to [`PARTICIPANT_LABEL_MAX_CHARS`]. An empty result is `mount`. The
-/// label is never an identity; the host-minted id keys membership.
-pub fn participant_label(name: &str) -> String {
-    let cleaned: String = name
-        .trim()
-        .chars()
-        .filter(|character| !character.is_control())
-        .take(PARTICIPANT_LABEL_MAX_CHARS)
-        .collect();
-    let cleaned = cleaned.trim();
-    if cleaned.is_empty() {
-        "mount".to_string()
-    } else {
-        cleaned.to_string()
-    }
-}
+/// The longest mount address, in characters. An address is written into a scrollback line,
+/// a direct message, a session notification, and a control path segment.
+pub const MOUNT_ADDRESS_MAX_CHARS: usize = 64;
 
 /// The default page size for a history read.
 pub const HISTORY_DEFAULT: usize = 50;
@@ -400,16 +408,25 @@ mod test {
     }
 
     #[test]
-    fn a_reported_name_is_bounded_and_stripped_of_control_characters() {
-        assert_eq!(participant_label("  claude-code  "), "claude-code");
-        assert_eq!(participant_label("a\u{1b}[31mred"), "a[31mred");
-        assert_eq!(participant_label("line\nbreak"), "linebreak");
-        assert_eq!(participant_label(""), "mount");
-        assert_eq!(participant_label("   "), "mount");
+    fn an_address_is_a_harness_and_a_pair_within_the_bound() {
         assert_eq!(
-            participant_label(&"x".repeat(PARTICIPANT_LABEL_MAX_CHARS + 10)),
-            "x".repeat(PARTICIPANT_LABEL_MAX_CHARS)
+            mount_address("claude-code", "busy-harbor"),
+            "claude-code/busy-harbor"
         );
+        // A client that reported no usable name still gets an address, under `mcp`.
+        assert_eq!(mount_address("", "busy-harbor"), "mcp/busy-harbor");
+        // A long harness gives way so the pair, and the address bound, survive.
+        let long = mount_address(&"h".repeat(MOUNT_ADDRESS_MAX_CHARS + 10), "busy-harbor");
+        assert_eq!(long.chars().count(), MOUNT_ADDRESS_MAX_CHARS);
+        assert!(long.ends_with("/busy-harbor"), "{long}");
+    }
+
+    #[test]
+    fn a_harness_keeps_the_address_alphabet() {
+        assert_eq!(harness_part("Claude Code"), "claude-code");
+        assert_eq!(harness_part("  a__b  "), "a-b");
+        assert_eq!(harness_part("\u{1b}[31m"), "31m");
+        assert_eq!(harness_part(""), "");
     }
 
     #[test]

@@ -109,7 +109,7 @@ impl ControlVerb for Wait {
         }
         let seconds = self.timeout_s.unwrap_or(DEFAULT_TIMEOUT_S);
         let duration = Duration::from_secs(seconds);
-        let me = reader_name(call.context, state.mount_label().as_deref());
+        let me = reader_name(call.context, state.mount_address().as_deref());
         let me = me.as_deref();
 
         // A mount's `wait` also hands over its direct messages (docs/rooms.md). A CLI has

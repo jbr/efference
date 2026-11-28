@@ -62,7 +62,7 @@ impl ControlVerb for Status {
 
     async fn client(self, state: &ClientExecutor, call: &VerbCall<'_>) -> Result<String> {
         let now = super::now();
-        let me = reader_name(call.context, state.mount_label().as_deref());
+        let me = reader_name(call.context, state.mount_address().as_deref());
         if self.agent.is_none() && state.host_wide() {
             let host = state.host_client()?;
             let mut lines = Vec::new();
@@ -171,7 +171,7 @@ impl ControlVerb for McpStatus {
                     anyhow!("`follow` streams an agent on the host: name it with `agent`")
                 })?,
         };
-        let me = reader_name(call.context, state.mount_label().as_deref());
+        let me = reader_name(call.context, state.mount_address().as_deref());
         let status = read.client(state, call).await?;
         let url = state.stream_url(&agent, me.as_deref()).await?;
         Ok(format!("{status}\n{}", answers::follow(&url)))

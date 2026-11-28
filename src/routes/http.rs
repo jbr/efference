@@ -62,7 +62,7 @@ pub(crate) struct TurnBody {
     #[serde(default)]
     pub(crate) submission_id: Option<String>,
     /// The client's self-chosen label for who is submitting (docs/control-api.md):
-    /// `web`, `mcp[<name>]`, or `session[<id>]`. Client-asserted, like a
+    /// `web`, a mount's `<harness>/<pair>`, or `session[<id>]`. Client-asserted, like a
     /// notification's source. Absent = the operator, whose turns carry no prefix.
     /// Recorded on the resulting `User` entry as `source` and projected onto its
     /// wire block when present.
@@ -140,7 +140,7 @@ pub(crate) struct DecisionBody {
     pub(crate) change: Option<crate::record::log::ConfigChange>,
     #[serde(default)]
     pub(crate) note: Option<String>,
-    /// Who is deciding, spelled as a turn's `source` is (`web`, `mcp[<name>]`,
+    /// Who is deciding, spelled as a turn's `source` is (`web`, a mount's `<harness>/<pair>`,
     /// `session[<id>]`). Client-asserted and unverified, like an interrupt's origin;
     /// absent means the operator (docs/control-api.md).
     #[serde(default)]
