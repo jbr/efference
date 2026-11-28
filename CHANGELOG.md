@@ -118,6 +118,7 @@ host after upgrading rather than mixing a client from one release with a host fr
 - **HTTP MCP server mounts:** Fixed intermittent `connection aborted` failures over
   HTTP/2 SSE connections; mount errors now name the pending JSON-RPC method.
 - **Web client reconnection and polish:**
+  - Links to sections on the same gallery page scroll to the section and update the URL.
   - Stale connections are detected on window focus, page restore, and notification
     taps so pending questions appear without waiting for a timeout.
   - Installed web windows show the app name before the session title, while regular
@@ -132,6 +133,8 @@ host after upgrading rather than mixing a client from one release with a host fr
   - Recent locations no longer list a directory twice after it gains an
     `efference.toml`.
 - **Host, loop, and TUI reliability:**
+  - Approval tools recommend leaving the optional note blank for routine approvals;
+    use it when the agent needs additional guidance.
   - Interrupting a turn immediately cancels an active retry wait for both the main
     request and result triage.
   - Failed cache keepalives wait a full ping interval before retrying, and streamed
