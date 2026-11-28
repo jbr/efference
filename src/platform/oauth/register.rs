@@ -27,7 +27,7 @@
 
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
-use trillium_client::{Client as HttpClient, Url};
+use trillium_client::{Client as HttpClient, KnownHeaderName::Location, Url};
 
 /// What this client sends about itself — to a registration endpoint as the
 /// RFC 7591 request body, or hosted verbatim as a Client ID Metadata Document.
@@ -176,13 +176,31 @@ pub async fn register_dynamically(
         // just that something was.
         anyhow::bail!(
             "dynamic client registration at {registration_endpoint} returned {status}: {}",
-            describe_error(&body)
+            describe_refusal(status, conn.response_headers().get_str(Location), &body)
         );
     }
     let mut registration: Registration = serde_json::from_str(&body)
         .with_context(|| format!("unparseable registration response: {body}"))?;
     registration.issuer = issuer.to_string();
     Ok(registration)
+}
+
+/// Why a secret-bearing POST was refused. A `3xx` names where it pointed,
+/// because these requests do not follow redirects ([`super::http_client`]) and
+/// the status alone would not say why nothing was retried; any other status is
+/// described by its OAuth error body.
+pub fn describe_refusal(status: u16, location: Option<&str>, body: &str) -> String {
+    match (status, location) {
+        (300..400, Some(location)) => {
+            format!(
+                "a redirect to {location}, which is not followed for a request with a secret in its body"
+            )
+        }
+        (300..400, None) => {
+            "a redirect, which is not followed for a request with a secret in its body".to_string()
+        }
+        _ => describe_error(body),
+    }
 }
 
 /// Render an OAuth error body (RFC 6749 §5.2 / RFC 7591 §3.2.2) as a sentence,

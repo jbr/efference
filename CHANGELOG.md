@@ -31,6 +31,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 - A secret in a stdio MCP server's `env` table is masked in the session log when its name matches a mask rule such as `*_TOKEN`, as the same value under `[env]` already was.
 - macOS builds from source, which store secrets through the `security` tool, refuse a secret containing a line break or one too long for a single `security` command line, with an explanation, instead of storing it cut short.
 - A spotter on OpenRouter is charged in full in the session's cost: each spot's cost used to cover only one of its two requests, and the cost OpenRouter reports with each response was ignored.
+- OAuth sign-in and token refresh no longer follow a redirect on the requests that carry the authorization code, refresh token or client registration; a redirect there is reported with its status and target. Metadata discovery still follows redirects, and refuses one that ends on plain `http` at a host other than this machine.
 - Source builds include the default TUI theme even when the optional theme submodules are not initialized.
 - Ordinary messages from connected MCP clients reach sessions waiting on a question as inbox notes, without answering the question. The tool instructions now name the `text` argument.
 

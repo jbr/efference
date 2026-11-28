@@ -418,3 +418,70 @@ fn transport_accepts_https_and_loopback_http_only() {
         assert!(error.contains(field), "{field}: {error}");
     }
 }
+
+/// The authorization-server document `base` serves, in the shape discovery accepts.
+fn document_for(base: &str) -> crate::platform::oauth::testing::Reply {
+    crate::platform::oauth::testing::Reply::json(&serde_json::json!({
+        "issuer": base,
+        "authorization_endpoint": format!("{base}/authorize"),
+        "token_endpoint": format!("{base}/token"),
+        "code_challenge_methods_supported": ["S256"],
+    }))
+}
+
+/// A server whose RFC 8414 well-known URI redirects to the URL `target` builds
+/// from the server's port, and whose `/doc` is the document.
+async fn discovery_redirecting_to(
+    target: impl Fn(u16) -> String + Send + Sync + 'static,
+) -> crate::platform::oauth::testing::Server {
+    use crate::platform::oauth::testing::{Reply, serve};
+    let port = std::sync::Arc::new(std::sync::OnceLock::<u16>::new());
+    let seen = std::sync::Arc::clone(&port);
+    let server = serve(move |base, path| match path {
+        "/.well-known/oauth-authorization-server" => {
+            Reply::redirect(302, target(*seen.get().unwrap_or(&0)))
+        }
+        "/doc" => document_for(base),
+        _ => Reply::not_found(),
+    })
+    .await;
+    port.set(server.port).unwrap();
+    server
+}
+
+/// A redirect that stays on loopback is followed, which is the control for the
+/// refusal below: the same chain with a different host is the only difference.
+#[tokio::test]
+async fn a_discovery_redirect_that_ends_on_loopback_is_followed() {
+    let server = discovery_redirecting_to(|port| format!("http://127.0.0.1:{port}/doc")).await;
+    let metadata = Discovery::new()
+        .authorization_server(&server.base)
+        .await
+        .expect("the redirect target is loopback");
+    assert_eq!(metadata.issuer, server.base);
+}
+
+/// A loopback `http` start passes the rule, and the redirect's `Location` is a
+/// cleartext host that does not. `0.0.0.0` is not a loopback address by the rule, and
+/// a connection to it is accepted by this machine's listener, so the request is made
+/// and the response is a valid document; the refusal comes from the final-URL check alone.
+#[tokio::test]
+async fn a_discovery_redirect_to_cleartext_off_loopback_is_refused() {
+    let server = discovery_redirecting_to(|port| format!("http://0.0.0.0:{port}/doc")).await;
+    let error = Discovery::new()
+        .authorization_server(&server.base)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("no authorization server metadata"),
+        "{error}"
+    );
+    assert!(
+        server
+            .requests()
+            .contains(&("GET".to_string(), "/doc".to_string())),
+        "the redirect was followed to the end: {:?}",
+        server.requests()
+    );
+}

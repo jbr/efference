@@ -23,16 +23,27 @@
 use trillium_client::Client as HttpClient;
 use trillium_redirect::client::FollowRedirects;
 
-/// The HTTP client every step of the dance uses.
+/// The client for requests that carry a secret in their body: the token
+/// exchange, the refresh, and dynamic registration.
 ///
-/// Redirects are followed because discovery endpoints commonly `30x` and
-/// trillium-client does not follow them itself. `FollowRedirects` drops
-/// `Authorization` and `Cookie` on a cross-origin hop, which matters more here
-/// than usual: these requests chase URLs named by a server that has not been
-/// authenticated yet, and a bearer token following one of them to an
-/// attacker-chosen origin is the leak the spec's threat model is about.
+/// It does not follow redirects. A `307` or `308` makes a following client
+/// replay the body at the `Location`, which would send the authorization code
+/// and PKCE verifier, or the refresh token, to wherever the endpoint pointed.
+/// A `3xx` here is returned as an ordinary response, so the caller's rejection
+/// path reports its status (docs/mcp-auth.md).
 pub fn http_client() -> HttpClient {
-    crate::platform::http::client().with_handler(FollowRedirects::new())
+    crate::platform::http::client()
+}
+
+/// The client for metadata discovery GETs.
+///
+/// Discovery endpoints commonly answer `30x`, so this client follows up to ten
+/// hops, and never from `https` to `http`. A hop may change origin, so
+/// [`metadata::Discovery`] runs the transport rule on the URL a response came
+/// from, not only on the one it started at. Requests with a secret in the body
+/// use [`http_client`] instead.
+pub fn following_client() -> HttpClient {
+    http_client().with_handler(FollowRedirects::new())
 }
 
 pub mod authorize;
@@ -41,3 +52,6 @@ pub mod metadata;
 pub mod pkce;
 pub mod register;
 pub mod token;
+
+#[cfg(test)]
+mod testing;

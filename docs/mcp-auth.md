@@ -71,6 +71,21 @@ forgetting any is silent:
   loopback host (`localhost`, `127.0.0.1`, `[::1]`). The error names the URL and the
   rule. The token endpoint carries the authorization code, the PKCE verifier, and the
   tokens, so a document that offers it over plaintext is refused rather than followed.
+  The rule is applied to each URL before it is requested, and a metadata fetch is
+  checked again at the URL its redirects ended on; an end URL that fails the rule is
+  treated as a rung with no usable answer, logged at `warn`. The hops in between are
+  requested before that check, so a loopback `http` start can cause one GET, with no
+  secret in it, to a plaintext host.
+
+Redirects are followed by the metadata GETs only, because discovery endpoints commonly
+answer `30x`: up to ten hops, never from `https` to `http`, and `Authorization`,
+`Cookie` and `Proxy-Authorization` are dropped on a cross-origin hop (these
+requests have none). The requests that carry a secret in the body — the token
+exchange, the refresh, and dynamic registration — do not follow redirects. A `307` or
+`308` would have the client replay the body, which holds the authorization code and PKCE
+verifier or the refresh token, at the `Location`. A `3xx` from one of them is reported
+as a rejection naming the status and the `Location`. The same holds for the ChatGPT
+login and refresh (`src/inference/chatgpt.rs`), which use the same token functions.
 
 The resource identifier that the RFC 8707 `resource` parameter carries is the
 `resource` field from the protected-resource document — *not* the URL efference

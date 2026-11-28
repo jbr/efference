@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use trillium_client::Client as HttpClient;
 use trillium_client::url::form_urlencoded;
 
-use super::register::describe_error;
+use super::register::describe_refusal;
 
 /// Refresh this long before the server's stated expiry, so a token does not
 /// expire in flight between the check and the request that uses it.
@@ -351,7 +351,12 @@ async fn post_token(
         return Err(Rejected {
             endpoint: token_endpoint.to_string(),
             status,
-            detail: describe_error(&body),
+            detail: describe_refusal(
+                status,
+                conn.response_headers()
+                    .get_str(trillium_client::KnownHeaderName::Location),
+                &body,
+            ),
         }
         .into());
     }

@@ -38,7 +38,8 @@
 //!   token, and registration endpoints — must be `https`, or `http` on a
 //!   loopback host ([`require_transport`]). The authorization code, the PKCE
 //!   verifier, and the tokens cross the token endpoint; a document that
-//!   names it over plaintext is refused rather than followed.
+//!   names it over plaintext is refused rather than followed. A metadata
+//!   fetch that was redirected is checked again at the URL it ended on.
 
 use anyhow::Context as _;
 use serde::Deserialize;
@@ -196,15 +197,19 @@ impl AuthorizationServer {
     }
 }
 
-/// An HTTP client for metadata fetches.
+/// The HTTP clients for the dance: a redirect-following one for the metadata
+/// GETs, and a plain one for the POSTs with a secret in the body.
 ///
-/// Redirects are followed (discovery endpoints commonly 30x, and
-/// trillium-client does not follow them on its own). `FollowRedirects` drops
-/// `Authorization` on a cross-origin hop, which matters more here than
-/// usual — these fetches chase URLs named by a server that has not been
-/// authenticated yet.
+/// Discovery endpoints commonly answer `30x`, and trillium-client does not
+/// follow redirects on its own, so metadata fetches use a following client.
+/// The URL a fetch ends at is checked with [`require_transport`] before its
+/// body is read. The token and registration POSTs use [`Discovery::http`],
+/// which does not follow redirects ([`super::http_client`]).
 pub struct Discovery {
+    /// Follows redirects; used by [`Discovery::fetch`] only.
     client: HttpClient,
+    /// Does not follow redirects; handed out by [`Discovery::http`].
+    plain: HttpClient,
 }
 
 impl Default for Discovery {
@@ -216,14 +221,17 @@ impl Default for Discovery {
 impl Discovery {
     pub fn new() -> Self {
         Self {
-            client: super::http_client(),
+            client: super::following_client(),
+            plain: super::http_client(),
         }
     }
 
-    /// The client this discovery is using, so the registration and token steps
-    /// share one connection pool and one redirect policy.
+    /// The client for the registration and token POSTs. It does not follow
+    /// redirects, so a `3xx` from either endpoint is a rejection and the
+    /// request body is sent to the configured URL only. It shares the
+    /// discovery client's connection pool.
     pub fn http(&self) -> &HttpClient {
-        &self.client
+        &self.plain
     }
 
     /// Fetch protected-resource metadata for `resource_url`.
@@ -295,6 +303,13 @@ impl Discovery {
                 return None;
             }
         };
+        // A redirect chain may have ended somewhere other than `url`, and the
+        // client only refuses an https-to-http hop: a cleartext `http` start
+        // on loopback can still land on plaintext at another host.
+        if let Err(e) = require_transport(conn.url(), "metadata redirect target") {
+            log::warn!("metadata GET {url} ended at a refused URL: {e}");
+            return None;
+        }
         if !conn.status().is_some_and(|status| status.is_success()) {
             log::debug!("metadata GET {url} returned {:?}", conn.status());
             return None;

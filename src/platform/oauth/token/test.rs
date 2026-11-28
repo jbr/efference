@@ -251,3 +251,98 @@ fn a_code_exchange_without_a_resource_omits_the_parameter() {
     assert!(!form.contains("resource"), "{form}");
     assert!(form.contains("grant_type=authorization_code"), "{form}");
 }
+
+/// The clients that reach a token endpoint: the shared one the ChatGPT login and
+/// refresh and the stored-grant renewal use, and the one the interactive dance
+/// takes from `Discovery`.
+fn token_clients() -> [HttpClient; 2] {
+    [
+        crate::platform::oauth::http_client(),
+        crate::platform::oauth::metadata::Discovery::new()
+            .http()
+            .clone(),
+    ]
+}
+
+/// A token endpoint at `/token` that redirects to `/landed`, where a second
+/// request would be answered with a valid grant.
+async fn redirecting_token_endpoint(status: u16) -> crate::platform::oauth::testing::Server {
+    use crate::platform::oauth::testing::{Reply, serve};
+    serve(move |_, path| match path {
+        "/token" => Reply::redirect(status, "/landed"),
+        "/landed" => Reply::json(&serde_json::json!({"access_token": "leaked"})),
+        _ => Reply::not_found(),
+    })
+    .await
+}
+
+/// A `307` or `308` makes a following client replay the body at the new
+/// location. The body of a token request is the authorization code and PKCE
+/// verifier, or the refresh token, so the redirect is a rejection and its target
+/// receives nothing.
+#[tokio::test]
+async fn a_redirect_from_the_token_endpoint_is_a_rejection_that_replays_nothing() {
+    for status in [301, 302, 303, 307, 308] {
+        for http in token_clients() {
+            let server = redirecting_token_endpoint(status).await;
+            let error = exchange_code(
+                &http,
+                &format!("{}/token", server.base),
+                CodeExchange {
+                    code: "the-code",
+                    redirect_uri: "http://127.0.0.1:50505/callback",
+                    client_id: "client-abc",
+                    code_verifier: "the-verifier",
+                    resource: None,
+                },
+            )
+            .await
+            .unwrap_err();
+            let rejected = error.downcast_ref::<Rejected>().expect("a rejection");
+            assert_eq!(rejected.status, status);
+            let message = error.to_string();
+            assert!(message.contains(&status.to_string()), "{message}");
+            assert!(message.contains("/landed"), "{message}");
+            assert!(message.contains("not followed"), "{message}");
+            assert_eq!(
+                server.requests(),
+                [("POST".to_string(), "/token".to_string())],
+                "{status}: only the configured endpoint is contacted"
+            );
+        }
+    }
+}
+
+/// The refresh token is the longer-lived secret, in either body encoding.
+#[tokio::test]
+async fn a_redirect_from_the_token_endpoint_does_not_replay_a_refresh() {
+    let previous = tokens(serde_json::json!({
+        "access_token": "old",
+        "refresh_token": "r-token",
+    }));
+    for http in token_clients() {
+        let server = redirecting_token_endpoint(307).await;
+        let endpoint = format!("{}/token", server.base);
+        let error = refresh(
+            &http,
+            &endpoint,
+            &previous,
+            "client-abc",
+            "https://mcp.example.com",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.downcast_ref::<Rejected>().unwrap().status, 307);
+        let error = refresh_json(&http, &endpoint, &previous, "client-abc")
+            .await
+            .unwrap_err();
+        assert_eq!(error.downcast_ref::<Rejected>().unwrap().status, 307);
+        assert_eq!(
+            server.requests(),
+            [
+                ("POST".to_string(), "/token".to_string()),
+                ("POST".to_string(), "/token".to_string())
+            ]
+        );
+    }
+}

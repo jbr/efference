@@ -170,3 +170,45 @@ fn a_server_advertising_both_keeps_both() {
         ["authorization_code", "refresh_token"]
     );
 }
+
+/// Registration sends the client's metadata, so a `307` is not replayed at its
+/// target; the rejection's text contains the status and the target.
+#[tokio::test]
+async fn a_redirect_from_the_registration_endpoint_is_a_rejection_that_replays_nothing() {
+    use crate::platform::oauth::testing::{Reply, serve};
+    let server = serve(|_, path| match path {
+        "/register" => Reply::redirect(307, "/landed"),
+        "/landed" => Reply::json(&serde_json::json!({"client_id": "leaked"})),
+        _ => Reply::not_found(),
+    })
+    .await;
+    let discovery = crate::platform::oauth::metadata::Discovery::new();
+    let error = register_dynamically(
+        discovery.http(),
+        &format!("{}/register", server.base),
+        "https://auth.example.com",
+        &metadata(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("returned 307"), "{error}");
+    assert!(error.contains("/landed"), "{error}");
+    assert_eq!(
+        server.requests(),
+        [("POST".to_string(), "/register".to_string())]
+    );
+}
+
+#[test]
+fn a_refusal_names_a_redirect_target_and_otherwise_the_oauth_error() {
+    assert!(
+        describe_refusal(308, Some("https://elsewhere.example/token"), "")
+            .contains("https://elsewhere.example/token")
+    );
+    assert!(describe_refusal(302, None, "").contains("redirect"));
+    assert_eq!(
+        describe_refusal(400, Some("ignored"), r#"{"error":"invalid_grant"}"#),
+        "invalid_grant"
+    );
+}
