@@ -112,12 +112,14 @@ export function UploadSpecimens() {
   const { store, content } = uploadFixture();
   return (
     <Specimen name="Upload chip — landing, ready, failed, pasted text, long name">
-      <div className="composer-input">
-        <FixtureEditor
-          store={store}
-          content={content}
-          label="Upload chip states"
-        />
+      <div className="g-upload-editor-frame">
+        <div className="composer-input">
+          <FixtureEditor
+            store={store}
+            content={content}
+            label="Upload chip states"
+          />
+        </div>
       </div>
       <p className="g-intro">
         Fixture store and upload answers; nothing leaves the page. The failed
