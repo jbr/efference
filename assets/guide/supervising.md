@@ -187,9 +187,14 @@ they then go to the operator without waking you, and you may still decide them â
 it another supervisor, which then decides them instead of you. Its gate statuses show who
 decides.
 
+After reviewing a delegated sessionâ€™s result, archive it if no further work is needed. A
+finished turn does not necessarily finish the assignment: leave the session available while
+its result awaits review or another turn is needed.
+
 `agents__archive(agent)` ends an agent you drive and every agent it created that was not
-`detached`; logs stay on disk. A worktree with no uncommitted changes is removed and its
-branch kept unless merged. Agents you create end when you do, unless created `detached`.
+`detached`; logs stay on disk. The operator can reopen a session with work on record under
+the same ID from the web or TUI. Reopening restores the conversation, not live processes.
+A worktree with no uncommitted changes is removed and its branch kept unless merged. Agents you create end when you do, unless created `detached`.
 
 ## Who sees what
 

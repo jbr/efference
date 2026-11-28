@@ -268,8 +268,9 @@ async fn a_supervisor_reads_the_gate_as_its_reviewer_and_the_whole_closing_messa
     child.going_idle();
     let idle = format!(
         "idle, its turn is done (seq {said})\nsaid: {}\nnext: agents__message(agent: \
-         \"child\", text: \"<message>\") sends its next message; agents__archive(agent: \
-         \"child\") ends it",
+         \"child\", text: \"<message>\") sends its next message; if no further work is needed, archive with \
+         agents__archive(agent: \
+         \"child\")",
         report.trim()
     );
     parent

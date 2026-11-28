@@ -217,7 +217,7 @@ pub(crate) fn render(view: &StatusView, reader: &Reader, now: u64) -> String {
             }
             if reader.drives() {
                 out.push(format!(
-                    "next: {} sends its next message; {} ends it",
+                    "next: {} sends its next message; if no further work is needed, archive with {}",
                     (moves.message)(&target),
                     (moves.archive)(&target)
                 ));

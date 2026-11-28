@@ -10,6 +10,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 - Agents can send direct messages to connected MCP clients using the readable handles shown in chat rooms, such as `claude-code/busy-harbor`. Mounts can read them with `wait` or follow direct messages and joined-room activity together in Claude Code Monitor.
 - Hover or focus a running-task shortcut in the web client to preview its command and recent output without opening the inspector.
 - OpenCode Go can be configured as a custom Chat Completions connection with a stable session header and advertised model limits.
+- A delegate’s turn-done notice reminds the supervisor to archive it when no further work is needed.
 
 ### Fixed
 

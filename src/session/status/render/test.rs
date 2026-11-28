@@ -167,7 +167,7 @@ fn idle(text: &str, bytes: usize, lines: usize) -> StatusView {
 }
 
 const NEXT: &str = "next: agents__message(agent: \"child\", text: \"<message>\") sends its next \
-    message; agents__archive(agent: \"child\") ends it";
+    message; if no further work is needed, archive with agents__archive(agent: \"child\")";
 
 /// A driver reads the whole closing message; an observer reads its first line and how
 /// much was left.
@@ -306,7 +306,7 @@ fn the_mcp_table_names_the_bare_verbs() {
         rendered(&idle, &reader),
         "child: idle, its turn is done\n\
          next: message(agent: \"child\", text: \"<message>\") sends its next message; \
-         archive(agent: \"child\") ends it"
+         if no further work is needed, archive with archive(agent: \"child\")"
     );
 }
 

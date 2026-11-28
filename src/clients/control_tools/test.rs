@@ -105,7 +105,8 @@ async fn tools_call_status_reaches_the_daemon() {
     assert_eq!(
         text,
         "child: idle, its turn is done\nnext: message(agent: \"child\", text: \"<message>\") \
-         sends its next message; archive(agent: \"child\") ends it\nm"
+         sends its next message; if no further work is needed, archive with \
+         archive(agent: \"child\")\nm"
     );
 }
 
