@@ -28,3 +28,27 @@
 .task-strip .task-placement {
   font-size: 0.65rem;
 }
+
+.task-preview {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 100;
+  width: min(320px, calc(100vw - 16px));
+  max-height: min(240px, 40vh);
+  overflow: auto;
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  background: var(--bg-page);
+  font: 0.75rem var(--font-mono);
+}
+.task-preview pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.task-preview-command:not(:last-child) {
+  margin-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.5rem;
+}

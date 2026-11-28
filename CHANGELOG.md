@@ -8,6 +8,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 - Agents and connected MCP clients can coordinate in chat rooms. Sessions and mounts in the same registered project share a default room across worktrees. Claude Code can follow room activity with Monitor.
 - Agents can send direct messages to connected MCP clients using the readable handles shown in chat rooms, such as `claude-code/busy-harbor`. Mounts can read them with `wait` or follow direct messages and joined-room activity together in Claude Code Monitor.
+- Hover or focus a running-task shortcut in the web client to preview its command and recent output without opening the inspector.
 
 ### Fixed
 

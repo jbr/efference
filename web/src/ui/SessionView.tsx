@@ -432,6 +432,7 @@ export function SessionView() {
         <div className="dock">
           <TaskStrip
             processes={processes}
+            output={session.streaming.processOutput}
             selected={inspecting}
             onInspect={(id) => {
               setViewingFile(null);
