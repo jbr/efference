@@ -2048,6 +2048,7 @@ select {
   position: fixed;
   right: 1rem;
   z-index: 1;
+  font-family: var(--font-prose);
   font-size: 0.75rem;
   padding: 0.35rem 0.8rem;
   background: var(--bg-raised);
