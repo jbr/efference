@@ -330,7 +330,7 @@ it does not apply the live result triage's reasoning choice or its cache evidenc
 
 The replayed request carries the inbox rider the live triage was shown: the
 notifications that had arrived by the triage's `shown_through` mark and were not resolved
-before it, whether their `Ambient` entries sit before its results or after them. Background-process tails are sampled live and never logged,
+before it, whether their `Ambient` entries sit before its results or after them. Background-process tails are sampled live, masked when sampled ([env.md](env.md)), and never logged,
 so that rider is absent from a replay, and the verb says so when a replayed triage had
 processes running.
 

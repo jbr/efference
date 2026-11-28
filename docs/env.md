@@ -205,6 +205,16 @@ Result triage and later model requests use the recorded tool result, so they rec
 the masked text. Clients also read the masked text from the log, but live output can
 appear before append and is not covered by this filter.
 
+One request section is built from text that never passes through the log: the
+triage's ambient `background` section, which shows each running background process's
+command and recent output tail ([process-monitor.md](process-monitor.md)). The session
+applies its masker to both when it takes the snapshot (`Session::bg_snapshot`), so
+every triage request — the idle triage and each per-result triage, on a shared or a
+separate triage model — holds the marker and not the value. The section renders after the
+cache breakpoint, in the request tail that is discarded with the fork, so masking
+it moves no cached prefix byte. The `p#<n>` pin and exit notifications are
+logged and are masked at append like any other entry.
+
 One string is masked *before* the append as well as at it: the boot preamble.
 It is both included in the request's `system` field and snapshotted into the log, and
 the point of the `Preamble` entry is that those two are byte-identical

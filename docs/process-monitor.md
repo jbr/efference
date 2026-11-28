@@ -326,6 +326,8 @@ logged-Ambient split.
 un-muted process: `[p#<id>]` with a fresh tail, running time, and idle time
 (`running 4m12s · idle 8s`; "idle" = `now − last_chunk_at`, stamped in the drain
 loop). This is awareness that arrives *while the model is doing something else*.
+The command and tail are captured output that never passes through the log, so
+`Session::bg_snapshot` applies the session's masker to both ([env.md](env.md)).
 
 **Directed** — `list_processes` and `read_process(handle, cursor)` are normal read
 tools whose results undergo the normal triage: the model reaching for a process on

@@ -223,8 +223,19 @@ impl Session {
     /// The triage's ambient `background` section (docs/process-monitor.md) — a snapshot of
     /// running, un-muted processes, taken under the lock so the loop can hand it to
     /// the fork, which then awaits.
+    ///
+    /// The command and tail are captured process output, which is placed in the triage
+    /// request without passing through the log, so the session's masker is applied
+    /// here (docs/env.md). They render after the cache breakpoint, in the
+    /// throwaway tail of the triage request (docs/triage.md), so masking them moves
+    /// no cached prefix byte.
     pub fn bg_snapshot(&self) -> Vec<BgView> {
-        self.process_monitor.lock().unwrap().views()
+        let mut views = self.process_monitor.lock().unwrap().views();
+        for view in &mut views {
+            view.command = self.env_policy.mask(&view.command);
+            view.tail = self.env_policy.mask(&view.tail);
+        }
+        views
     }
 
     /// Snapshot a process's current tail for a pin — `(source, body)` ready to wrap

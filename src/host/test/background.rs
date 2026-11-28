@@ -188,3 +188,44 @@ async fn kill_bg_and_inbox_summary() {
 
     shared.kill_all_bg();
 }
+
+/// The triage's ambient `background` section is built from captured output that never
+/// passes through the log, so `bg_snapshot` applies the session's masker to the command and
+/// the tail (docs/env.md). A value the masker holds appears as its marker in both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bg_snapshot_masks_the_command_and_the_tail() {
+    const SECRET: &str = "s3cr3t-value-0123456789";
+    let env_policy = crate::config::env_table::EnvPolicy::build_from(
+        &BTreeMap::new(),
+        &[("DEPLOY_TOKEN".to_string(), SECRET.to_string())],
+    )
+    .policy;
+    let (shared, _turns_rx) = Session::full(SessionParts {
+        env_policy,
+        ..SessionParts::new(
+            crate::config::policy::Directories::at(&std::env::current_dir().unwrap()),
+            Log::in_memory(),
+        )
+    });
+    let handle = shared
+        .spawn_background(format!("echo token={SECRET}; sleep 30 # {SECRET}"), None)
+        .expect("spawn");
+    // A chunk landing in the capture signals nothing, so this wait polls.
+    shared
+        .poll_until("the echoed line in the capture", || {
+            shared
+                .bg_read_since(&handle, None)
+                .is_some_and(|read| read.contains("token="))
+        })
+        .await;
+
+    let views = shared.bg_snapshot();
+    let view = views.iter().find(|v| v.handle == handle).expect("running");
+    let marker = crate::config::env_table::marker("DEPLOY_TOKEN", SECRET);
+    assert!(!view.command.contains(SECRET), "command: {}", view.command);
+    assert!(view.command.contains(&marker), "command: {}", view.command);
+    assert!(!view.tail.contains(SECRET), "tail: {}", view.tail);
+    assert!(view.tail.contains(&marker), "tail: {}", view.tail);
+
+    shared.kill_all_bg();
+}
