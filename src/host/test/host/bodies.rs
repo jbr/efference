@@ -323,15 +323,21 @@ async fn a_supervisor_answer_keeps_its_bytes() {
     host.swansong().shut_down().await;
 }
 
-/// Archiving returns the resulting state; `DELETE` lists the sessions that ended with
-/// the one archived, and a patch to `archived` has an empty `resumed` field.
+/// Both archive routes list descendants when present; only PATCH includes `resumed`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_archive_answer_keeps_its_bytes() {
     let roots = Roots::new();
     let host = Host::new(one_connection_registry(), baseline_env());
     let server = host_server(&host).await;
     let cwd = roots.0.join("one");
-    for (id, created_by) in [("parent", None), ("child", Some("parent")), ("other", None)] {
+    for (id, created_by) in [
+        ("parent", None),
+        ("child", Some("parent")),
+        ("patch-parent", None),
+        ("patch-child", Some("patch-parent")),
+        ("other", None),
+        ("delete-alone", None),
+    ] {
         let session_dir = cwd.join(".efference").join(id);
         std::fs::create_dir_all(&session_dir).expect("the session dir exists");
         host.adopt_with(
@@ -353,6 +359,21 @@ async fn an_archive_answer_keeps_its_bytes() {
     assert_eq!(
         ended.body(),
         r#"{"ended_with":["child"],"id":"parent","state":"archived"}"#
+    );
+    let patch_with_child = server
+        .patch("/sessions/patch-parent")
+        .with_json_body(&serde_json::json!({"state": "archived"}))
+        .await;
+    patch_with_child.assert_status(200);
+    assert_eq!(
+        patch_with_child.body(),
+        r#"{"ended_with":["patch-child"],"id":"patch-parent","resumed":false,"state":"archived"}"#
+    );
+    let delete_alone = server.delete("/sessions/delete-alone").await;
+    delete_alone.assert_status(200);
+    assert_eq!(
+        delete_alone.body(),
+        r#"{"id":"delete-alone","state":"archived"}"#
     );
     let patched = server
         .patch("/sessions/other")

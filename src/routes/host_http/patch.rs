@@ -69,14 +69,18 @@ pub(crate) async fn patch_session(mut conn: Conn) -> Conn {
         // Archiving is what `DELETE` does, spelled as the state change it is. It
         // reads the session the host is already running, so the 404 is the
         // not-hosted one rather than a bad request.
-        SessionState::Archived => match host.end_by(&id, body.source) {
-            Some(completion) => {
-                let mut answer = completion.await.answer(&id);
-                answer.resumed = Some(false);
-                views::answer(conn, 200, answer)
+        SessionState::Archived => {
+            let ending_with = host.ending_with(&id);
+            match host.end_by(&id, body.source) {
+                Some(completion) => {
+                    let mut answer = completion.await.answer(&id);
+                    answer.ended_with = ending_with;
+                    answer.resumed = Some(false);
+                    views::answer(conn, 200, answer)
+                }
+                None => no_such_session(conn, &id),
             }
-            None => no_such_session(conn, &id),
-        },
+        }
     }
 }
 
