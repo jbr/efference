@@ -429,10 +429,13 @@ impl Client {
     /// design off the assumption that an unrecognized header is ignored.
     fn with_session_id(&self, conn: Conn) -> Conn {
         match (
-            self.endpoint.provider.session_header(),
+            self.endpoint
+                .session_header
+                .as_deref()
+                .or_else(|| self.endpoint.provider.session_header()),
             &self.endpoint.session_id,
         ) {
-            (Some(header), Some(id)) => conn.with_request_header(header, id.clone()),
+            (Some(header), Some(id)) => conn.with_request_header(header.to_owned(), id.clone()),
             _ => conn,
         }
     }

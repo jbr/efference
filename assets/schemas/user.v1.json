@@ -192,6 +192,10 @@
             }
           }
         },
+        "session-header": {
+          "description": "Header carrying the conversation routing ID on a described connection.",
+          "type": "string"
+        },
         "spotter-model": {
           "description": "The spotter model for sessions whose main model is on this connection, when\nneither the session nor `[defaults].spotter` names one.",
           "type": "string"

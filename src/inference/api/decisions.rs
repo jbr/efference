@@ -512,6 +512,10 @@ impl Endpoint {
             .fold(conn, |conn, (name, value)| {
                 conn.with_request_header(*name, *value)
             });
+        let conn = match (&self.session_header, &self.session_id) {
+            (Some(header), Some(id)) => conn.with_request_header(header.clone(), id.clone()),
+            _ => conn,
+        };
         conn.await
             .map_err(|e| -> Error { format!("POST {url} failed: {e}").into() })
     }

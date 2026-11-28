@@ -117,6 +117,7 @@ impl InferenceRegistry {
             }
             let (provider, base) = resolve_declaration(&name, &config)?;
             let request = resolve_request_options(&name, provider, &config)?;
+            let session_header = resolve_session_header(&name, provider, &config)?;
             let credential = match (config.disabled, config.auth, base) {
                 (true, _, _) => Err(format!("connection {name:?} is disabled")),
                 (false, Some(auth), base) => {
@@ -138,6 +139,7 @@ impl InferenceRegistry {
             }
             .map(|mut credential| {
                 credential.endpoint.request = request;
+                credential.endpoint.session_header = session_header;
                 credential
             });
             if config.disabled {

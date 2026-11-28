@@ -295,3 +295,11 @@ fn a_custom_system_one_endpoint_posts_to_its_url_whole() {
     assert_eq!(endpoint.url, None);
     assert_eq!(endpoint.base.as_deref(), Some(url));
 }
+
+#[test]
+fn nested_go_limits_are_read_for_capabilities_and_catalog() {
+    let body = r#"{"data":[{"id":"go","limit":{"context":200000,"output":32000}}]}"#;
+    let capabilities = caps(body, "go");
+    assert_eq!(capabilities.context_length, Some(200000));
+    assert_eq!(capabilities.max_output_tokens, Some(32000));
+}

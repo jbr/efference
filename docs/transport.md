@@ -2293,3 +2293,7 @@ breakpoint and is dropped with the current step.
   prefix untouched, so `efference dev cache` prices it apart from `keepalive`, and
   `ColdStreak` does not count it. The triage clock is not seeded from `usage.jsonl` on a
   restart, since nothing stored survives one: the first triage read after a restart is cold.
+
+### Described connection session header
+
+A described connection may set `session-header` to a validated HTTP header name. Inference POSTs send the endpoint’s stable session ID in that header when an ID is present; role-specific endpoints retain their separate IDs. The setting does not add a request-body cache key. Named providers keep their own headers.

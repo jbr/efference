@@ -36,6 +36,8 @@ struct Entry {
     context_length: Option<u64>,
     #[serde(default)]
     max_input_tokens: Option<u64>,
+    #[serde(default)]
+    limit: Option<Value>,
     /// The output cap, in each spelling a listing uses for it.
     #[serde(default)]
     max_output_length: Option<u64>,
@@ -127,12 +129,23 @@ impl Entry {
             .as_ref()
             .or(self.supported_parameters.as_ref());
         ModelCapabilities {
-            context_length: self.context_length.or(self.max_input_tokens),
+            context_length: self.context_length.or(self.max_input_tokens).or_else(|| {
+                self.limit
+                    .as_ref()
+                    .and_then(|l| l.get("context"))
+                    .and_then(Value::as_u64)
+            }),
             max_output_tokens: self
                 .max_output_length
                 .or(self.max_output_tokens)
                 .or(self.max_completion_tokens)
-                .or(self.max_tokens),
+                .or(self.max_tokens)
+                .or_else(|| {
+                    self.limit
+                        .as_ref()
+                        .and_then(|l| l.get("output"))
+                        .and_then(Value::as_u64)
+                }),
             // A listing contains no reasoning support or requirement. OpenRouter
             // puts them on its singular model entry, a route a custom endpoint is
             // not assumed to have.
@@ -247,7 +260,7 @@ fn rows_where(body: &str, keep: impl Fn(&Entry) -> bool) -> Result<Vec<ListedMod
                     // Some endpoints fill `created` with 0 for every entry, which
                     // is a placeholder rather than a date to sort by.
                     created: entry.created.filter(|&created| created > 0),
-                    context: entry.context_length.or(entry.max_input_tokens),
+                    context: entry.capabilities().context_length,
                     images,
                     ..ListedModel::new(&entry.id)
                         .named(name)

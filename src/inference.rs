@@ -328,6 +328,44 @@ fn resolve_declaration(
     Ok((Provider::Custom(dialect), Some(base)))
 }
 
+fn resolve_session_header(
+    name: &str,
+    provider: Provider,
+    config: &ConnectionConfig,
+) -> Result<Option<String>, String> {
+    let Some(header) = &config.session_header else {
+        return Ok(None);
+    };
+    if !matches!(provider, Provider::Custom(_)) {
+        return Err(format!(
+            "connection {name:?}: `session-header` is only available on described connections"
+        ));
+    }
+    let token = !header.is_empty()
+        && header
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
+    let reserved = [
+        "authorization",
+        "host",
+        "content-type",
+        "content-length",
+        "transfer-encoding",
+        "connection",
+        "user-agent",
+        "accept",
+        "accept-encoding",
+        "x-api-key",
+        "anthropic-version",
+    ];
+    if !token || reserved.iter().any(|h| header.eq_ignore_ascii_case(h)) {
+        return Err(format!(
+            "connection {name:?}: invalid or reserved `session-header` {header:?}"
+        ));
+    }
+    Ok(Some(header.clone()))
+}
+
 /// The connection's request settings (`RequestOptions`). They describe a
 /// Completions body, so on any other dialect they are refused rather than ignored:
 /// a setting that loads and does nothing reads as one that works.

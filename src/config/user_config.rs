@@ -180,6 +180,9 @@ pub(crate) struct ConnectionConfig {
     /// `dialect`; refused with `provider`, which has its own.
     #[serde(default)]
     pub(crate) base_url: Option<String>,
+    /// Header carrying the conversation routing ID on a described connection.
+    #[serde(default)]
+    pub(crate) session_header: Option<String>,
     /// The spotter model for sessions whose main model is on this connection, when
     /// neither the session nor `[defaults].spotter` names one.
     // The cheap model beside the main one (docs/permissions.md). It answers for this

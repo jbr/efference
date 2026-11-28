@@ -105,6 +105,19 @@ base-url = "http://localhost:11434/v1"   # a local server: no auth, no credentia
 - **`base-url`** — required with `dialect`. An `http://` address is reached in clear text,
   credential included, so keep that to local servers.
 - **`auth`** may be left out on a described endpoint; then no credential is sent.
+- **`session-header`** optionally names the HTTP header carrying the stable conversation routing ID on inference requests. The name must be a valid HTTP header name and cannot replace a standard request or authorization header. Separate roles use separate IDs.
+
+For an OpenCode Go subscription, use the Chat Completions endpoint and provide the subscription key through the regular secret mechanism, for example:
+
+```toml ~/.efference/config.toml
+[connections.opencode-go]
+dialect = "completions"
+base-url = "https://opencode.ai/inference/go/openai/v1"
+auth = { kind = "env", key = "OPENCODE_GO_API_KEY" }
+session-header = "x-opencode-session"
+```
+
+Set the environment variable in the host environment before starting it, and select a model as `opencode-go/<model-id>`.
 
 A `completions` endpoint takes two more keys, for fields vendors spell differently. Either
 one on another dialect stops the host from starting.

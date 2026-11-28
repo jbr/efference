@@ -182,3 +182,5 @@ advice, so query guidance is returned as contents to reach the agent. Discovery
 keeps parameter descriptions on both the concrete resource and template: Claude
 Code exposes the former but not template discovery. There are no
 resource subscriptions or update notifications.
+
+Described listings may provide context and output limits in `limit.context` and `limit.output`; flat limit fields take precedence when both are present.

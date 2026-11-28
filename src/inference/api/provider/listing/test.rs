@@ -47,3 +47,9 @@ fn model_description_is_provider_prose() {
         Some("Provider **prose**.\nSecond paragraph.")
     );
 }
+
+#[test]
+fn nested_go_limits_populate_catalog_context() {
+    let body = r#"{"data":[{"id":"go","limit":{"context":200000,"output":32000}}]}"#;
+    assert_eq!(rows(body).unwrap()[0].context, Some(200000));
+}

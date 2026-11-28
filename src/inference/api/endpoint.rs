@@ -51,6 +51,8 @@ pub struct Endpoint {
     ///
     /// [`session_header`]: Provider::session_header
     pub session_id: Option<String>,
+    /// Optional routing header on a described connection.
+    pub session_header: Option<String>,
     /// Provider-specific identity headers beyond auth — the Codex backend's
     /// `ChatGPT-Account-ID`. Empty for every other provider.
     pub extra_headers: Vec<(String, String)>,
@@ -277,6 +279,7 @@ impl Endpoint {
             auth_header: provider.auth_header().to_string(),
             auth_value: AuthValue::from(provider.auth_header_value(token)),
             session_id: None,
+            session_header: None,
             extra_headers: Vec::new(),
             base,
             request: RequestOptions::default(),

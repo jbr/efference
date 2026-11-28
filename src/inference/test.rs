@@ -836,3 +836,36 @@ provider = "anthropic"
     .unwrap();
     assert!(named.contains("needs an `auth` line"), "{named}");
 }
+
+#[test]
+fn session_header_is_validated_on_described_connections() {
+    let load = |declaration: &str| {
+        let config =
+            InferenceConfig::from_toml(&format!("[connections.go]\n{declaration}\n")).unwrap();
+        InferenceRegistry::from_config(
+            config,
+            Path::new("/host"),
+            &environment(&[]),
+            &Arc::new(Secrets::in_memory()),
+        )
+        .map_err(|e| e.to_string())
+    };
+    let registry = load("dialect = \"completions\"\nbase-url = \"https://example.com/v1\"\nsession-header = \"x-opencode-session\"").unwrap();
+    assert_eq!(
+        registry.endpoint("go").unwrap().1.session_header.as_deref(),
+        Some("x-opencode-session")
+    );
+    for header in [
+        "",
+        "bad header",
+        "Authorization",
+        "Content-Length",
+        "User-Agent",
+    ] {
+        let result = load(&format!(
+            "dialect = \"completions\"\nbase-url = \"https://example.com/v1\"\nsession-header = {header:?}"
+        ));
+        assert!(result.is_err(), "{header:?}");
+    }
+    assert!(load("provider = \"openai\"\nsession-header = \"x-session\"").is_err());
+}
