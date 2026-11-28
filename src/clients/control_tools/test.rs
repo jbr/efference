@@ -420,6 +420,29 @@ fn waiting_executor(
     )
 }
 
+/// A client answering every request with the state body, recording each nonempty
+/// request body — the wire a send goes out on, with nothing deciding behind it.
+fn recording_client() -> (ClientExecutor, Client, Arc<std::sync::Mutex<Vec<String>>>) {
+    let recorded = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let keeper = Arc::clone(&recorded);
+    let handler = move |mut conn: trillium::Conn| {
+        let keeper = Arc::clone(&keeper);
+        async move {
+            let body = conn.request_body_string().await.unwrap_or_default();
+            if !body.is_empty() {
+                keeper.lock().unwrap().push(body);
+            }
+            conn.with_status(200).with_body(STATE_BODY).halt()
+        }
+    };
+    let client = Client::with_connector(trillium_testing::ServerConnector::new(handler));
+    (
+        ClientExecutor::defaulting_to(client.clone(), "child"),
+        client,
+        recorded,
+    )
+}
+
 /// A capped answer is polled again; the call ends on the first settled one.
 #[tokio::test(start_paused = true)]
 async fn capped_answers_are_repolled_until_settled() {
@@ -455,6 +478,92 @@ async fn an_answer_without_the_header_counts_as_settled() {
         .unwrap();
     assert!(result.settled);
     assert_eq!(waits.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// A marked mount whose registration never landed refuses its message instead of
+/// sending it unproven: the bounded wait runs out first. The clock is paused, so the
+/// bound elapses virtually; the fake host answers only the state read.
+#[tokio::test(start_paused = true)]
+async fn an_unregistered_mounts_message_refuses_instead_of_sending() {
+    let (executor, _client, _waits) = waiting_executor(|_| None);
+    executor.mark_mount();
+    let refused = Message {
+        agent: "child".into(),
+        text: "hello".into(),
+        words: Vec::new(),
+        reply_to: None,
+    }
+    .execute(
+        Control::new(Executor::Client(executor), false),
+        from_client("claude-code"),
+    )
+    .await
+    .expect_err("no registration, no send")
+    .to_string();
+    assert_eq!(
+        refused,
+        "this mount's room identity is not registered yet; retry after a room verb \
+         registers it"
+    );
+}
+
+/// A message sent while the mount's registration is still landing waits for it: the
+/// send goes out carrying the credential and the address the registration claimed,
+/// not the bracket form. Real time — the registration lands 100 ms in, inside the
+/// bound. The fake host only records, and decides nothing, so no host-less router is
+/// ever asked to judge a credential it cannot verify.
+#[tokio::test]
+async fn a_message_racing_its_registration_sends_its_credential() {
+    use crate::clients::control_tools::executor::MountIdentity;
+
+    let (executor, _client, recorded) = recording_client();
+    executor.mark_mount();
+    let racer = executor.clone();
+    let address = "mcp/claude-code/1";
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        racer.set_mount_identity(MountIdentity::new("mcp_credential", address));
+    });
+    Message {
+        agent: "child".into(),
+        text: "hello".into(),
+        words: Vec::new(),
+        reply_to: None,
+    }
+    .execute(
+        Control::new(Executor::Client(executor), false),
+        from_client("claude-code"),
+    )
+    .await
+    .expect("the registration landed inside the bound");
+    let bodies = recorded.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 1, "one send went out: {bodies:#?}");
+    let body: Value = serde_json::from_str(&bodies[0]).expect("the send is json");
+    assert_eq!(body["participant"], "mcp_credential", "{body}");
+    assert_eq!(
+        body["source"], address,
+        "the send is attributed to the address the registration claimed"
+    );
+}
+
+/// A driver that is not a mount keeps the ordinary path: its eligible send queues
+/// unattributed, with no credential read waited on and no refusal.
+#[tokio::test]
+async fn a_non_mount_drivers_message_queues_ordinarily() {
+    let (shared, client) = session_over(Log::in_memory()).await;
+    let control = mounted(client, false);
+    Message {
+        agent: "child".into(),
+        text: "hello".into(),
+        words: Vec::new(),
+        reply_to: None,
+    }
+    .execute(control, RequestContext::default())
+    .await
+    .expect("the ordinary path queues the turn");
+    let queued = shared.queued_turns();
+    assert_eq!(queued.len(), 1, "{queued:#?}");
+    assert_eq!(queued[0].source, None, "the operator voice, unattributed");
 }
 
 mod surfaces;

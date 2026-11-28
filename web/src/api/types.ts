@@ -1054,7 +1054,7 @@ export type KeepaliveSkip1 =
  * This interface was referenced by `ControlChannel`'s JSON-Schema
  * via the `definition` "Landing".
  */
-export type Landing = "answered" | "now" | "queued" | "held";
+export type Landing = "answered" | "now" | "queued" | "held" | "noted";
 /**
  * The content of a log entry. Immutable once appended; curation never mutates
  * a payload's `raw`, only flips a [`WireState`] (docs/README.md).
@@ -5270,6 +5270,14 @@ export interface TurnBody {
    * reference occurrences, ids preserved verbatim through the gate.
    */
   content: UserSegment[] | null;
+  /**
+   * The private participant id of the sending MCP mount, carried
+   * only on a mount's eligible send: a nonblank message that names no answer. The
+   * host resolves it to the mount's public address and, while an ask is pending,
+   * leaves the message as a durable inbox note attributed to that address instead
+   * of refusing it. A credential that cannot be verified is refused before delivery.
+   */
+  participant: string | null;
   /**
    * The structured spelling's definitions, keyed by id. Attachment targets
    * name store uploads, which the server resolves. Agent targets are

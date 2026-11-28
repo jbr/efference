@@ -7,7 +7,17 @@ use super::*;
 use crate::protocol::transcript::Handle;
 use crate::protocol::turns::Landing;
 
-/// Why a named turn was not delivered. Each renders as the refusal its sender reads
+/// The sender of an MCP mount's eligible send (docs/tools.md): a mount whose private
+/// participant credential the submission gate resolved to this public address
+/// (docs/rooms.md), not a label the client claimed. An eligible send is a nonblank
+/// message that names no answer. While an ask is pending, such a turn is left as a
+/// durable ambient note attributed to `address` instead of being refused, and the ask
+/// stays pending (docs/inbox.md).
+pub(crate) struct MountSender {
+    pub(crate) address: String,
+}
+
+/// Why a submitted turn was not delivered. Each renders as the refusal its sender reads
 /// ([`NotDelivered::message`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NotDelivered {
@@ -28,6 +38,9 @@ pub(crate) enum NotDelivered {
     },
     /// The turn names a question and carries nothing to answer it with.
     Blank,
+    /// The note the turn was to be left as could not be recorded: the log refused the
+    /// append. Nothing is queued, and the ask stays pending.
+    NotRecorded { error: String },
 }
 
 impl NotDelivered {
@@ -88,6 +101,10 @@ impl NotDelivered {
             Self::Blank => {
                 "not delivered: a blank reply answers nothing; write the answer as text".into()
             }
+            Self::NotRecorded { error } => format!(
+                "not delivered: the note was not recorded ({error}); nothing is queued and the \
+                 question stays pending — send it again"
+            ),
         }
     }
 }
@@ -99,10 +116,15 @@ impl Session {
     /// pending, and one naming a question that is not pending, so a stale reply is
     /// never delivered as a new message. Decided under the ask lock, so no ask can
     /// start between the check and the queue.
+    ///
+    /// `sender` names the one exception to the refusal: a turn from a proven mount
+    /// ([`MountSender`]) that names no answer is left as a durable note attributed to
+    /// the sender's derived address, and the ask stays pending (docs/inbox.md).
     pub(crate) fn submit_named_turn(
         &self,
         turn: SubmittedTurn,
         answers: Option<&str>,
+        sender: Option<&MountSender>,
     ) -> Result<Landing, NotDelivered> {
         let named = answers.map(|reference| (reference, self.call_id_of(reference)));
         if named.is_some() && turn.is_blank() {
@@ -121,6 +143,30 @@ impl Session {
                 }
                 self.deliver_reply(state, turn);
                 Ok(Landing::Answered)
+            }
+            // A mount's eligible send while an ask is pending: a durable, attributed
+            // note rather than a refusal. The append runs under the ask lock, in the
+            // order `queue_turn` takes, so the ask cannot be answered between the
+            // decision and the entry. The note is not a turn: the ask stays pending,
+            // the loop is not woken, and the entry shows at the next triage point. An
+            // append failure is an error — never a success, and never a note held in
+            // memory as `Session::notify` holds one for its own channel.
+            (Some(_), None) if sender.is_some() && !turn.is_blank() => {
+                let sender = sender.expect("the guard matched");
+                let notification = Notification::new(sender.address.clone(), turn.readable(), None);
+                let noted = self
+                    .append(self.latest_turn(), Payload::Ambient(notification))
+                    .map(|_| Landing::Noted)
+                    .map_err(|error| NotDelivered::NotRecorded {
+                        error: error.to_string(),
+                    });
+                drop(ask);
+                if noted.is_ok() {
+                    // The inbox grew, so `/state` watchers see it; no `notified` wake,
+                    // which is `Session::notify`'s idle triage signal.
+                    self.touch_state();
+                }
+                noted
             }
             (Some(state), None) => {
                 let (question, call_id) = (state.question.clone(), state.call_id.clone());

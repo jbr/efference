@@ -193,7 +193,7 @@ async fn an_agents_turn_waits_behind_the_operators_hold() {
     let from_parent =
         SubmittedTurn::new("from the parent", "a1").sourced(Some("session[parent]".into()));
     assert_eq!(
-        shared.submit_named_turn(from_parent, None),
+        shared.submit_named_turn(from_parent, None, None),
         Ok(Landing::Held)
     );
     assert!(
@@ -217,7 +217,7 @@ async fn an_agents_turn_waits_behind_the_operators_hold() {
         "the juncture stays held"
     );
 
-    let landing = shared.submit_named_turn(SubmittedTurn::new("from me", "o1"), None);
+    let landing = shared.submit_named_turn(SubmittedTurn::new("from me", "o1"), None, None);
     assert_ne!(landing, Ok(Landing::Held));
     assert!(
         !shared.pace_snapshot().1,
@@ -235,7 +235,7 @@ async fn releasing_the_hold_sends_what_it_held_back() {
     let from_mount =
         SubmittedTurn::new("from claude code", "m1").sourced(Some("mcp[claude-code]".into()));
     assert_eq!(
-        shared.submit_named_turn(from_mount, None),
+        shared.submit_named_turn(from_mount, None, None),
         Ok(Landing::Held)
     );
     shared.set_pace(None, Some(false));
@@ -249,7 +249,7 @@ async fn the_hold_outranks_a_turn_queued_before_it() {
     let (shared, _rx) = Session::in_memory();
     let from_parent = SubmittedTurn::new("next", "a1").sourced(Some("session[parent]".into()));
     assert_ne!(
-        shared.submit_named_turn(from_parent, None),
+        shared.submit_named_turn(from_parent, None, None),
         Ok(Landing::Held)
     );
     shared.set_pace(None, Some(true));
@@ -270,7 +270,7 @@ async fn an_agents_answer_leaves_the_hold() {
     shared.set_pace(None, Some(true));
     let answer = SubmittedTurn::new("yes", "a1").sourced(Some("mcp[claude-code]".into()));
     assert_eq!(
-        shared.submit_named_turn(answer, Some("toolu_q")),
+        shared.submit_named_turn(answer, Some("toolu_q"), None),
         Ok(Landing::Answered)
     );
     assert_eq!(wait.reply().await.unwrap().readable(), "yes");

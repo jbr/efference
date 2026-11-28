@@ -146,6 +146,7 @@ impl ControlVerb for Decide {
                     &crate::session::submitted::SubmittedTurn::new(note, submission_id)
                         .sourced(source.clone()),
                     None,
+                    None,
                 )
                 .await?
         {
@@ -198,7 +199,7 @@ impl ControlVerb for Decide {
         if let (Some(note), Some(submission_id)) = (self.note(), note_submission) {
             let turn = crate::session::submitted::SubmittedTurn::new(note, submission_id)
                 .sourced(Some(source));
-            if let Err(refusal) = target.submit_named_turn(turn, None) {
+            if let Err(refusal) = target.submit_named_turn(turn, None, None) {
                 return Err(anyhow!(
                     "{}; your note was not delivered: {}",
                     answers::decided(&id, &held, true, None),

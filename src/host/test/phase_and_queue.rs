@@ -144,7 +144,7 @@ fn an_agents_turn_is_held_back_as_it_is_queued() {
     let from_parent =
         SubmittedTurn::new("from the parent", "a1").sourced(Some("session[parent]".into()));
     assert_eq!(
-        session.submit_named_turn(from_parent, None),
+        session.submit_named_turn(from_parent, None, None),
         Ok(Landing::Held)
     );
     let seen = seen.lock().unwrap().take();

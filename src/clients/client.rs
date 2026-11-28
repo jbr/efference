@@ -138,10 +138,17 @@ impl Client {
     /// delivery by exact key rather than content. `Ok(Err)` is the host's refusal in its
     /// words: a question is pending and the turn names none, or the one it names is not
     /// pending.
+    ///
+    /// `participant` is the private participant id of the sending mount (docs/rooms.md),
+    /// carried on an eligible send — a nonblank message that names no answer — so the
+    /// host can prove the sender and, while an ask is pending, leave the message as a
+    /// note attributed to the registered address instead of refusing it. The host decides;
+    /// the caller learns which from the `Landing`.
     pub(crate) async fn submit(
         &self,
         turn: &SubmittedTurn,
         answers: Option<&str>,
+        participant: Option<&str>,
     ) -> Result<std::result::Result<Landing, String>> {
         // The structured spelling, always: the client holds the document it
         // means to send, and the gate resolves uploads, validates agent
@@ -164,6 +171,9 @@ impl Client {
         }
         if let Some(answers) = answers {
             body["answers"] = answers.into();
+        }
+        if let Some(participant) = participant {
+            body["participant"] = participant.into();
         }
         let path = self.versioned("/turns");
         match self

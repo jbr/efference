@@ -551,9 +551,10 @@ decoupled from inference. While an `ask` is pending (the `ask` topic below), a t
 that names it by `answers` is instead that ask's reply: it becomes the call's result,
 never a `User` entry, and never appears in `queued`
 ([process-monitor.md](process-monitor.md)). A turn naming none is refused while a
-question is pending, from every client (below).
+question is pending, from every client (below) — except a registered mount's eligible
+send, which is left as a durable inbox note instead.
 
-- Body: the legacy spelling `{ "text": "<string>", "submission_id": "<string, optional>", "source": "<string, optional>", "attachments": ["<name>", …], "answers": "<string, optional>" }`, or the structured one with `content` and `references` in place of `text` and `attachments`. `submission_id` identifies this submission: adopted when the client minted
+- Body: the legacy spelling `{ "text": "<string>", "submission_id": "<string, optional>", "source": "<string, optional>", "participant": "<string, optional>", "attachments": ["<name>", …], "answers": "<string, optional>" }`, or the structured one with `content` and `references` in place of `text` and `attachments`. `submission_id` identifies this submission: adopted when the client minted
   one (1–128 bytes), daemon-minted otherwise, and recorded on the resulting
   `User` entry as its `submission_id` (log metadata, never projected). A
   client that minted the id can settle its own delivery echo by exact key,
@@ -619,12 +620,21 @@ question is pending, from every client (below).
 - `answers` names the question the turn answers: the asking call's transcript handle
   (`3.1`) or its call id. A turn answers a pending ask only when it names that ask, and
   is otherwise refused with `409 not_delivered`, the current `ask` topic in `detail`: a
-  question is pending and the turn names none, or the question it names is no longer
-  pending — answered, or never asked. The rule is the same for every client: the TUI and
-  the web client name the question they show, so text written before a question
+  question is pending and the turn names none (except for eligible MCP messages, below),
+  or the question it names is no longer pending — answered, or never asked. The TUI
+  and the web client name the question they show, so text written before a question
   appeared is never taken as its answer, and comes back to the composer instead. The
   check and the answer are one step, so no ask can start between them
   (`src/session/named_turns.rs`).
+- `participant` is the private participant id of the sending MCP mount
+  ([rooms.md](rooms.md)), carried only on a mount's eligible send: a nonblank message
+  that names no answer. The host resolves it to the address that mount's registration
+  claimed — this is host-verified, unlike the client-asserted `source` — and, while an
+  ask is pending, leaves the message as a durable `Ambient` note attributed to that
+  address instead of refusing it: `delivery` is `noted`, the ask stays pending, no
+  `User` entry opens, and the agent reads the note at its next triage point
+  ([inbox.md](inbox.md), [tools.md](tools.md)). A supplied credential the server
+  cannot verify is refused before delivery, even when no ask is pending.
 - `202 {"status":"accepted","submission_id":"<string>","delivery":"<string>"}` — enqueued; watch
   `/events` (or `/state`) for the result. The echoed id is informational: any
   effect of a request — including the `User` entry carrying this id — may
@@ -633,8 +643,10 @@ question is pending, from every client (below).
   must not sequence state on a response.
   `delivery` is where the turn went: `now` (the loop takes it at once, as the `verbs`
   topic's turn says), `queued` (it waits for the loop's next juncture), `held` (an
-  agent's turn, queued behind the operator's pace hold until it is released), or
-  `answered` (it was the pending ask's reply).
+  agent's turn, queued behind the operator's pace hold until it is released),
+  `answered` (it was the pending ask's reply), or `noted` (a registered mount's
+  eligible send, left as an inbox note while an ask was pending — not a turn, not in
+  `queued`, and `?wait` does not hold for it).
 - **The operator's pace hold takes precedence over an agent's turn.** A turn from one of the operator's
   clients (no `source`, or `web`) releases a hold; a turn whose `source` is an agent's
   (`session[…]`, a mount's address) waits behind it, queued and shown in `queued` but not sent to
@@ -644,11 +656,13 @@ question is pending, from every client (below).
 - `?wait` — hold the connection until the daemon **settles** (the loop reaches a
   phase that waits on someone, or idle — `GET /state?wait=settled`, below), then return
   the `/state` snapshot (`200`) instead of `202`.
-- `409 not_delivered` — a turn held to naming its question was not delivered. `message`
+- `409 not_delivered` — a turn did not name the current question or supplied an
+  unverifiable mount credential. `message`
   contains the reason in the sender's register, with the question and its handle (`not delivered:
   child is asking (3.1) "Delete the old migrations?" — reply with reply_to: "3.1"`), or
   who answered a stale one and how; `detail` contains the pending `ask` (`null` when none
-  is). Nothing is queued.
+  is). Nothing is queued. A `500 internal` means the server could not record the
+  note: nothing was queued or held, and the ask stays pending.
 - `400 bad_request` — unparseable body, or a `submission_id` outside 1–128 bytes
 
 #### `DELETE /turns/:submission_id`

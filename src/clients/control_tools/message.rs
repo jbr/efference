@@ -12,17 +12,22 @@ use anyhow::{Result, anyhow};
 use mcplease::{traits::ToolMeta, types::ToolAnnotations};
 use serde::{Deserialize, Serialize};
 
-/// Send an agent a message. From a session that drives it — the one that created
-/// it, its supervisor, or the operator — the message is its next user message, and
-/// an empty one continues it; from anyone else it is a note the agent may set aside.
-/// A mount's public address (shown in room presence and on its posts) sends it a
-/// direct message instead. The answer says which happened.
+/// Send an agent a message; its body is the `text` argument — not `decide`'s
+/// `message`, which is the note an agent goes on under when its call is denied.
+/// From a session that drives it — the one that created it, its supervisor, or the
+/// operator — the message is its next user message, and an empty one continues it;
+/// from anyone else it is a note the agent may set aside. While the agent is asking
+/// a question, a message naming the question with `reply_to` is its answer, and one
+/// naming none is refused — except from a mount with a registered room identity,
+/// whose message is left as a note in the agent's inbox with the question staying
+/// pending. A mount's public address (shown in room presence and on its posts) sends
+/// it a direct message instead. The answer says which happened.
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
 #[serde(rename = "message")]
 pub struct Message {
     #[command(flatten)]
     pub agent: NamedAgent,
-    /// The message. Empty continues an agent you drive.
+    /// The message body. Empty continues an agent you drive.
     #[arg(skip)]
     pub text: String,
     /// The message's words, joined with spaces. Command-line only; an MCP or
@@ -31,7 +36,8 @@ pub struct Message {
     #[schemars(skip)]
     #[arg(num_args = 0..)]
     pub words: Vec<String>,
-    /// The seq of the question this answers, as the agent's status gives it.
+    /// The seq of the question this answers, as the agent's status gives it — an
+    /// intentional answer only.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -102,18 +108,22 @@ async fn direct_message(
                 .room_participant_send_direct(&identity.credential, agent, text)
                 .await?
         }
-        (None, true) => {
-            return Err(anyhow!(
-                "this mount's room identity is not registered yet; retry after a room verb \
-                 registers it"
-            ));
-        }
+        (None, true) => return Err(registration_refusal()),
         (None, false) => client.room_operator_send_direct(agent, text).await?,
     };
     Ok(Some(format!(
         "direct message queued for {} (seq {})",
         sent.to, sent.seq
     )))
+}
+
+/// The refusal when a mount's registration has not landed within the bound: a room
+/// verb registers it (docs/rooms.md).
+fn registration_refusal() -> anyhow::Error {
+    anyhow!(
+        "this mount's room identity is not registered yet; retry after a room verb \
+         registers it"
+    )
 }
 
 impl ControlVerb for Message {
@@ -136,7 +146,19 @@ impl ControlVerb for Message {
         let id = view
             .as_ref()
             .map_or_else(|| self.agent.id().to_string(), |view| view.id.clone());
-        let identity = state.mount_identity();
+        // An eligible send — a mount's nonblank message naming no answer — waits
+        // briefly for the identity the MCP handshake registers, so a call racing that
+        // registration is still proven instead of sent unproven; every other send
+        // reads the identity without waiting (docs/rooms.md). The helper returns at
+        // once for an executor that is not a mount.
+        let eligible = !blank && self.reply_to.is_none();
+        let identity = if eligible {
+            state
+                .await_mount_identity(std::time::Duration::from_secs(2))
+                .await
+        } else {
+            state.mount_identity()
+        };
         let source = turn_source(
             call.context,
             identity.as_ref().map(|identity| identity.address.as_str()),
@@ -149,9 +171,22 @@ impl ControlVerb for Message {
                 }
             };
         }
+        // An eligible send carries the mount's private participant id, so the host
+        // proves the sender and decides under the ask lock whether the message is a
+        // turn or a note; no status is read for that here (docs/tools.md). A mount
+        // whose registration never landed refuses instead of sending unproven, and a
+        // CLI holds no identity and sends none, so its sends keep the ordinary turn
+        // path.
+        let participant = match (identity, state.expects_mount()) {
+            (Some(identity), _) if eligible => Some(identity.credential),
+            (None, true) if eligible => return Err(registration_refusal()),
+            _ => None,
+        };
         let turn = crate::session::submitted::SubmittedTurn::new(text, mint_submission_id())
             .sourced(source);
-        let sent = client.submit(&turn, self.reply_to.as_deref()).await?;
+        let sent = client
+            .submit(&turn, self.reply_to.as_deref(), participant.as_deref())
+            .await?;
         match sent {
             Ok(landing) => Ok(answers::sent(&id, landing, view.as_ref(), now)),
             Err(refusal) => Err(anyhow!(refusal)),
@@ -209,7 +244,10 @@ impl ControlVerb for Message {
         let source = state.source_for(&target);
         let turn = crate::session::submitted::SubmittedTurn::new(text, mint_submission_id())
             .sourced(Some(source.clone()));
-        match target.submit_named_turn(turn, self.reply_to.as_deref()) {
+        // A hosted sender never notes: a supervisor answers explicitly with
+        // `reply_to`, and a non-driving peer's message is already a note
+        // (docs/tools.md).
+        match target.submit_named_turn(turn, self.reply_to.as_deref(), None) {
             Ok(landing) => Ok(answers::sent(&id, landing, Some(&view), now)),
             Err(refusal) => Err(anyhow!(refusal.message(&id, Some(state.caller())))),
         }

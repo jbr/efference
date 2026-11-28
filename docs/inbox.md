@@ -27,6 +27,14 @@ This verb is also the inter-agent channel. One agent `POST /notifications`s anot
 control socket; the receiving agent sees the notification at its next triage exactly
 as it would any other ambient event.
 
+A registered mount's message during an ask is another producer. An eligible send — a
+mount's nonblank `message` naming no answer, arriving while its target is asking — is
+appended as its `Ambient` entry at submission, attributed to the address the host
+derived from the mount's registration, and the ask stays pending
+([tools.md](tools.md), [rooms.md](rooms.md)). The entry is durable at arrival or the
+send is refused as not recorded; this path holds nothing in memory, and it wakes
+nothing — the target reads the note at its next triage point.
+
 A connected MCP server is another in-process producer: each of its
 `notifications/message` lines is enqueued through the same path, with the
 server name as `source` and `mcp:<server>` as `slot`, so a burst supersedes

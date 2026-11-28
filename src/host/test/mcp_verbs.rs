@@ -195,10 +195,12 @@ async fn escalate_over_mcp_goes_to_the_operator() {
     );
 }
 
-/// A message while the session asks is refused with the question, over MCP and from
-/// the command line alike; naming the question answers it.
+/// A message while the session asks is refused with the question from a sender that
+/// cannot prove a mount identity — an MCP client name without a registration, or the
+/// command line; naming the question answers it. A registered mount's message is a
+/// note instead (`control/notes.rs`).
 #[tokio::test]
-async fn every_sender_names_the_question() {
+async fn unregistered_senders_name_the_question() {
     let shared = child();
     let ask = ToolCall::new(
         crate::record::names::tools::ASK,
@@ -253,7 +255,10 @@ async fn every_sender_names_the_question() {
 
 /// A client answers a pending question with `POST /turns` only by naming it:
 /// otherwise `409 not_delivered`, the pending ask in `detail`. A turn naming a question
-/// that is not pending is refused the same way.
+/// that is not pending is refused the same way. A body carrying a participant
+/// credential is refused here too: this server holds no host, so there is no registry
+/// to verify the credential against. The note a verified credential allows is
+/// `control/notes.rs`.
 #[tokio::test]
 async fn post_turns_holds_every_client_to_naming_its_question() {
     let shared = child();
@@ -293,6 +298,26 @@ async fn post_turns_holds_every_client_to_naming_its_question() {
         let body: Value = serde_json::from_str(refused.body()).unwrap();
         assert_eq!(body["detail"]["call_id"], "toolu_q");
     }
+
+    // A carried credential fails closed on a server with no host to verify it
+    // against: refused before delivery, not downgraded to an unproven send.
+    let refused = app
+        .post("/v1/turns")
+        .with_json_body(&serde_json::json!({
+            "text": "yes",
+            "participant": "mcp_not_a_credential"
+        }))
+        .await;
+    refused.assert_status(409);
+    let body: Value = serde_json::from_str(refused.body()).unwrap();
+    assert_eq!(body["code"], "not_delivered");
+    assert!(
+        body["message"]
+            .as_str()
+            .unwrap()
+            .contains("no room registry to verify it against"),
+        "{body}"
+    );
 
     let wrong = app
         .post("/v1/turns")

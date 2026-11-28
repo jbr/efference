@@ -74,6 +74,28 @@ fn what_a_message_did() {
         sent("child", Landing::Answered, Some(&asking), NOW),
         "answered: child has your answer to 3.1 \"Delete the old migrations?\" and goes on"
     );
+    let asking_without_handle = view(Condition::Asking {
+        question: "Delete the old migrations?".into(),
+        n: 1,
+        of: 1,
+        handle: None,
+        returned: vec![],
+    });
+    assert_eq!(
+        sent("child", Landing::Noted, Some(&asking), NOW),
+        "left as a note in child's inbox; it is asking (3.1) \"Delete the old migrations?\" — \
+         reply with reply_to: \"3.1\" to answer that. It reads the note at its next triage point"
+    );
+    assert_eq!(
+        sent("child", Landing::Noted, Some(&asking_without_handle), NOW),
+        "left as a note in child's inbox; it is asking \"Delete the old migrations?\" — reply \
+         with reply_to containing the question's seq from its status to answer that. It reads \
+         the note at its next triage point"
+    );
+    assert_eq!(
+        sent("child", Landing::Noted, None, NOW),
+        "left as a note in child's inbox; it reads the note at its next triage point"
+    );
     assert_eq!(
         left_in_inbox("child"),
         "left in child's inbox; it may set it aside (you don't drive it)"

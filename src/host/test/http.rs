@@ -49,7 +49,7 @@ async fn turn_submission_ids_adopt_or_mint() {
 
     // Client-minted: adopted verbatim, and on the queued turn.
     client
-        .submit(&SubmittedTurn::new("hello", "sub-mine"), None)
+        .submit(&SubmittedTurn::new("hello", "sub-mine"), None, None)
         .await
         .unwrap()
         .unwrap();
@@ -65,7 +65,7 @@ async fn turn_submission_ids_adopt_or_mint() {
 
     // Oversized: rejected in the typed envelope, nothing enqueued.
     let err = client
-        .submit(&SubmittedTurn::new("nope", "x".repeat(129)), None)
+        .submit(&SubmittedTurn::new("nope", "x".repeat(129)), None, None)
         .await
         .expect_err("oversized id → 400")
         .to_string();
@@ -195,17 +195,17 @@ async fn withdraw_turns_pops_a_suffix_and_reports_what_it_popped() {
     let client = test_client(&shared).await;
 
     client
-        .submit(&SubmittedTurn::new("one", "s1"), None)
+        .submit(&SubmittedTurn::new("one", "s1"), None, None)
         .await
         .unwrap()
         .unwrap();
     client
-        .submit(&SubmittedTurn::new("two", "s2"), None)
+        .submit(&SubmittedTurn::new("two", "s2"), None, None)
         .await
         .unwrap()
         .unwrap();
     client
-        .submit(&SubmittedTurn::new("three", "s3"), None)
+        .submit(&SubmittedTurn::new("three", "s3"), None, None)
         .await
         .unwrap()
         .unwrap();
@@ -382,7 +382,7 @@ async fn a_turn_carries_the_attachments_it_names() {
     );
 
     let turn = SubmittedTurn::new("look", "s1").with_attachments(vec![arrival.clone()]);
-    client.submit(&turn, None).await.unwrap().unwrap();
+    client.submit(&turn, None, None).await.unwrap().unwrap();
     let queued = turns_rx.recv().await.unwrap();
     assert_eq!(queued.attachment_arrivals(), vec![arrival.clone()]);
     // A submission lands as one document: the prose, then the attachment
@@ -414,6 +414,7 @@ async fn a_turn_carries_the_attachments_it_names() {
                     ..arrival.clone()
                 },
             ]),
+            None,
             None,
         )
         .await

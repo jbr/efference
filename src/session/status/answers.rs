@@ -44,6 +44,27 @@ pub(crate) fn sent(id: &str, landing: Landing, view: Option<&StatusView>, now: u
             }
             _ => format!("answered: {id} has your answer and goes on"),
         },
+        Landing::Noted => match condition {
+            Some(Condition::Asking {
+                question,
+                handle: Some(handle),
+                ..
+            }) => format!(
+                "left as a note in {id}'s inbox; it is asking ({handle}) {:?} — reply with \
+                 reply_to: {handle:?} to answer that. It reads the note at its next triage \
+                 point",
+                question.trim()
+            ),
+            Some(Condition::Asking { question, .. }) => format!(
+                "left as a note in {id}'s inbox; it is asking {:?} — reply with reply_to \
+                 containing the question's seq from its status to answer that. It reads the \
+                 note at its next triage point",
+                question.trim()
+            ),
+            _ => format!(
+                "left as a note in {id}'s inbox; it reads the note at its next triage point"
+            ),
+        },
         Landing::Now => format!("delivered: {id} is working on it"),
         Landing::Held => format!(
             "held: {id} is held by its operator; it reads this when the operator releases the hold"

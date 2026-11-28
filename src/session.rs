@@ -590,7 +590,7 @@ mod grants;
 mod identity;
 pub(crate) mod keepalive;
 mod metrics;
-mod named_turns;
+pub(crate) mod named_turns;
 pub(crate) mod newer_version;
 mod notifications;
 mod operations;

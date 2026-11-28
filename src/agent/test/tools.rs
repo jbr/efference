@@ -121,7 +121,7 @@ async fn wait_wakes_when_a_turn_is_queued() {
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(30)).await;
         sender
-            .submit_named_turn(SubmittedTurn::new("are you there?", "sub-1"), None)
+            .submit_named_turn(SubmittedTurn::new("are you there?", "sub-1"), None, None)
             .expect("no question pending");
     });
 

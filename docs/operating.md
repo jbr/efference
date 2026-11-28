@@ -106,7 +106,11 @@ which mutate, since the spec's defaults are pessimistic and a mounting harness's
 UX reads them. The mount is an operator client: it drives every session, so its
 `message` is the target's next user message, attributed to the `<harness>/<pair>`
 address the client's registration claimed, and its `decide` is recorded under the same
-address (docs/control-api.md). Its `decide` with `escalate` goes to the operator: the driver is on
+address (docs/control-api.md). One exception: while the target is asking a question,
+a message that does not name the question with `reply_to` is left as a note in its
+inbox instead — the question stays pending, the target reads the note at its next
+triage point, and `reply_to` remains how an intentional answer is sent
+(docs/tools.md). Its `decide` with `escalate` goes to the operator: the driver is on
 the operator's side, so escalating asks the person. Every answer is plain text: a status, or one sentence saying what
 the call did.
 

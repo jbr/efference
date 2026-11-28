@@ -34,6 +34,11 @@ pub enum Landing {
     /// An agent's turn, queued behind the operator's pace hold until it is released
     /// (docs/control-channel.md).
     Held,
+    /// It was left as a note in the target's inbox: a mount's message that named no
+    /// answer arrived while an ask was pending, so it waits for the next triage point
+    /// and the ask stays pending.
+    // docs/inbox.md
+    Noted,
 }
 
 impl Landing {
@@ -44,6 +49,7 @@ impl Landing {
             "now" => Some(Self::Now),
             "queued" => Some(Self::Queued),
             "held" => Some(Self::Held),
+            "noted" => Some(Self::Noted),
             _ => None,
         }
     }

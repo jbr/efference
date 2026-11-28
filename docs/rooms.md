@@ -117,7 +117,9 @@ temporary:
   has as many addresses as the pair list has entries; when every pair is held,
   registration is refused with `503` rather than handing out an address a sender could
   not tell apart from another. Beside the address the host mints the **private
-  participant id** (`mcp_<base64url>`), which authenticates the mount's calls and is
+  participant id** (`mcp_<base64url>`), which authenticates the mount's calls — its
+  room reads and posts, its direct messages, and the note its `message` becomes when
+  the target is asking (docs/tools.md) — and is
   never shown. `rooms__list` answers `you are <address>` so a mount can learn and quote
   its own address. Self-attribution matches the currently assigned handle, which can
   change on reconnect. A handle routes to its current owner, not necessarily the mount

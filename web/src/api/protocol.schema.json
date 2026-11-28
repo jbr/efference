@@ -2847,7 +2847,7 @@
         },
         {
           "const": "not_delivered",
-          "description": "A turn that names the question it answers, or comes from an agent, was not\ndelivered (docs/control-api.md): a question is pending and the turn names none,\nor the question it names is not the pending one. **409**, with the pending `ask`\nin `detail` (`null` when none is), so the sender can reply to the question that is\nactually open. A stale reply is refused rather than delivered as a new turn.",
+          "description": "A turn that names the question it answers, or comes from an agent, was not\ndelivered: a question is pending and the turn names none,\nthe question it names is not the pending one, or the mount credential cannot\nbe verified. **409**, with the pending `ask`\nin `detail` (`null` when none is), so the sender can reply to the question that is\nactually open. A stale reply is refused rather than delivered as a new turn.",
           "type": "string"
         },
         {
@@ -3568,6 +3568,11 @@
         {
           "const": "held",
           "description": "An agent's turn, queued behind the operator's pace hold until it is released\n(docs/control-channel.md).",
+          "type": "string"
+        },
+        {
+          "const": "noted",
+          "description": "It was left as a note in the target's inbox: a mount's message that named no\nanswer arrived while an ask was pending, so it waits for the next triage point\nand the ask stays pending.",
           "type": "string"
         }
       ]
@@ -9166,6 +9171,14 @@
             "null"
           ]
         },
+        "participant": {
+          "default": null,
+          "description": "The private participant id of the sending MCP mount, carried\nonly on a mount's eligible send: a nonblank message that names no answer. The\nhost resolves it to the mount's public address and, while an ask is pending,\nleaves the message as a durable inbox note attributed to that address instead\nof refusing it. A credential that cannot be verified is refused before delivery.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "references": {
           "additionalProperties": {
             "$ref": "#/definitions/SubmittedReference"
@@ -9209,7 +9222,8 @@
         "submission_id",
         "source",
         "attachments",
-        "answers"
+        "answers",
+        "participant"
       ],
       "type": "object"
     },

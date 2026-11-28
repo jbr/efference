@@ -364,8 +364,11 @@ answer always says which happened: `delivered: <id> is working on it`, ``queued:
 reads this after its current step (running bash `cargo test` for 40s)``, `queued: <id>
 is waiting for a decision on 8.2 (…); it reads this after the decision`, `held: <id> is
 held by its operator; it reads this when the operator releases the hold` (an agent's
-message waits behind the operator's pace hold, docs/control-channel.md), or `left in
-<id>'s inbox; it may set it aside (you don't drive it)`. A message never resolves a gate:
+message waits behind the operator's pace hold, docs/control-channel.md), `left in
+<id>'s inbox; it may set it aside (you don't drive it)`, or `left as a note in <id>'s
+inbox; it is asking (3.1) "Which branch?" — reply with reply_to: "3.1" to answer that.
+It reads the note at its next triage point` (a registered mount's message while the
+target asks, below). A message never resolves a gate:
 sent to a session holding a call, it waits in the queue.
 
 A `message` whose `agent` has the shape of a mount's public address
@@ -392,6 +395,18 @@ read as a new turn reads as consent. Only a driver answers, and a blank reply is
 refused. The check and the answer are one step under the session's ask lock
 (`Session::submit_named_turn`, `src/session/named_turns.rs`), so no question can start
 between them.
+
+A registered `efference mcp` mount's message is the one exception to the refusal. An
+eligible send — a mount's nonblank message that names no answer, carrying the private
+participant id its registration minted — is left in the target's inbox as a durable
+`Ambient` note attributed to the address the host derived from that registration, not a
+`source` the client claimed ([rooms.md](rooms.md)). The question stays pending, the
+note opens no user turn and wakes nothing, and the target reads the note at its next
+triage point ([inbox.md](inbox.md)); the answer names the question's handle, so a
+sender that meant to answer still can. The decision and the append are one step under
+the same ask lock, so no question can start between them. A note the log cannot record
+is refused as not recorded — never a success, and nothing held — and a sender that
+cannot prove a registration keeps the refusal.
 
 `decide(agent, seq, decision, message?)` resolves the call the target holds: `seq` is
 the held call's handle, mapped to its call id, and a handle that is not the pending gate

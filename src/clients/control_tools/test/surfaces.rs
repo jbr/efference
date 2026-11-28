@@ -352,3 +352,54 @@ fn advertised_tools_name_no_repository_path() {
         "the MCP instructions name a repository path"
     );
 }
+
+/// What the surfaces advertise about `message` names its `text` argument and
+/// distinguishes it from `decide`'s `message`, shows `reply_to` only as an
+/// intentional answer, and states the note a registered mount's message becomes while
+/// its target asks: two mounting-harness callers guessed `message` for the body
+/// (docs/tools.md).
+#[test]
+fn the_advertised_message_names_its_text_argument() {
+    for tools in [
+        in_session::Tools::tools_list(),
+        mcp::Tools::tools_list(),
+        cli::Tools::tools_list(),
+    ] {
+        let advertised = serde_json::to_string(&tools).unwrap();
+        // A doc comment's line breaks ride into the rendered description as `\n`
+        // escapes; match on the words, not the wrapping.
+        let advertised = advertised.replace("\\n", " ");
+        assert!(
+            advertised.contains("body is the `text` argument"),
+            "the message tool names its text argument: {advertised}"
+        );
+        assert!(
+            advertised.contains("not `decide`'s `message`"),
+            "the message tool distinguishes decide's message argument: {advertised}"
+        );
+        assert!(
+            advertised.contains("intentional answer only"),
+            "reply_to is advertised for an answer only: {advertised}"
+        );
+        assert!(
+            advertised.contains("left as a note in the agent's inbox"),
+            "the note while asking is advertised: {advertised}"
+        );
+    }
+    assert!(
+        MCP_INSTRUCTIONS.contains("written in its `text` argument"),
+        "the instructions name the text argument"
+    );
+    assert!(
+        MCP_INSTRUCTIONS.contains("not `decide`'s `message`"),
+        "the instructions distinguish decide's message argument"
+    );
+    assert!(
+        MCP_INSTRUCTIONS.contains("left in the agent's inbox as a note"),
+        "the instructions state the note while asking"
+    );
+    assert!(
+        MCP_INSTRUCTIONS.contains("`reply_to` is for that intentional answer only"),
+        "the instructions scope reply_to to an answer"
+    );
+}

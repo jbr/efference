@@ -78,6 +78,14 @@ pub(crate) struct TurnBody {
     /// and is refused when it is not the one pending.
     #[serde(default)]
     pub(crate) answers: Option<String>,
+    /// The private participant id of the sending MCP mount, carried
+    /// only on a mount's eligible send: a nonblank message that names no answer. The
+    /// host resolves it to the mount's public address and, while an ask is pending,
+    /// leaves the message as a durable inbox note attributed to that address instead
+    /// of refusing it. A credential that cannot be verified is refused before delivery.
+    // See docs/inbox.md.
+    #[serde(default)]
+    pub(crate) participant: Option<String>,
 }
 
 /// The optional `POST /loop/compact` body: `warm` is the operator's choice to compact a

@@ -43,10 +43,12 @@ pub(crate) enum ErrorCode {
     /// the message rather than by retrying.
     NotContinuable,
     /// A turn that names the question it answers, or comes from an agent, was not
-    /// delivered (docs/control-api.md): a question is pending and the turn names none,
-    /// or the question it names is not the pending one. **409**, with the pending `ask`
+    /// delivered: a question is pending and the turn names none,
+    /// the question it names is not the pending one, or the mount credential cannot
+    /// be verified. **409**, with the pending `ask`
     /// in `detail` (`null` when none is), so the sender can reply to the question that is
     /// actually open. A stale reply is refused rather than delivered as a new turn.
+    // docs/control-api.md
     NotDelivered,
     /// `POST /loop/compact` at a moment with no compaction in it: the cache is not believed
     /// expired, a gate or question is pending, a request is in flight, or everything

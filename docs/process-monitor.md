@@ -421,9 +421,10 @@ permission to ask would gate a question behind a question.
 - **A reply resolves it.** While an `ask` is pending, a non-blank `POST /turns` that
   names the question resolves it: `answers` on the route, `reply_to` on `message`
   (`Session::submit_named_turn`, docs/control-api.md). A turn naming none is refused
-  with the question, from every client; the TUI and the web client name the question
-  they show, and a send refused because a question arrived first returns to the
-  composer. The turn becomes the call's
+  with the question, except that an ordinary message from a registered MCP mount is
+  recorded as an inbox note without waking or answering the ask. The TUI and the web
+  client name the question they show, and a send refused because a question arrived
+  first returns to the composer. The reply becomes the call's
   `ToolResult` and is never queued or logged as a `User` entry. The result entry has
   the submission's `submission_id` and `source`, and a sourced reply projects as `[seq]
   source: text`, as a sourced user turn does. A reply that carried references keeps

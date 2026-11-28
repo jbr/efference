@@ -9,15 +9,14 @@ use crate::record::log::{ReferenceAccess, ReferenceTargetKind};
 use crate::routes::host_http::host_of;
 use crate::session::Decider;
 use crate::session::Session;
+use crate::session::named_turns::{MountSender, NotDelivered};
 
 /// Enqueue a user turn (also seeds turn 1). 202 — watch the stream for the
 /// response; submission is decoupled from inference. A session still starting queues
 /// it, and it is the first turn the session runs (`starting.rs`).
 ///
-/// A turn answers a pending `ask` only by naming it, from every client, and is refused
-/// otherwise (`named_turns.rs`): 409 `not_delivered`, the pending ask in `detail`. So a
-/// message written before the question appeared is never read as its answer. The 202
-/// says where the turn went (`delivery`).
+/// A turn answers a pending `ask` only by naming it. An unnamed send is either refused
+/// or left as a verified mount's inbox note; the ask stays pending (docs/control-api.md).
 pub(super) async fn submit_turn(mut conn: Conn) -> Conn {
     let shared = shared_of(&conn);
     let starting = starting_of(&conn);
@@ -26,18 +25,19 @@ pub(super) async fn submit_turn(mut conn: Conn) -> Conn {
     }
     let wait = wants_wait(conn.querystring());
     let body = conn.request_body_string().await.unwrap_or_default();
-    let parsed = match parse_turn(&body) {
+    let mut parsed = match parse_turn(&body) {
         Ok(parsed) => parsed,
         Err(message) => return fail(conn, ErrorCode::BadRequest, message),
     };
-    let ParsedTurn {
-        form,
-        submission_id,
-        source,
-        attachments,
-        answers,
-    } = parsed;
-    let submission_id = submission_id.unwrap_or_else(mint_submission_id);
+    let host = host_of(&conn);
+    let sender = match mount_sender(host.as_deref(), parsed.participant.as_deref()) {
+        Ok(sender) => sender,
+        Err(message) => return respond(conn, &not_delivered(shared.as_deref(), message)),
+    };
+    let submission_id = parsed
+        .submission_id
+        .take()
+        .unwrap_or_else(mint_submission_id);
     let landing = match (shared, starting) {
         (Some(shared), _) => {
             // Both spellings normalize here, into one submitted document: the
@@ -46,12 +46,10 @@ pub(super) async fn submit_turn(mut conn: Conn) -> Conn {
             // queues (docs/control-api.md).
             let landing = match submit_to_session(
                 &shared,
-                host_of(&conn).as_deref(),
-                form,
-                &attachments,
+                host.as_deref(),
+                parsed,
                 &submission_id,
-                source.as_deref(),
-                answers.as_deref(),
+                sender.as_ref(),
             )
             .await
             {
@@ -60,13 +58,21 @@ pub(super) async fn submit_turn(mut conn: Conn) -> Conn {
             };
             // `?wait`: hold the connection until the turn reaches a gate or completes,
             // then answer with the resulting state — "act → read state" in one
-            // round-trip (docs/permissions.md).
-            if wait {
+            // round-trip (docs/permissions.md). A note waits on nothing: no turn was
+            // submitted, so it answers at once.
+            if wait && !matches!(landing, Landing::Noted) {
                 return settle_and_state(&shared, conn).await;
             }
             landing
         }
         (None, Some(starting)) => {
+            let ParsedTurn {
+                form,
+                source,
+                attachments,
+                answers,
+                ..
+            } = parsed;
             // The attachment store is the session's, and exists once it has started;
             // both spellings refuse to attach before that.
             if names_an_upload(&form, &attachments) {
@@ -87,7 +93,7 @@ pub(super) async fn submit_turn(mut conn: Conn) -> Conn {
             }
             let turn = match submitted_turn(
                 None,
-                host_of(&conn).as_deref(),
+                host.as_deref(),
                 form,
                 &attachments,
                 &submission_id,
@@ -144,6 +150,7 @@ struct ParsedTurn {
     source: Option<String>,
     attachments: Vec<String>,
     answers: Option<String>,
+    participant: Option<String>,
 }
 
 /// Parse a `POST /turns` body and check what a body alone can be refused for —
@@ -162,6 +169,7 @@ fn parse_turn(body: &str) -> Result<ParsedTurn, String> {
         source,
         attachments,
         answers,
+        participant,
     } = turn;
     let form =
         match (text, content, references) {
@@ -217,7 +225,46 @@ fn parse_turn(body: &str) -> Result<ParsedTurn, String> {
         source,
         attachments,
         answers,
+        participant,
     })
+}
+
+fn not_delivered(session: Option<&Session>, message: String) -> ErrorBody {
+    let detail = session.map_or(Value::Null, |session| session.topic_json(Topic::Ask));
+    ErrorBody::new(ErrorCode::NotDelivered, message).with_detail(detail)
+}
+
+/// The proven sender of a mount's eligible send (docs/tools.md): the public address
+/// the host derived from the private participant credential the body carries. `None`
+/// when the body carries no credential — an unproven sender takes the ordinary turn
+/// path. An error when the body carries a credential: with a host, one the host does
+/// not know is stale or wrong; with no host, there is no registry to verify it
+/// against. Either way the send fails closed — refused before any delivery rather
+/// than downgraded to unproven.
+fn mount_sender(
+    host: Option<&Host>,
+    participant: Option<&str>,
+) -> Result<Option<MountSender>, String> {
+    let Some(participant) = participant else {
+        return Ok(None);
+    };
+    let Some(host) = host else {
+        // A carried credential must be one the server can vouch for; with no registry
+        // to resolve it against, the claim cannot be verified, so it fails closed.
+        return Err(
+            "not delivered: this send carries a room participant credential, and this \
+             server has no room registry to verify it against; submit through the host \
+             channel"
+                .to_string(),
+        );
+    };
+    host.participant_address(participant)
+        .map(|address| Some(MountSender { address }))
+        .map_err(|_| {
+            "not delivered: this mount's room participant is unknown or has expired; retry \
+             after a room verb registers it"
+                .to_string()
+        })
 }
 
 /// Describe each named upload as the turn will carry it. Described at submission rather than when
@@ -284,17 +331,23 @@ async fn submitted_turn(
 async fn submit_to_session(
     session: &Session,
     host: Option<&Host>,
-    form: TurnForm,
-    attachments: &[String],
+    parsed: ParsedTurn,
     submission_id: &str,
-    source: Option<&str>,
-    answers: Option<&str>,
+    sender: Option<&MountSender>,
 ) -> Result<Landing, ErrorBody> {
+    let ParsedTurn {
+        form,
+        source,
+        attachments,
+        answers,
+        ..
+    } = parsed;
+    let source = source.as_deref();
     let turn = match submitted_turn(
         Some(session),
         host,
         form,
-        attachments,
+        &attachments,
         submission_id,
         source,
     )
@@ -303,11 +356,18 @@ async fn submit_to_session(
         Ok(turn) => turn,
         Err(message) => return Err(ErrorBody::new(ErrorCode::BadRequest, message)),
     };
-    session.submit_named_turn(turn, answers).map_err(|refusal| {
-        let id = session.identity().map(|identity| identity.id);
-        let message = refusal.message(id.as_deref().unwrap_or("the session"), source);
-        ErrorBody::new(ErrorCode::NotDelivered, message).with_detail(session.topic_json(Topic::Ask))
-    })
+    session
+        .submit_named_turn(turn, answers.as_deref(), sender)
+        .map_err(|refusal| {
+            let id = session.identity().map(|identity| identity.id);
+            let message = refusal.message(id.as_deref().unwrap_or("the session"), source);
+            match refusal {
+                // The log refused the note's append: an internal failure, not a refusal
+                // the sender can act on beyond retrying.
+                NotDelivered::NotRecorded { .. } => ErrorBody::new(ErrorCode::Internal, message),
+                _ => not_delivered(Some(session), message),
+            }
+        })
 }
 
 /// Whether either spelling names an upload: the legacy `attachments` list, or a
