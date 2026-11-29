@@ -102,7 +102,9 @@ async fn adopt_background_continues_the_drain_and_notifies_on_exit() {
     assert_eq!(handle, "p#1");
 
     // The live-fed capture is readable immediately, before any new output.
-    let read = shared.bg_read_since(&handle, None).expect("known handle");
+    let read = shared
+        .bg_read_since(&handle, None, None)
+        .expect("known handle");
     assert!(
         read.contains("early"),
         "pre-detach bytes in the capture: {read}"
@@ -138,7 +140,7 @@ async fn background_spawn_exports_the_scratch_tmpdir() {
     shared
         .poll_until("$TMPDIR in the capture", || {
             shared
-                .bg_read_since(&handle, None)
+                .bg_read_since(&handle, None, None)
                 .is_some_and(|read| read.contains("/scratch/efference-test"))
         })
         .await;
@@ -214,7 +216,7 @@ async fn bg_snapshot_masks_the_command_and_the_tail() {
     shared
         .poll_until("the echoed line in the capture", || {
             shared
-                .bg_read_since(&handle, None)
+                .bg_read_since(&handle, None, None)
                 .is_some_and(|read| read.contains("token="))
         })
         .await;

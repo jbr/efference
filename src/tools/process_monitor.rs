@@ -24,6 +24,11 @@ use crate::record::names::tools::ASK;
 mod record;
 pub use record::{ProcessRecord, from_log};
 
+/// The cursor reads over the capture — [`OutputRead`] for the control route,
+/// [`OutputPage`] for the model's `read_process` (docs/process-monitor.md).
+mod read;
+pub use read::{OutputPage, OutputRead};
+
 mod tools;
 pub use tools::{brief, tool_definitions};
 
@@ -275,25 +280,6 @@ fn cap_line(line: &str) -> String {
         end -= 1;
     }
     format!("{}… [line truncated]", &line[..end])
-}
-
-/// One cursor read of a process's retained output — the structured core shared by the
-/// model's `read_process` prose ([`ProcessMonitor::read_since`]) and
-/// `GET /processes/:id/output` (docs/control-api.md).
-pub struct OutputRead {
-    /// The retained bytes from the caller's cursor to the end, lossily decoded.
-    /// Escapes and carriage returns are kept; `read_since` strips them for the model.
-    /// Empty when the cursor is already at the end.
-    pub content: String,
-    /// The logical start of `content` — the caller's cursor, clamped forward past
-    /// anything dropped at the cap.
-    pub from: u64,
-    /// Pass back as the next cursor to resume after what this read returned.
-    pub cursor: u64,
-    /// Bytes between the caller's cursor and the earliest retained byte — dropped at
-    /// the cap, reported rather than silently skipped.
-    pub lost: u64,
-    pub running: bool,
 }
 
 /// The ephemeral background-process registry (docs/process-monitor.md). Held behind a `Mutex` in
@@ -622,77 +608,6 @@ impl ProcessMonitor {
             ));
         }
         out
-    }
-
-    /// One cursor read of a process's retained output, structured — the shared core
-    /// of the model's `read_process` prose ([`read_since`](Self::read_since)) and
-    /// `GET /processes/:id/output` (docs/control-api.md). `cursor` is a byte offset
-    /// into the *logical* stream; `None` reads from the earliest still-retained byte —
-    /// which is what seeds a cold-opened client's tail. Bytes dropped off the front at
-    /// the cap (and thus before the cursor) are counted in `lost`, not silently
-    /// skipped. `None` if the id is unknown.
-    pub fn read_output(&self, id: u64, cursor: Option<u64>) -> Option<OutputRead> {
-        let p = self.find(id)?;
-        let dropped = p.dropped as u64;
-        let total = dropped + p.buffer.len() as u64;
-        // Can't read before what we still hold; track anything lost before the cursor.
-        let from = cursor.unwrap_or(dropped).max(dropped);
-        let lost = match cursor {
-            Some(c) if c < dropped => dropped - c,
-            _ => 0,
-        };
-        let content = match from < total {
-            true => String::from_utf8_lossy(&p.buffer[(from - dropped) as usize..]).into_owned(),
-            false => String::new(),
-        };
-        Some(OutputRead {
-            content,
-            from,
-            cursor: total,
-            lost,
-            running: p.running,
-        })
-    }
-
-    /// Cursor-based tailing of one process's output as `read_process` prose
-    /// (docs/process-monitor.md) — [`read_output`](Self::read_output) rendered for the
-    /// model. `None` if the id is unknown.
-    pub fn read_since(&self, id: u64, cursor: Option<u64>) -> Option<String> {
-        let read = self.read_output(id, cursor)?;
-        let p = self.find(id)?;
-        let handle = handle(p.id);
-        let status = if read.running {
-            format!(
-                "running · idle {}",
-                humanize(Instant::now().saturating_duration_since(p.last_chunk_at))
-            )
-        } else {
-            "exited".to_string()
-        };
-        let OutputRead {
-            content,
-            from,
-            cursor,
-            lost,
-            ..
-        } = read;
-        if content.is_empty() {
-            return Some(format!(
-                "{handle}: no new output since cursor {from} ({status}). cursor: {cursor}"
-            ));
-        }
-        let mut out = String::new();
-        if lost > 0 {
-            out.push_str(&format!(
-                "… [{lost} bytes before your cursor were dropped at the cap]\n"
-            ));
-        }
-        out.push_str(&format!(
-            "{handle} output [bytes {from}–{cursor}] ({status}):\n"
-        ));
-        out.push_str(&strip_formatting(&content));
-        out.push_str(&format!("\ncursor: {cursor}"));
-        Some(out)
     }
 
     /// The pgid of a *running* process by id — the lookup `kill_process` and the

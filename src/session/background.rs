@@ -270,11 +270,23 @@ impl Session {
         self.process_monitor.lock().unwrap().list_text()
     }
 
-    /// Cursor-based read of one process's output (`read_since`, docs/process-monitor.md). `None` if the
-    /// handle is unknown.
-    pub fn bg_read_since(&self, handle: &str, cursor: Option<u64>) -> Option<String> {
+    /// One paged read of a process's output as `read_process` prose
+    /// (`read_since`, docs/process-monitor.md): the newest page of the retained
+    /// output by default — at most 40 lines or 4 KiB — or the page after
+    /// `cursor` with one; `max_bytes` raises the read to a byte-only limit of at
+    /// least 4 — one UTF-8 character — and up to 32 KiB.
+    /// `None` if the handle is unknown.
+    pub fn bg_read_since(
+        &self,
+        handle: &str,
+        cursor: Option<u64>,
+        max_bytes: Option<u64>,
+    ) -> Option<String> {
         let id = crate::tools::process_monitor::parse_handle(handle)?;
-        self.process_monitor.lock().unwrap().read_since(id, cursor)
+        self.process_monitor
+            .lock()
+            .unwrap()
+            .read_since(id, cursor, max_bytes)
     }
 
     /// One *running* process's representation — the `PATCH`/`DELETE` target check

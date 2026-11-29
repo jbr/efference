@@ -36,6 +36,31 @@ pub(super) fn cap_tool_result(shared: &Session, call: &ToolCall, result: RawResu
     ))
 }
 
+/// `read_process`'s optional `max_bytes` (docs/process-monitor.md): absent, a read
+/// pages at the default 40 lines or 4 KiB; present, it must be a whole number of
+/// at least 4 — one UTF-8 character, the smallest limit a read can honor without
+/// exceeding it — and replaces both defaults with a byte limit (clamped to 32 KiB
+/// in the read itself). A present-but-invalid value is an error result that says
+/// so, not a silently ignored key.
+fn max_bytes_of(input: &Value) -> Result<Option<u64>, String> {
+    match input.get("max_bytes") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => match n.as_u64() {
+            Some(bytes) if bytes >= 4 => Ok(Some(bytes)),
+            _ => Err(
+                "read_process `max_bytes` must be a whole number of at least 4 — one \
+                 UTF-8 character (up to 32768; larger values are clamped)"
+                    .into(),
+            ),
+        },
+        Some(_) => Err(
+            "read_process `max_bytes` must be a whole number of at least 4 — one UTF-8 \
+             character (a byte count, up to 32768)"
+                .into(),
+        ),
+    }
+}
+
 /// Run a harness process-monitor/inbox tool (docs/process-monitor.md) against daemon state, or `None`
 /// if `call` isn't one (so the caller falls through to the world toolbox). Like
 /// `consolidate` these act on `Session`, not the world — but unlike it their result
@@ -80,12 +105,19 @@ pub(super) async fn process_monitor_tool_result(
             },
         ),
         READ_PROCESS => Some(match handle() {
-            Some(h) => {
-                match shared.bg_read_since(h, call.input.get("cursor").and_then(Value::as_u64)) {
-                    Some(text) => RawResult::text(text),
-                    None => RawResult::error(format!("no background process {h}")),
+            Some(h) => match max_bytes_of(&call.input) {
+                Ok(max) => {
+                    match shared.bg_read_since(
+                        h,
+                        call.input.get("cursor").and_then(Value::as_u64),
+                        max,
+                    ) {
+                        Some(text) => RawResult::text(text),
+                        None => RawResult::error(format!("no background process {h}")),
+                    }
                 }
-            }
+                Err(message) => RawResult::error(message),
+            },
             None => RawResult::error("read_process requires a `handle`"),
         }),
         // `watch_process` registers and returns (docs/process-monitor.md) — it never waits.

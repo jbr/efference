@@ -98,7 +98,7 @@ fn handoff_flips_the_property_and_reads_span_the_whole_run() {
     s.push_chunk(id, b"pre-detach output\n");
     assert!(s.make_background(id), "the entry exists to flip");
     s.push_chunk(id, b"post-detach output\n");
-    let read = s.read_since(id, None).unwrap();
+    let read = s.read_since(id, None, None).unwrap();
     assert!(
         read.contains("pre-detach output") && read.contains("post-detach output"),
         "the flip keeps the capture — one stream across the handoff: {read}"
@@ -178,7 +178,7 @@ fn read_since_advances_a_cursor_and_reports_no_new() {
     let mut s = ProcessMonitor::new();
     let id = s.register_background("x".into(), None, None);
     s.push_chunk(id, b"hello world\n");
-    let first = s.read_since(id, None).unwrap();
+    let first = s.read_since(id, None, None).unwrap();
     assert!(first.contains("hello world"), "{first}");
     // Pull the cursor out of the footer and read again — nothing new.
     let cursor: u64 = first
@@ -189,13 +189,13 @@ fn read_since_advances_a_cursor_and_reports_no_new() {
         .parse()
         .unwrap();
     assert!(
-        s.read_since(id, Some(cursor))
+        s.read_since(id, Some(cursor), None)
             .unwrap()
             .contains("no new output")
     );
     // More output → only the delta comes back from that cursor.
     s.push_chunk(id, b"more\n");
-    let third = s.read_since(id, Some(cursor)).unwrap();
+    let third = s.read_since(id, Some(cursor), None).unwrap();
     assert!(
         third.contains("more") && !third.contains("hello"),
         "{third}"
@@ -204,7 +204,7 @@ fn read_since_advances_a_cursor_and_reports_no_new() {
 
 #[test]
 fn read_since_unknown_id_is_none() {
-    assert!(ProcessMonitor::new().read_since(99, None).is_none());
+    assert!(ProcessMonitor::new().read_since(99, None, None).is_none());
 }
 
 #[test]
@@ -450,7 +450,7 @@ fn agent_facing_reads_are_clean_and_the_capture_is_not() {
     let pinned = s.pin_snapshot(id).unwrap().1;
     assert!(pinned.ends_with("PASS suite\n 100%\ndocs"), "{pinned}");
 
-    let read = s.read_since(id, None).unwrap();
+    let read = s.read_since(id, None, None).unwrap();
     assert!(read.contains("PASS suite\n 100%\ndocs\n"), "{read}");
     assert!(!read.contains('\x1b') && !read.contains('\r'), "{read:?}");
 

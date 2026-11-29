@@ -48,17 +48,23 @@ static SCHEMAS: LazyLock<Vec<ToolDefinition>> = LazyLock::new(|| {
         json!({
             "type": "object",
             "properties": {
+                "cursor": { "type": "integer", "description": "Byte offset from a previous read_process result; omit to read the newest page of the retained output." },
                 "handle": { "type": "string", "description": "The process handle, e.g. \"p#3\"." },
-                "cursor": { "type": "integer", "description": "Byte offset from a previous read_process result; omit to start from the earliest retained output." }
+                "max_bytes": { "type": "integer", "description": "Byte limit for one read, at least 4 (one UTF-8 character) and up to 32768 (larger values are clamped); omit for the default page — at most 40 lines or 4096 bytes." }
             },
             "required": ["handle"]
         }),
     );
     read.description = Some(
-        "Read a background process's output. Returns everything from `cursor` (a byte \
-         offset returned by a previous read; omit to start from the earliest retained \
-         output) to the end, plus a new cursor to pass next time so you don't re-read \
-         what you've seen."
+        "Read a background process's output a page at a time. By default one read \
+         returns at most 40 lines or 4 KiB: with no cursor, the newest page of the \
+         retained output plus the cursor for following new output — and, if older \
+         output is still retained, the cursor to read it forward from; with a cursor, \
+         the next contiguous page after it plus the cursor just past it, so passing \
+         the cursor back pages through everything without gaps. `max_bytes` raises one \
+         read to a byte-only limit of at least 4 — one UTF-8 character — and up to \
+         32768. Output lost at the 256 KiB capture cap is counted and named, never \
+         skipped."
             .into(),
     );
     read.annotations = Some(read_only.clone());

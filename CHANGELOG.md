@@ -15,6 +15,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Changed
 
+- Process output reads now default to a short page, with a cursor for earlier retained output and an option for larger pages.
 - Failed model metadata lookups now point to `efference://models` for checking model IDs, without hiding the provider error.
 
 - The jev permission spotter counts more shell commands as reaching outside your path grants: paths inside loops, `if`/`case` blocks, subshells, functions and `$(…)`; `$HOME` written in quotes or braces; every path in a long command; and commands it cannot parse. A write into a read-only grant, by shell redirection or by `write`/`edit`, also counts as outside. A held call outside your grants is cleared only when you or a supervising agent asked for it.

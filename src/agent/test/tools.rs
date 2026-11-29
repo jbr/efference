@@ -1,7 +1,7 @@
 //! Tests for the advertised tool surface and the loop-owned tools.
 use super::*;
 
-use crate::record::names::tools::{CHECK_INBOX, CONSOLIDATE, WAIT, is_triage_tool};
+use crate::record::names::tools::{CHECK_INBOX, CONSOLIDATE, READ_PROCESS, WAIT, is_triage_tool};
 
 /// `tool_catalog` covers every name `tool_definitions` advertises — the gap
 /// review found: a catalog built from `Toolbox::tool_catalog` alone answered
@@ -134,6 +134,51 @@ async fn wait_wakes_when_a_turn_is_queued() {
     .expect("wait is a process monitor tool");
     assert!(!result.is_error, "{result:?}");
     assert_eq!(result.content, TURN_ARRIVED);
+    assert!(shared.kill_bg(&handle), "clean up the test process");
+}
+
+/// `read_process`'s `max_bytes`: a mistyped value is an error result that says so —
+/// not a silently ignored key — and a valid one reads through
+/// (docs/process-monitor.md).
+#[tokio::test(start_paused = true)]
+async fn read_process_validates_max_bytes_instead_of_ignoring_it() {
+    let (shared, _rx) = Session::in_memory();
+    let handle = shared
+        .spawn_background("sleep 5".into(), None)
+        .expect("spawn");
+    let read_with = |max: Value| {
+        ToolCall::new(
+            READ_PROCESS,
+            "toolu_r",
+            serde_json::json!({ "handle": handle.as_str(), "max_bytes": max }),
+        )
+    };
+    // 1–3 are rejected too, not clamped: the smallest byte limit a read honors
+    // without exceeding it is one UTF-8 character.
+    for bad in [
+        serde_json::json!(0),
+        serde_json::json!(1),
+        serde_json::json!(3),
+        serde_json::json!(-1),
+        serde_json::json!("big"),
+    ] {
+        let result = process_monitor_tool_result(&shared, &read_with(bad.clone()))
+            .await
+            .expect("read_process is a process monitor tool");
+        assert!(result.is_error, "{bad}: {result:?}");
+        assert!(
+            result.content.contains("max_bytes"),
+            "the error names the field: {result:?}"
+        );
+    }
+    let good = process_monitor_tool_result(&shared, &read_with(serde_json::json!(100)))
+        .await
+        .expect("read_process is a process monitor tool");
+    assert!(!good.is_error, "{good:?}");
+    assert!(
+        good.content.contains(handle.as_str()),
+        "the read answers for the process: {good:?}"
+    );
     assert!(shared.kill_bg(&handle), "clean up the test process");
 }
 

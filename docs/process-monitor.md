@@ -329,9 +329,9 @@ loop). This is awareness that arrives *while the model is doing something else*.
 The command and tail are captured output that never passes through the log, so
 `Session::bg_snapshot` applies the session's masker to both ([env.md](env.md)).
 
-**Directed** — `list_processes` and `read_process(handle, cursor)` are normal read
-tools whose results undergo the normal triage: the model reaching for a process on
-purpose. The directed `list_processes` view includes muted processes (annotated),
+**Directed** — `list_processes` and `read_process(handle, cursor, max_bytes)` are normal
+read tools whose results undergo the normal triage: the model reaching for a process
+on purpose. The directed `list_processes` view includes muted processes (annotated),
 because the model asked explicitly — the ambient auto-show hides muted processes.
 This retires the `bash(echo "")` antipattern (issuing a no-op to trip a triage just
 to see notifications). The missing piece was a *direct projection*, not another poll
@@ -416,7 +416,8 @@ open until one arrives.
 same, the approval gate is the same; the loop registers the child in the `ProcessMonitor`
 instead of awaiting it and returns the `p#<id>` handle immediately.
 
-The process monitor verbs: `list_processes`, `read_process(handle, cursor)`,
+The process monitor verbs: `list_processes`, `read_process(handle, cursor, max_bytes)`
+([paging](#paging)),
 `kill_process(handle)`, `watch_process(handle, pattern)` ([watches](#watches)),
 `check_inbox` (surface pending inbox notifications on demand), and `wait()` (block
 until the next notification or queued turn and return the pending notifications, or the
@@ -528,15 +529,47 @@ notification is what arrives instead.
 
 Each process has one bounded append buffer (`BUFFER_CAP` bytes). When the cap is
 exceeded, the oldest bytes are dropped from the front and the count of dropped bytes
-is recorded in `dropped`. No truncation is ever silent: the tail text and
-`read_since` results both surface a breadcrumb — "… [N earlier bytes dropped at the
-cap]" — when content has been lost.
+is recorded in `dropped`. No truncation is ever silent: the tail text and the paged
+`read_process` read both surface a breadcrumb when content has been lost.
 
-The ring tail and the `read_since` cursor are two views of the same buffer. The
+The ring tail and the `read_process` cursor are two views of the same buffer. The
 cursor is a byte offset into the *logical* stream (total bytes ever received,
-including dropped). `read_since` clamps reads to what is still retained, reports any
-bytes lost before the cursor, and returns a new cursor so the model pays only for
-the delta on subsequent reads.
+including dropped); reads clamp to what is still retained, report the bytes lost
+before the cursor, and return a new cursor.
+
+### Paging
+
+`read_process` pages; it does not drain the capture. A default read returns at most
+**40 lines or 4 KiB, whichever comes first**, counting any partial line. An explicit
+`max_bytes` replaces both limits with one byte limit of at least **4** — one UTF-8
+character, the smallest limit a read can honor without exceeding it — and up to
+**32 KiB** (larger values are clamped; smaller ones and mistyped values are error
+results that name the field, not silently ignored keys).
+Without a cursor the read returns the **newest** page of the retained output — the
+recent tail a handle-only check wants — plus the cursor for following new output; if
+older output is still retained, the result says so and names the cursor to read it
+forward from. With a cursor the read returns the **next contiguous page** after it
+and a cursor just past the page — the end of the stream only when the page reaches
+it — and says when more follows. Chained cursor reads therefore cover the stream
+without gaps and without re-reading.
+
+Both limits apply to the process's bytes as written — escapes and carriage returns
+included — because cursors are offsets in that stream, not in the cleaned text the
+result shows ([terminal formatting](#terminal-formatting)). Page edges fall on
+character boundaries, so paging never splits a character: a cut inside one backs up
+to include it whole, and a hand-supplied cursor sitting inside one rounds forward
+past that character's tail, which stays intact at the boundary a page earlier.
+Invalid bytes in the stream decode to replacement characters in place — the valid
+output after them is never skipped.
+
+Loss and paging are distinct: bytes dropped at the cap are gone; a read whose start
+sits before them counts what it cannot show in a breadcrumb. Bytes still retained
+are always reachable by paging forward from the cursor the result names. The
+status — running, with its idle time, or exited — stays visible even on a read with
+no output. The structured core is `ProcessMonitor::read_page`; the whole-window
+read `ProcessMonitor::read_output`, which is not paged, is what
+`GET /processes/:id/output` serves ([control-api.md](control-api.md)) — its reader
+is a client rendering a capture, and the capture is already bounded at the cap.
 
 ## Terminal formatting
 
