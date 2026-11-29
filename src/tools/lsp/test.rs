@@ -151,3 +151,20 @@ async fn the_servers_stop_when_the_shutdown_begins_and_hold_its_completion() {
         "the stop ran before the shutdown completed"
     );
 }
+
+/// A project's own `structural.toml` patterns are kept, and efference's session directories
+/// are added after them, unanchored so a session dir below the project root matches too.
+#[test]
+fn the_workspace_config_adds_the_session_base_to_the_projects_own_patterns() {
+    let dir = crate::platform::testing::temp_dir("lsp-workspace-config");
+    let bare = workspace_config(dir.path()).unwrap();
+    assert_eq!(bare.ignore, [".efference/"]);
+
+    std::fs::write(
+        dir.path().join("structural.toml"),
+        "ignore = [\"/fixtures/large/\"]\n",
+    )
+    .unwrap();
+    let configured = workspace_config(dir.path()).unwrap();
+    assert_eq!(configured.ignore, ["/fixtures/large/", ".efference/"]);
+}

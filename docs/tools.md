@@ -870,8 +870,19 @@ project root, with its own servers, as it has its own build directory.
 - **Operator events.** A server that would not start, a fallback, a language nothing
   serves, a server released, a watch lost: structural pushes these to an operator sink,
   which logs them at info.
+- **Server output.** What a language server writes to its stderr is piped by structural
+  and handed to a server-log sink, one line at a time, with the server's name and
+  workspace root; efference logs each line at `trace`, so the host's log shows it only
+  under `RUST_LOG=efference::tools::lsp=trace`.
 - **Configuration.** Each workspace reads `structural.toml` at its project root, or runs
-  structural's built-in servers when there is none.
+  structural's built-in servers when there is none. efference's config source
+  (`lsp::workspace_config`) adds one `ignore` pattern, `.efference/`, unanchored because a
+  session directory sits under the working directory the session started in, which may be
+  below the project root. Every structural walk skips what the pattern matches (as it skips
+  hidden and git-ignored directories), and rust-analyzer is told the skipped directories as
+  `files.excludeDirs`: its macOS watcher otherwise re-creates its FSEvents stream once per
+  symlinked directory, and the pnpm `node_modules` in session worktrees under `.efference/`
+  had it at 92% CPU for over 27 minutes.
 
 ## Connected providers: user-declared MCP servers
 

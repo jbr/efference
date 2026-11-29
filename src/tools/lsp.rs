@@ -3,6 +3,7 @@
 //! shares among its sessions.
 
 use super::*;
+use std::path::Path;
 use std::sync::Arc;
 
 use structural_lsp::host::AgentId;
@@ -10,6 +11,7 @@ use structural_lsp::session::Session;
 use structural_lsp::tools::Tools;
 
 use crate::record::names::tools::{LSP_NAMESPACE, NAMESPACE_SEPARATOR};
+use crate::record::session_dir::SESSION_BASE;
 
 /// The host-wide language-server host: its workspaces are keyed by project root, so the
 /// sessions in one project share one set of servers.
@@ -118,7 +120,23 @@ const REAP_BOUND: std::time::Duration = std::time::Duration::from_secs(2);
 /// The host's language servers, reporting to the log. Constructing them starts nothing:
 /// a workspace and its servers start when a session binds.
 pub fn language_servers() -> Arc<LanguageServers> {
-    Arc::new(LanguageServers::new().with_operator(Arc::new(LogOperator)))
+    Arc::new(
+        LanguageServers::new()
+            .with_operator(Arc::new(LogOperator))
+            .with_server_log(Arc::new(LogServerLines))
+            .with_config_source(workspace_config),
+    )
+}
+
+/// A workspace's configuration: its `structural.toml`, plus one `ignore` pattern for
+/// efference's own session directories. Those sit under whatever working directory a session
+/// started in, so the pattern matches them at any depth. structural skips hidden
+/// directories already; the pattern states efference's own fact rather than relying on that
+/// rule (docs/tools.md).
+fn workspace_config(root: &Path) -> anyhow::Result<structural_lsp::config::Config> {
+    let mut config = structural_lsp::config::Config::load(root)?;
+    config.ignore.push(format!("{SESSION_BASE}/"));
+    Ok(config)
 }
 
 /// Stop `servers` when `swansong` begins shutting down, and hold `swansong`'s completion
@@ -171,6 +189,17 @@ struct LogOperator;
 impl structural_lsp::operator::Operator for LogOperator {
     fn event(&self, event: &structural_lsp::operator::Event) {
         log::info!("{event}");
+    }
+}
+
+/// What the language servers write to their stderr, at `trace`: a server's own log is
+/// diagnostics for whoever is debugging that server, so the host's log shows it only when
+/// asked to, with `RUST_LOG=efference::tools::lsp=trace` (docs/tools.md).
+struct LogServerLines;
+
+impl structural_lsp::lsp::server_log::ServerLog for LogServerLines {
+    fn line(&self, line: &structural_lsp::lsp::server_log::ServerLine<'_>) {
+        log::trace!("{} ({}): {}", line.server, line.root.display(), line.text);
     }
 }
 

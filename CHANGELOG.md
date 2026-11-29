@@ -20,6 +20,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Fixed
 
+- rust-analyzer no longer runs at full CPU for tens of minutes in a project with a pnpm `node_modules` or session worktrees, printing `unable to start FSEvent stream`. The language servers now leave out directories that git ignores, hidden directories and efference's session directories.
+- Language servers' own log lines no longer appear in the host's log by default; `RUST_LOG=efference::tools::lsp=trace` shows them.
 - Stopping the host with Ctrl-C, pressed once or twice, or by closing its terminal no longer leaves language servers such as rust-analyzer running after it exits; they stop as soon as the shutdown begins, within a couple of seconds.
 - The web transcript’s floating latest button now uses the same typeface as its prose.
 

@@ -5154,12 +5154,13 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "structural-lsp"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64f3329185f4571ee3601e965d6a6a06cba30ea0e3c639185bcaf184d47044e5"
+checksum = "675dea698026b8fd7424c71b7e7cc2ff2532d3e410294960740e4e5ff0f60e78"
 dependencies = [
  "anyhow",
  "clap",
+ "ignore",
  "libc",
  "lsp-types",
  "mcplease",
