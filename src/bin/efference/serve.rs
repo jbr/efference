@@ -374,6 +374,24 @@ pub(crate) async fn spotter_check(args: dev::SpotterArgs) -> CliResult {
     Ok(())
 }
 
+/// The host this process serves: built over the launch's inference registry and
+/// environment, with the in-session control mounts installed before anything can
+/// boot a session (docs/tools.md, docs/rooms.md). Both `serve` and the startup test
+/// build the host through this function, so the test asserts what startup installs
+/// rather than a mount of its own.
+fn constructed_host(
+    inference: efference::inference::InferenceRegistry,
+    host_env: efference::config::env_table::EnvSnapshot,
+) -> std::sync::Arc<efference::host::Host> {
+    let host = efference::host::Host::new(inference, host_env);
+    // The `agents__*` verbs a hosted session's toolbox mounts, which the host does not name
+    // (docs/tools.md): installed before anything below can boot a session.
+    host.set_session_control(efference::clients::control_tools::in_session_server);
+    // The `rooms__*` verbs, always present, built the same way (docs/rooms.md).
+    host.set_room_control(efference::clients::control_tools::in_session_rooms_server);
+    host
+}
+
 /// `efference --host`: a hosting process with no sessions until `POST /sessions`.
 /// Binds the user's host socket, `~/.efference/host.sock`, which every client
 /// addresses; `socket` (`--socket`) binds elsewhere, and clients reach that host
@@ -454,12 +472,7 @@ pub(crate) async fn host(flags: HostFlags, bind: Option<String>) -> CliResult {
     }
     // The snapshot the registry read is also the baseline a session created without an
     // environment of its own inherits (docs/env.md).
-    let host = efference::host::Host::new(inference, host_env);
-    // The `agents__*` verbs a hosted session's toolbox mounts, which the host does not name
-    // (docs/tools.md): installed before anything below can boot a session.
-    host.set_session_control(efference::clients::control_tools::in_session_server);
-    // The `rooms__*` verbs, always present, built the same way (docs/rooms.md).
-    host.set_room_control(efference::clients::control_tools::in_session_rooms_server);
+    let host = constructed_host(inference, host_env);
     // Only with the user's answer: a configuration without one never checks
     // (docs/update-check.md). An island is a host like any other here.
     if efference::config::user_config::UpdatesConfig::load(Path::new(&home))?.check {
@@ -519,3 +532,6 @@ fn refuse_broken_connections(
     message.push_str("run `efference setup` to repair one, or to disable it and start without it");
     Err(message.into())
 }
+
+#[cfg(test)]
+mod test;

@@ -20,8 +20,9 @@ impl Host {
 
     /// The in-session server for the session `caller` (docs/tools.md): built over this
     /// host with `caller` as the identity its calls carry. `None` when no mount was
-    /// installed.
-    pub(crate) fn session_control_server(
+    /// installed. Public because the process serving the host reads it too — the
+    /// startup test asserts what it installs through it.
+    pub fn session_control_server(
         self: &Arc<Self>,
         caller: &str,
     ) -> Option<Box<dyn ControlServer>> {
