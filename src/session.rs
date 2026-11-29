@@ -37,7 +37,7 @@ use crate::record::log::{
 };
 use crate::record::persist::Log;
 use crate::record::project::{
-    ApiMessage, ImagePlacement, Retention, WireTurn, project_semantic, project_with,
+    ApiMessage, ImagePlacement, Retention, RetentionFold, WireTurn, project_semantic, project_with,
 };
 use crate::tools::Interrupt;
 use crate::tools::process_monitor::{BgView, ProcessMonitor};
@@ -299,9 +299,9 @@ pub struct Session {
     /// log behind a cursor rather than accumulated at the append sites. Unlike the
     /// transport telemetry above this is **derived from the canonical record**, so a
     /// resumed session reports the whole session's ratio instead of restarting at
-    /// zero. The fold is monotone (a result's `wire` is fixed at append), so the
-    /// cursor never needs invalidating — see [`Session::retention`].
-    retention: Mutex<(usize, Retention)>,
+    /// zero. [`RetentionFold`] holds the cursor and the state for resolving verdicts
+    /// as the projection does — see [`Session::retention`].
+    retention: Mutex<RetentionFold>,
     /// The selected model's capabilities, fetched from the provider's metadata
     /// endpoint at boot (a required boot step — docs/transport.md) and set once
     /// via [`Session::set_capabilities`]. `None` only in tests and offline verbs
@@ -549,13 +549,7 @@ impl Session {
     pub fn retention(&self) -> Retention {
         let log = self.log.lock().unwrap();
         let entries = log.entries();
-        let mut cell = self.retention.lock().unwrap();
-        let (cursor, retention) = &mut *cell;
-        if let Some(fresh) = entries.get(*cursor..) {
-            retention.fold_all(fresh, entries);
-            *cursor = entries.len();
-        }
-        *retention
+        self.retention.lock().unwrap().advance(entries)
     }
 
     /// Arm session cost telemetry (docs/transport.md): every recorded request

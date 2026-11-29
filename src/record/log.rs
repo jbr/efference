@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::record::names::tools::INTENT;
 
 mod curation;
-pub use curation::result_verdicts;
+pub use curation::{AwaitingVerdicts, result_verdicts};
 
 mod approval;
 mod assistant;

@@ -6,11 +6,21 @@
 //! "kept".
 //!
 //! A result's verdict is not always on the result: a result awaiting its triage
-//! carries [`WireState::Pending`] until the [`Payload::ResultVerdict`] entry
-//! that decides it (docs/triage.md). The fold counts a result from whichever
-//! of the two carries a final wire — its own entry or the verdict naming it — the
-//! same resolution [`project`](crate::record::project::project) makes, so the ratio
-//! counts each result once whichever shape wrote it.
+//! has [`WireState::Pending`] until a [`Payload::ResultVerdict`] entry
+//! is appended for it (docs/triage.md). The fold counts a result from whichever
+//! of the two carries a final wire — its own entry or the verdict naming it.
+//!
+//! **The fold resolves a result as [`project`](crate::record::project::project) does,
+//! and takes both rules from the code the projection runs** (docs/log-and-projection.md):
+//!
+//! - *First verdict wins.* [`AwaitingVerdicts`], the state behind
+//!   [`result_verdicts`](crate::record::log::result_verdicts), determines which verdict
+//!   entry applies to a result; a later verdict for the same result is not counted.
+//! - *Rolled-back spans are absent.* A result in a span a [`Payload::Resumed`] entry
+//!   skipped ([`skipped_seqs`]) is not counted, whichever wire it carries.
+//!
+//! So each result is counted at most once, whichever shape wrote it and whatever the
+//! log holds, and the ratio is computed over the results the wire contains.
 //!
 //! **Withheld results are not low retention.** A [`WireState::TriageFailed`] result
 //! retained nothing because nothing was *recorded* (docs/triage.md), not
@@ -18,13 +28,19 @@
 //! read as excellent compression. It counts as [`Retention::withheld`] instead, and
 //! stays out of both sides of the ratio.
 //!
-//! The fold is **monotone**: the log is append-only, and a result is counted once —
-//! by its own entry when that carries a final wire, otherwise by the verdict that
-//! names it — so a caller may consume entries incrementally from a cursor and never
-//! needs to invalidate what it already folded.
+//! [`RetentionFold`] consumes the log from a cursor, so a caller polling a growing log
+//! folds only the entries appended since its last call. The decided-verdict state it
+//! keeps is the only thing carried between calls. The skipped set is computed when the
+//! fold first reads a [`Payload::Resumed`] entry and held from then on; the next
+//! `Resumed` entry to arrive restarts the fold from the start of the log, since it can
+//! skip entries already counted. Both are one pass over the log when they happen —
+//! `Resumed` is written when a session resumes (docs/resumption.md), not in steady
+//! state — and neither adds work to a poll that appended no `Resumed`.
 
-use super::selection;
-use crate::record::log::{LogEntry, Payload, RawResult, WireState};
+use std::collections::HashSet;
+
+use super::{selection, skipped_seqs};
+use crate::record::log::{AwaitingVerdicts, LogEntry, Payload, RawResult, Seq, WireState};
 
 /// Lines kept vs. lines triage was shown, plus the count of results whose output was
 /// withheld outright. Cumulative over some span of the log.
@@ -46,34 +62,9 @@ pub struct Retention {
 }
 
 impl Retention {
-    /// Fold one log entry. Entries that aren't a result or a verdict about one, and
-    /// results still projecting raw (untriaged — the tail, before its triage runs),
-    /// contribute nothing. `log` is the whole log: a verdict is counted against the
-    /// bytes at the result's own address, which is the one thing it does not carry.
-    pub fn fold(&mut self, entry: &LogEntry, log: &[LogEntry]) {
-        match &entry.payload {
-            Payload::ToolResult { raw, wire, .. } => self.count(raw, wire),
-            Payload::ResultVerdict { for_result, wire } => {
-                // A verdict decides a captured result, and is ignored for one that
-                // already carries a final wire — as projection ignores it
-                // (docs/log-and-projection.md), so a result is counted once.
-                if let Some(raw) = awaiting_verdict(log, *for_result) {
-                    self.count(raw, wire);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// Fold a whole span of entries.
-    pub fn fold_all<'e>(
-        &mut self,
-        entries: impl IntoIterator<Item = &'e LogEntry>,
-        log: &[LogEntry],
-    ) {
-        for entry in entries {
-            self.fold(entry, log);
-        }
+    /// The retention of a whole log, in one pass.
+    pub fn of(log: &[LogEntry]) -> Self {
+        RetentionFold::default().advance(log)
     }
 
     /// Kept as a fraction of shown, or `None` before the first triaged result —
@@ -106,15 +97,68 @@ impl Retention {
     }
 }
 
-/// The bytes captured at `seq`, while that result is still waiting for its verdict —
-/// where a `seq` is the result's own address in the log (docs/README.md).
-fn awaiting_verdict(log: &[LogEntry], seq: u64) -> Option<&RawResult> {
-    match log.get(seq as usize)?.payload {
-        Payload::ToolResult {
-            wire: WireState::Pending,
-            ref raw,
-            ..
-        } => Some(raw),
+/// Incremental [`Retention`] over a growing log: the totals so far, a cursor into the
+/// log, and the state that resolves verdicts and rolled-back spans as the projection
+/// does (docs/log-and-projection.md). `RetentionFold::default()` is the fold of an
+/// empty log.
+#[derive(Debug, Default)]
+pub struct RetentionFold {
+    totals: Retention,
+    /// Entries before this index are folded into `totals`.
+    cursor: usize,
+    awaiting: AwaitingVerdicts,
+    /// The seqs [`Payload::Resumed`] entries rolled back, over `log[..cursor]`.
+    skipped: HashSet<Seq>,
+}
+
+impl RetentionFold {
+    /// Fold the entries of `log` appended since the previous call and return the totals.
+    /// `log` is the whole log, from its first entry: a verdict is counted against the
+    /// bytes at its result's own address, which the verdict does not contain. The result
+    /// is the same as [`Retention::of`] over `log`, however the log was split across calls.
+    pub fn advance(&mut self, log: &[LogEntry]) -> Retention {
+        let fresh = log.get(self.cursor..);
+        let rolled_back = fresh.is_none_or(|fresh| {
+            fresh
+                .iter()
+                .any(|entry| matches!(entry.payload, Payload::Resumed(_)))
+        });
+        if rolled_back {
+            *self = Self {
+                skipped: skipped_seqs(log),
+                ..Self::default()
+            };
+        }
+        for entry in &log[self.cursor..] {
+            self.take(entry, log);
+        }
+        self.cursor = log.len();
+        self.totals
+    }
+
+    fn take(&mut self, entry: &LogEntry, log: &[LogEntry]) {
+        let decided = self.awaiting.observe(entry);
+        match &entry.payload {
+            Payload::ToolResult { raw, wire, .. } if !self.skipped.contains(&entry.seq) => {
+                self.totals.count(raw, wire);
+            }
+            Payload::ResultVerdict { wire, .. } => {
+                if let Some(seq) = decided.filter(|seq| !self.skipped.contains(seq))
+                    && let Some(raw) = captured_at(log, seq)
+                {
+                    self.totals.count(raw, wire);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The bytes of the tool result at `seq` — where a `seq` is the result's own address in
+/// the log (docs/README.md).
+fn captured_at(log: &[LogEntry], seq: Seq) -> Option<&RawResult> {
+    match &log.get(seq as usize)?.payload {
+        Payload::ToolResult { raw, .. } => Some(raw),
         _ => None,
     }
 }

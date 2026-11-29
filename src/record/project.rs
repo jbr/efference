@@ -213,7 +213,7 @@ pub use render::{
     INTENT_FEEDBACK_LEAD, Selection, render_interruption, render_resumed, render_triage_failure,
     render_triaged, selection,
 };
-pub use retention::Retention;
+pub use retention::{Retention, RetentionFold};
 pub use wire::{
     ApiBlock, ApiMessage, BreakpointPlacement, CacheControl, ImageSource, ResultBlock, Role,
     ToolResultContent, place_trailing_cache_breakpoint,

@@ -702,19 +702,27 @@ and a count of results whose output a failed triage withheld. `GET /state` repor
 `usage.retention` and the TUI session drawer renders it as `kept  55% · 13k/24k lines`
 ([tui.md](tui.md)).
 
-Two properties make the fold the cheap kind. It counts each result once, from
+Three properties make the fold the cheap kind. It counts each result once, from
 whichever entry contains its final wire — the `ToolResult` itself for a result logged
 with its verdict, or the `ResultVerdict` naming a captured one, looked up by `seq`
 (an index) for the bytes — and resolves the verdict through the same `selection` the
 transcript renders from, rather than becoming a second definition of "kept" that can
-drift from what the gutter shows. Its rule for which verdict counts mirrors
-`log::result_verdicts` rather than calling it, because rebuilding that map per entry
-would cost the cursor its point; the two move together. And it is **monotone**: the log
-is append-only and a verdict is never revised, so a caller folds from a cursor and
-never invalidates. The daemon keeps that cursor, which
-is why a resumed session reports the whole session's ratio instead of restarting at
-zero — this is derived from the canonical record, unlike the transport telemetry beside
-it in STATS.
+drift from what the gutter shows.
+
+It resolves results as the projection does, with the projection's own code. The state
+behind `log::result_verdicts` (`AwaitingVerdicts`) is what the fold consults, one entry
+at a time, so the first final verdict for a result wins and a later one is not counted
+again; and a result inside a span a `Resumed` entry rolled back (`skipped_seqs`) is not
+counted. A log that holds a duplicate verdict or a rolled-back result therefore gives
+the same totals as the wire it projects to.
+
+And it is incremental. `RetentionFold` consumes the log from a cursor, so a poll folds
+only what was appended since the last one, and the daemon keeps that cursor — which is
+why a resumed session reports the whole session's ratio instead of restarting at zero.
+This is derived from the canonical record, unlike the transport telemetry beside it in
+STATS. The skipped set is computed when the fold first reads a `Resumed` entry; one
+that arrives after entries were already counted restarts the fold from the first entry,
+once. `Resumed` is written when a session resumes, so a steady-state poll does neither.
 
 A withheld result is **not** low retention. It retained nothing because nothing was
 recorded, so folding it into the ratio would make a failing triage read as excellent

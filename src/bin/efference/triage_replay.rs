@@ -340,8 +340,11 @@ async fn replayed_triager<'a>(
     model: &'a str,
 ) -> Result<(Triager, &'a str), CliError> {
     match inference.triage() {
-        // The flags' override wins when given; otherwise the shape resolves from the
-        // session's own triage choice, as a live boot would resolve it.
+        // `inference` is resolved from the `--triage-*` flags alone (the recorded
+        // session's own triage choice is never passed to `resolve`), so a separate triage
+        // exists only when the flags gave one, and `triage_model` is then always `Some`:
+        // the flags' value is the one used. The `unwrap_or` is a fallback to the
+        // resolved copy of that same choice, not a second source.
         Some((_, mut triage_endpoint, resolved)) => {
             let t = triage_model.unwrap_or(resolved);
             triage_endpoint.session_id = session_id.map(str::to_string);
