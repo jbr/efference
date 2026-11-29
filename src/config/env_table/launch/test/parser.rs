@@ -103,6 +103,80 @@ async fn a_record_without_an_equals_sign_is_rejected() {
 }
 
 #[tokio::test]
+async fn a_name_with_a_newline_is_rejected_as_startup_chatter() {
+    // The October 27 repro: `.zshrc` echoes a greeting, then `env -0` writes its
+    // records. The greeting's line break joins it to the first name, so the
+    // launch would otherwise drop that variable (`SHELL` here) without a word.
+    let cwd = Scratch::new("parser-chatter");
+    let hook = vec![
+        "/bin/sh".to_string(),
+        "-c".to_string(),
+        // printf decodes \n and \000; the greeting has no delimiter of its own.
+        "printf 'welcome back\\nSHELL=/bin/zsh\\000'".to_string(),
+    ];
+
+    let error = launch(cwd.path(), Some(&hook), &host_env(&[]))
+        .await
+        .expect_err("a name carrying a newline is printed text, not a variable");
+
+    assert!(
+        matches!(&error, LaunchError::NameHasNewline { record: 1, .. }),
+        "expected the first record rejected for its name, got {error:?}",
+    );
+    let text = error.to_string();
+    assert!(
+        text.contains("record 1"),
+        "the position is reported: {text}"
+    );
+    assert!(
+        text.contains("startup") || text.contains("stdout"),
+        "the diagnostic points at a shell printing before the dump: {text}",
+    );
+}
+
+#[tokio::test]
+async fn a_newline_in_a_name_is_rejected_without_quoting_the_record() {
+    // The diagnostic reaches a log and an API response; the record before the
+    // `=` is the printed line, whose contents stay out of the message.
+    let cwd = Scratch::new("parser-chatter-secret");
+    let hook = vec![
+        "/bin/sh".to_string(),
+        "-c".to_string(),
+        "printf 'hunter2\\nPATH=/private/example-value\\000'".to_string(),
+    ];
+
+    let error = launch(cwd.path(), Some(&hook), &host_env(&[]))
+        .await
+        .expect_err("the name carries a newline");
+
+    let text = error.to_string();
+    assert!(
+        !text.contains("hunter2") && !text.contains("/private/example-value"),
+        "a newline-in-name diagnostic must not quote the name or its value: {text}",
+    );
+}
+
+#[tokio::test]
+async fn a_multiline_value_is_still_accepted() {
+    // The rejection is scoped to a newline in the *name*: a value that spans
+    // lines (a private key, a colored prompt) is legal and must parse whole.
+    let cwd = Scratch::new("parser-chatter-value");
+    let hook = dumping_hook("SHELL=/bin/zsh\\000PROMPT=a\\nb\\000");
+
+    let established = launch(cwd.path(), Some(&hook), &host_env(&[]))
+        .await
+        .expect("a newline belongs to the value, not the name");
+
+    assert_eq!(
+        entries(&established),
+        BTreeMap::from([
+            ("SHELL".to_string(), "/bin/zsh".to_string()),
+            ("PROMPT".to_string(), "a\nb".to_string()),
+        ]),
+    );
+}
+
+#[tokio::test]
 async fn a_byte_that_is_not_utf8_is_rejected() {
     let cwd = Scratch::new("parser-not-utf8");
     let hook = vec![

@@ -163,13 +163,15 @@ env_hook = ["nu", "-l", "-c", "^env -0"]         # Nushell
 
 A login zsh reads `.zshenv`, `.zprofile`, and `.zlogin`, but not `.zshrc`, which is read
 only by an interactive shell; to include it, add `-i`. Anything a startup file prints is
-read as part of the environment and garbles it, which is likelier with `-i`. This form
-sends the shell's own output away and only the environment back:
+read as part of the environment, which is likelier with `-i`: a printed line runs into the
+name of the record it lands in, and because a name cannot span lines the launch is refused
+with a message that names the record and points at a shell printing before the dump. This
+form sends the shell's own output away and only the environment back:
 
 ```toml
 env_hook = ["/bin/sh", "-c", "exec /bin/zsh -l -i -c 'env -0 >&3' 3>&1 >/dev/null"]
 ```
-<!-- src: zsh(1) STARTUP/SHUTDOWN FILES; checked 2026-10-27: a .zshrc that echoes a line left the first record named "welcome back\nSHELL" with the plain form, and no stray record with the fd 3 form; src/config/env_table/snapshot.rs::EnvSnapshot::new (a name with a newline is accepted) -->
+<!-- src: zsh(1) STARTUP/SHUTDOWN FILES; checked 2026-10-27: a .zshrc that echoes a line left the first record named "welcome back\nSHELL" with the plain form, and no stray record with the fd 3 form; src/config/env_table/launch.rs::parse (a name with a newline is refused, naming the record) -->
 
 A login shell can also start one of the tools above when the host's `PATH` lacks it:
 
@@ -298,6 +300,8 @@ The hook has 30 seconds, and its output may be at most 1 MiB. Past either limit,
 exits with a nonzero status or prints something that is not an environment, the session
 does not start, and nothing falls back to the host's environment. The last record must end
 with a NUL byte, since output that stops partway through a record is what a cut-off write
-looks like. A hook that fails or runs out of time is stopped together with the programs
-it started. An empty list, `env_hook = []`, is refused rather than read as "no hook".
-<!-- src: src/config/env_table/launch.rs::HOOK_TIMEOUT, HOOK_OUTPUT_LIMIT, run_hook, LaunchError::Unterminated, ProcessGroup (killpg on every path but a clean success); src/config/user_config.rs::InferenceConfig::from_toml (empty argv) -->
+looks like. A name cannot span lines, so a startup file that printed before the dump is
+caught there — the record is refused rather than folded into the first variable's name. A
+hook that fails or runs out of time is stopped together with the programs it started. An
+empty list, `env_hook = []`, is refused rather than read as "no hook".
+<!-- src: src/config/env_table/launch.rs::HOOK_TIMEOUT, HOOK_OUTPUT_LIMIT, run_hook, LaunchError::Unterminated, LaunchError::NameHasNewline, ProcessGroup (killpg on every path but a clean success); src/config/user_config.rs::InferenceConfig::from_toml (empty argv) -->

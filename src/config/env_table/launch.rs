@@ -311,8 +311,11 @@ impl Drop for ProcessGroup {
 /// environment. Zero bytes with a successful exit is a valid empty environment,
 /// which is how a deliberately cleared baseline reports itself. Empty records
 /// between delimiters are skipped, which is what `env -0`'s trailing delimiter
-/// produces. [`EnvSnapshot::new`] validates the result, so the only checks here
-/// are the structure the delimiter scheme itself requires.
+/// produces. A record whose name contains a newline is refused: a shell startup
+/// file that printed to stdout before the dump merges its last line into the
+/// first name, so the record is chatter, not a variable. Beyond that
+/// [`EnvSnapshot::new`] validates the result, so the only other checks here are
+/// the structure the delimiter scheme itself requires.
 fn parse(raw: &[u8], program: &str) -> Result<EnvSnapshot, LaunchError> {
     if raw.is_empty() {
         return EnvSnapshot::new(BTreeMap::new()).map_err(|detail| LaunchError::Environment {
@@ -337,6 +340,15 @@ fn parse(raw: &[u8], program: &str) -> Result<EnvSnapshot, LaunchError> {
                 record: at,
             });
         };
+        // A newline in a name is not an environment record but startup chatter
+        // printed before the dump: the last printed line runs into the first
+        // real name, so the launch would silently drop that variable.
+        if record[..split].contains(&b'\n') {
+            return Err(LaunchError::NameHasNewline {
+                program: program.to_string(),
+                record: at,
+            });
+        }
         let name =
             std::str::from_utf8(&record[..split]).map_err(|_| LaunchError::RecordNotUtf8 {
                 program: program.to_string(),
@@ -393,6 +405,9 @@ pub enum LaunchError {
     Unterminated { program: String },
     /// A record carried no `=`, so it names no variable.
     RecordWithoutName { program: String, record: usize },
+    /// A record's name contained a newline, the mark of shell startup chatter
+    /// printed to stdout before the environment dump.
+    NameHasNewline { program: String, record: usize },
     /// A record's name or value was not valid UTF-8.
     RecordNotUtf8 {
         program: String,
@@ -447,6 +462,12 @@ impl std::fmt::Display for LaunchError {
                 f,
                 "env_hook `{program}` wrote record {record} of its environment \
                  without an `=`"
+            ),
+            Self::NameHasNewline { program, record } => write!(
+                f,
+                "env_hook `{program}` wrote record {record} of its environment with \
+                 a newline in its name, so a shell startup file may have printed to \
+                 stdout before the environment dump"
             ),
             Self::RecordNotUtf8 {
                 program,
