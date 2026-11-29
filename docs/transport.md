@@ -1661,7 +1661,9 @@ post somewhere other than the destination specified by the operator's environmen
 **The boot capability query.** Boot fetches the selected model's metadata
 from the provider before the daemon starts (`Endpoint::fetch_capabilities`,
 `api::provider`), and a failed lookup — network, non-2xx, missing fields —
-**aborts startup** with the URL and body in the message. The query is required
+**aborts startup** with the URL and body in the message, beside a pointer to the
+`efference://models` catalog for a caller checking the `connection/model`
+spelling. The query is required
 rather than best-effort because capability conditionals hang off the result
 and "unknown" would silently disable them; there is no offline mode to
 regress (boot already requires the live messages endpoint). Anthropic's metadata fetch uses

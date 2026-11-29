@@ -6,6 +6,7 @@ use crate::inference::testing::upstream::{Canned, ScriptedUpstream};
 use crate::record::session_dir::{LOG_NAME, SESSION_BASE};
 use std::path::Path;
 
+mod lookup;
 mod modes;
 
 /// [`crate::host::boot::prepare`] with the lock registry a host passes

@@ -2,6 +2,7 @@
 //! (docs/transport.md).
 
 use super::describe_window;
+use crate::config::guide::MODELS;
 use crate::inference::api::{Endpoint, Error, ModelCapabilities, UNKNOWN_OUTPUT_CAP};
 
 /// Look up the main model's capabilities and check the session's sampling
@@ -23,8 +24,13 @@ pub(super) async fn resolve_capabilities(
     let capabilities = match endpoint.fetch_capabilities(model, upstream).await {
         Ok(caps) => caps,
         Err(e) => {
+            // The lookup's own cause is kept verbatim. The catalog is offered as an
+            // optional next step rather than as a finding: the same lookup fails when a
+            // provider is unreachable, so a refusal at this line is not evidence that the
+            // model id is wrong (docs/model-catalog.md).
             return Err(format!(
-                "model metadata lookup for {model:?} on {} failed: {e}",
+                "model metadata lookup for {model:?} on {} failed: {e}; if the \
+                 `connection/model` spelling is in doubt, read `{MODELS}` for the exact slugs",
                 endpoint.provider.name()
             )
             .into());
