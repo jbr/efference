@@ -106,8 +106,14 @@ impl Drop for Interest {
 }
 
 /// How long [`shut_down`] waits for admitted calls and graceful server exits before it
-/// forces the servers.
-const FORCE_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+/// forces the servers. Each server's own grace is shorter and every server's runs at
+/// once, so this is reached only when a call is still busy with local work.
+const FORCE_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long [`force`] waits for the forced servers to be reaped. Killing a process
+/// group and reaping its leader takes milliseconds; this is the bound for a reaping
+/// thread stranded on a pipe.
+const REAP_BOUND: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The host's language servers, reporting to the log. Constructing them starts nothing:
 /// a workspace and its servers start when a session binds.
@@ -115,9 +121,24 @@ pub fn language_servers() -> Arc<LanguageServers> {
     Arc::new(LanguageServers::new().with_operator(Arc::new(LogOperator)))
 }
 
-/// Stop every language server `servers` started: close admission, wait on the blocking
-/// pool for admitted calls and every child's reaping, and force the servers when that takes
-/// longer than [`FORCE_AFTER`]. A forced call fails rather than answering partly.
+/// Stop `servers` when `swansong` begins shutting down, and hold `swansong`'s completion
+/// until they are reaped (docs/tools.md). The stop begins with the shutdown rather than
+/// after the sessions have ended: a call still running when it begins fails once its
+/// server has gone, instead of keeping its session, and so the host, waiting.
+pub fn stop_on_shutdown(swansong: &trillium_tokio::Swansong, servers: Arc<LanguageServers>) {
+    let reaped = swansong.guard();
+    let shutting_down = swansong.shutting_down();
+    tokio::spawn(async move {
+        shutting_down.await;
+        shut_down(servers).await;
+        drop(reaped);
+    });
+}
+
+/// Stop every language server `servers` started: close admission, which starts every
+/// server's graceful exit, wait on the blocking pool for admitted calls and every child's
+/// reaping, and force the servers when that takes longer than [`FORCE_AFTER`]. A forced
+/// call fails rather than answering partly.
 pub async fn shut_down(servers: Arc<LanguageServers>) {
     servers.request_shutdown();
     let wait = tokio::task::spawn_blocking({
@@ -129,6 +150,17 @@ pub async fn shut_down(servers: Arc<LanguageServers>) {
         log::warn!("language servers still stopping after {FORCE_AFTER:?}; forcing them");
         servers.force_shutdown();
         let _ = wait.await;
+    }
+}
+
+/// Kill every language server `servers` started without what is left of their grace,
+/// and wait up to [`REAP_BOUND`] for them to be reaped: the step before a process exits
+/// without unwinding, after which nothing would stop them (docs/tools.md).
+pub async fn force(servers: Arc<LanguageServers>) {
+    servers.force_shutdown();
+    let reaping = tokio::task::spawn_blocking(move || servers.wait_shutdown());
+    if tokio::time::timeout(REAP_BOUND, reaping).await.is_err() {
+        log::warn!("language servers not reaped after {REAP_BOUND:?}; exiting anyway");
     }
 }
 

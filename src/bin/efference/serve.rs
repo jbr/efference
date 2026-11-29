@@ -482,6 +482,9 @@ pub(crate) async fn host(flags: HostFlags, bind: Option<String>) -> CliResult {
     // file, so it never does.
     let titling = std::io::IsTerminal::is_terminal(&std::io::stdout())
         .then(|| tokio::spawn(std::sync::Arc::clone(&host).title_terminal(std::io::stdout())));
+    // The process's signals stop this host, its sessions and its language servers
+    // (docs/control-channel.md).
+    efference::listeners::signals::handle(&host)?;
     let served = efference::listeners::serve::serve_host(host, socket.clone(), bind).await;
     // The shutdown that ended the serve ends the titling, which puts back the
     // terminal title it found.

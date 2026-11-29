@@ -45,7 +45,10 @@ pub(crate) async fn serve_host_with_state(
         host.swansong()
             .interrupt(crate::host::rooms::expiry_sweep(Arc::downgrade(&host))),
     );
-    let served = match bind_listeners(&host, &socket, bind, state).await {
+    // The language servers stop when the shutdown begins, alongside the sessions, and
+    // the shutdown completes only once they are reaped (docs/tools.md).
+    crate::tools::lsp::stop_on_shutdown(host.swansong(), Arc::clone(host.language_servers()));
+    match bind_listeners(&host, &socket, bind, state).await {
         Ok((control, _web)) => {
             // The listener's shutdown completes only when every session's teardown
             // guard has dropped: the runtimes are children of the same `Swansong`.
@@ -56,11 +59,7 @@ pub(crate) async fn serve_host_with_state(
             host.swansong().shut_down().await;
             Err(e)
         }
-    };
-    // Every session has released its binding by now; this reaps what is still starting
-    // or running (docs/tools.md).
-    crate::tools::lsp::shut_down(Arc::clone(host.language_servers())).await;
-    served
+    }
 }
 
 /// Bind and spawn the control socket's server, then the TCP listener's when there is a
@@ -83,9 +82,12 @@ async fn bind_listeners(
     }
     let web = bind.map(|bind| tcp::arm(bind, state));
     let web_auth = web.as_ref().map(|(auth, _)| Arc::clone(auth));
+    // The process's signals are the binary's to handle (`listeners::signals`): a host
+    // owns children that trillium's own handler would exit without stopping.
     let server = trillium_tokio::config()
         .with_swansong(host.swansong().clone())
         .with_shared_state(Arc::clone(host))
+        .without_signals()
         .listeners()
         .bind_uds(socket)
         .map_err(|e| -> Error { format!("failed to bind {}: {e}", socket.display()).into() })?

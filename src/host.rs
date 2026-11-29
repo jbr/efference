@@ -173,7 +173,8 @@ pub struct Host {
     /// The language servers behind the `lsp` built-ins (docs/tools.md). Workspaces are
     /// keyed by project root, so the sessions in one project share one set of servers;
     /// each session's binding releases its interest when its toolbox drops, and
-    /// [`serve_host`](crate::listeners::serve::serve_host) stops what remains after the sessions have ended.
+    /// [`serve_host`](crate::listeners::serve::serve_host) stops them all when the host's
+    /// shutdown begins.
     language_servers: Arc<crate::tools::lsp::LanguageServers>,
     /// The ephemeral rooms (docs/rooms.md): bounded in-memory scrollback, live session
     /// presence, and the temporary identities of external `efference mcp` mounts. A

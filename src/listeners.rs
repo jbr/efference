@@ -13,4 +13,7 @@ pub(crate) mod files;
 pub mod handler;
 pub(crate) mod host_routes;
 pub mod serve;
+// The host process's termination signals (docs/control-channel.md), installed by the
+// binary rather than by a listener.
+pub mod signals;
 pub mod tcp;

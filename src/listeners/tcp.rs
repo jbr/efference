@@ -164,8 +164,8 @@ where
 
 /// Spawn a TCP listener with `handler`, sharing the UDS server's swansong (one shutdown
 /// domain) and its server-global state — a session bind's `Arc<Session>`, a host's
-/// `Arc<Host>`. `without_signals` because the UDS server already registered the
-/// signal handlers.
+/// `Arc<Host>`. `without_signals` because the process's signals are handled apart from
+/// any listener (`listeners::signals`).
 pub(crate) fn spawn(
     listener: &Listener,
     handler: impl trillium::Handler,

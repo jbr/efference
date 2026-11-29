@@ -126,7 +126,7 @@ session's lifetime from `start` to teardown and nothing outside it.
 one root `Swansong`; `serve_host` (`src/listeners/serve.rs`) binds the control socket (`~/.efference/host.sock`,
 or the path `efference --host --socket` names) and the optional TCP listener with that
 `Swansong`,
-so a signal stops the listeners and every session. A bind that fails shuts that
+so shutting it down stops the listeners and every session. A bind that fails shuts that
 `Swansong` down before `serve_host` returns its error. The control socket is already
 serving when the TCP bind runs, so without the shutdown the host would keep running on
 the socket alone, and the tasks waiting on the `Swansong` would hold the error back.
@@ -139,6 +139,17 @@ runtime started under the host's `Swansong` and spawns a watcher that removes th
 entry once the runtime has finished, whether by `DELETE /sessions/:id`, its own
 end of input, or host shutdown. That watcher is the host's supervision of session
 completion.
+
+The process's termination signals are the binary's, not a listener's: every trillium
+server the host runs is built `without_signals`, and `efference --host` installs
+`listeners::signals::handle` (`src/listeners/signals.rs`) instead. The first SIGINT,
+SIGTERM, SIGQUIT or SIGHUP shuts the host's `Swansong` down, which ends every session and
+starts the language servers' exit ([tools](tools.md#the-lsp-built-ins)). A signal that
+arrives once a shutdown has begun forces the language servers, waits up to two seconds
+for them to be reaped, and exits the process without waiting for the sessions. trillium's
+own handler would exit on that second signal without stopping anything, and a language
+server leads a process group of its own, to which the terminal's interrupt is never
+delivered: a host that exits that way leaves its servers running, parented to `launchd` or `init`.
 
 An archive (`Host::end`, `src/host/end.rs`) and the watcher run at once: the
 end initiates the shutdown, and the watcher wakes when the loop returns, posts the end

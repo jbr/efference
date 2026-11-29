@@ -851,9 +851,13 @@ project root, with its own servers, as it has its own build directory.
   the blocking pool rather than on the worker that dropped the toolbox. A server no call
   has addressed for structural's idle interval stops on its own and restarts on the next
   query.
-- **Host shutdown.** Once every session has ended, `serve_host` calls `lsp::shut_down`:
-  admission closes, admitted calls finish, every child is reaped, and after ten seconds
-  the servers are forced, failing a call still waiting rather than answering it partly.
+- **Host shutdown.** `lsp::stop_on_shutdown` stops the servers when the host's shutdown
+  begins, alongside the sessions, and holds a guard on the host's `Swansong` until they
+  are reaped, so the shutdown completes after them. Stopping closes admission and sends
+  every server its exit request at once; a server is killed when its grace ends (two seconds, all
+  servers side by side), and a call still waiting on one fails rather than answering
+  partly. After five seconds the servers are forced. A second signal forces them at once
+  and exits the process ([control-channel.md](control-channel.md#the-host-several-sessions-in-one-process)).
 - **Calls.** A tool body is synchronous and waits on its servers for as long as they
   need, which on a first index is minutes, so it runs on a blocking pool and races the
   loop's `abort`: a kill results in a cancelled response to the call, while the body finishes in the

@@ -14,6 +14,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Fixed
 
+- Stopping the host with Ctrl-C, pressed once or twice, or by closing its terminal no longer leaves language servers such as rust-analyzer running after it exits; they stop as soon as the shutdown begins, within a couple of seconds.
 - The web transcript’s floating latest button now uses the same typeface as its prose.
 
 - The web component gallery no longer scrolls sideways as a page on narrow screens.

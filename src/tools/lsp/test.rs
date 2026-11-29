@@ -129,3 +129,25 @@ async fn a_kill_abandons_the_call() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The servers stop when the shutdown begins, not before, and the shutdown completes only
+/// after they have (docs/tools.md).
+#[tokio::test]
+async fn the_servers_stop_when_the_shutdown_begins_and_hold_its_completion() {
+    let swansong = trillium_tokio::Swansong::new();
+    let servers = language_servers();
+    stop_on_shutdown(&swansong, Arc::clone(&servers));
+    tokio::task::yield_now().await;
+    assert!(
+        !servers.is_shutting_down(),
+        "nothing stops before the shutdown"
+    );
+    assert_eq!(swansong.guard_count(), 1, "the stop holds the completion");
+    tokio::time::timeout(std::time::Duration::from_secs(30), swansong.shut_down())
+        .await
+        .expect("nothing was running, so stopping is prompt");
+    assert!(
+        servers.is_shutting_down(),
+        "the stop ran before the shutdown completed"
+    );
+}
