@@ -259,6 +259,27 @@ fn a_shell_move_carries_its_resolved_paths() {
 
     let state = plain(&config, &bash("cargo test"), Some(&dirs));
     assert!(state["move"].get("paths").is_none());
+    assert!(state["move"].get("paths_complete").is_none());
+}
+
+/// An incomplete list is marked incomplete, including when it is empty: a command
+/// that does not parse has no path the walk could read, and a long list is cut at
+/// twelve.
+#[test]
+fn an_incomplete_path_list_says_so_even_when_empty() {
+    let config = ConfigFixture::new().with_path(".", true, true).build();
+    let dirs = at("/work/proj");
+    let unparsed = plain(&config, &bash("cat 'unterminated"), Some(&dirs));
+    assert!(unparsed["move"].get("paths").is_none());
+    assert_eq!(unparsed["move"]["paths_complete"], json!(false));
+
+    let many = (0..15)
+        .map(|i| format!("./f{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let long = plain(&config, &bash(&format!("cat {many}")), Some(&dirs));
+    assert_eq!(long["move"]["paths"].as_array().map(Vec::len), Some(12));
+    assert_eq!(long["move"]["paths_complete"], json!(false));
 }
 
 /// The state carries the trimmed, non-empty notes under `spotter_notes`.

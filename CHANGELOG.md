@@ -12,6 +12,10 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 - OpenCode Go can be configured as a custom Chat Completions connection with a stable session header and advertised model limits.
 - A delegate’s turn-done notice reminds the supervisor to archive it when no further work is needed.
 
+### Changed
+
+- The jev permission spotter counts more shell commands as reaching outside your path grants: paths inside loops, `if`/`case` blocks, subshells, functions and `$(…)`; `$HOME` written in quotes or braces; every path in a long command; and commands it cannot parse. A write into a read-only grant, by shell redirection or by `write`/`edit`, also counts as outside. A held call outside your grants is cleared only when you or a supervising agent asked for it.
+
 ### Fixed
 
 - Stopping the host with Ctrl-C, pressed once or twice, or by closing its terminal no longer leaves language servers such as rust-analyzer running after it exits; they stop as soon as the shutdown begins, within a couple of seconds.

@@ -345,7 +345,7 @@ pub(crate) use commands::{bash_tokens_in, simple_command_tokens, without_cd_into
 pub use directories::Directories;
 pub use effective::{apply_config_change, effective_config};
 pub use gate_grant::{GateGrant, gate_grant};
-pub(crate) use path_words::{Decided, decide, path_words};
+pub(crate) use path_words::{Decided, decide, from_home, path_words};
 pub(crate) use paths::{absolutize, governing_grant, lexical_normalize, path_spec};
 pub use probe::{ProbeLedger, probe_ledger};
 pub(crate) use reference::{filesystem_grants, has_filesystem_references};

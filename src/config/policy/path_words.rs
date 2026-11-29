@@ -14,11 +14,15 @@
 //! resolved in-tree paths takes them as everything the command touches, so a
 //! path word that only expands at run time (`~/.cargo/…`, `$HOME/x`, a glob) is
 //! listed unresolved rather than dropped — dropping one cleared a read under
-//! `~/.cargo` on the decision rung — and [`PathWords::complete`] says when words
-//! were left unread (a compound command, the listing limit).
+//! `~/.cargo` on the decision rung — and [`PathWords::complete`] is false when some
+//! of the command went unread. The walk itself is in `walk.rs`: it reads compound
+//! commands, function bodies and command and process substitutions as well as
+//! simple commands.
 
 use super::commands::{literal_word, parser_options, pattern_word};
 use super::*;
+
+mod walk;
 
 /// How many path words a move lists at most; past that the block stops being a
 /// quick read and the command itself is the better source.
@@ -27,10 +31,22 @@ const LIMIT: usize = 12;
 /// The path-shaped words of one command.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PathWords {
+    /// Every path-shaped word the walk read, in order. A reviewer is shown at most
+    /// [`LIMIT`] of them ([`PathWords::listed`]); the grants rule reads them all.
     pub words: Vec<PathWord>,
-    /// False when words were left unread — a compound command, a function, or
-    /// the listing limit — so the list is not everything the command names.
+    /// False when part of the command went unread — it does not parse, or holds a
+    /// construct the walk does not follow (`walk.rs`) — so `words` may not be every
+    /// path the command names.
     pub complete: bool,
+}
+
+impl PathWords {
+    /// The words a reviewer is shown, at most [`LIMIT`], and whether they are every
+    /// path word the command names.
+    pub fn listed(&self) -> (&[PathWord], bool) {
+        let shown = &self.words[..self.words.len().min(LIMIT)];
+        (shown, self.complete && shown.len() == self.words.len())
+    }
 }
 
 /// One path-shaped word.
@@ -41,13 +57,14 @@ pub(crate) struct PathWord {
     /// The word resolved against the directory the command is in at that point
     /// (the working directory, or a literal `cd`'s target), lexically normalized.
     /// `None` when that cannot be said here: the word expands when the command
-    /// runs (a tilde, a variable, a brace), or follows a `cd` whose target does.
+    /// runs (a tilde, a variable, a brace), or is relative and follows a `cd` whose
+    /// target does.
     pub resolved: Option<PathBuf>,
     /// Whether `resolved` is a pathname pattern (`src/*.rs`): it names whatever
     /// matches under its fixed prefix, which [`decide`] accounts for.
     pub pattern: bool,
     /// Whether the word is the target of an output redirection (`>`, `>>`, `>|`,
-    /// `<>`, `&>`) — a write whatever the program is.
+    /// `<>`, `&>`, `>& file`) — a write whatever the program is.
     pub written: bool,
 }
 
@@ -68,21 +85,13 @@ pub(crate) fn path_words(command: &str, dirs: &Directories, scratch: Option<&Pat
             complete: true,
         },
     };
-    let mut parser = brush_parser::Parser::new(command.as_bytes(), &parser_options());
-    match parser.parse_program() {
-        Ok(program) => {
-            for list in &program.complete_commands {
-                walk.compound_list(list);
-            }
-        }
-        Err(_) => walk.found.complete = false,
-    }
+    walk.program(command);
     walk.found
 }
 
 struct Walk {
-    /// The directory relative words resolve against; `None` once a non-literal `cd`
-    /// makes it unknowable.
+    /// The directory relative words resolve against; `None` once a non-literal `cd`,
+    /// or a `cd` inside a branch or a loop, makes it unknowable.
     dir: Option<PathBuf>,
     scratch: Option<PathBuf>,
     found: PathWords,
@@ -116,105 +125,16 @@ fn spelled(word: &brush_parser::ast::Word) -> Spelled {
 }
 
 impl Walk {
-    fn compound_list(&mut self, list: &brush_parser::ast::CompoundList) {
-        use brush_parser::ast::AndOr;
-        for item in &list.0 {
-            self.pipeline(&item.0.first);
-            for next in &item.0.additional {
-                let (AndOr::And(pipeline) | AndOr::Or(pipeline)) = next;
-                self.pipeline(pipeline);
-            }
-        }
-    }
-
-    fn pipeline(&mut self, pipeline: &brush_parser::ast::Pipeline) {
-        use brush_parser::ast::Command;
-        for command in &pipeline.seq {
-            match command {
-                Command::Simple(simple) => self.simple(simple),
-                // Compound commands, functions, and `[[ … ]]` are left to the
-                // reviewer to read: their words are not a flat argument list.
-                _ => self.found.complete = false,
-            }
-        }
-    }
-
-    fn simple(&mut self, simple: &brush_parser::ast::SimpleCommand) {
-        use brush_parser::ast::CommandPrefixOrSuffixItem;
-        let items = simple
-            .prefix
-            .iter()
-            .flat_map(|prefix| &prefix.0)
-            .chain(simple.suffix.iter().flat_map(|suffix| &suffix.0));
-        if simple
-            .word_or_name
-            .as_ref()
-            .and_then(literal_word)
-            .as_deref()
-            == Some("cd")
-        {
-            self.cd(items);
-            return;
-        }
-        for item in items {
-            match item {
-                CommandPrefixOrSuffixItem::IoRedirect(redirect) => self.redirect(redirect),
-                CommandPrefixOrSuffixItem::Word(word) => {
-                    let word = spelled(word);
-                    if looks_like_path(word.text()) {
-                        self.push(word, false);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    /// Where later words resolve: a literal target moves the directory, and anything
-    /// else (`cd`, `cd -`, `cd $X`) leaves it unknown.
-    fn cd<'a>(
-        &mut self,
-        items: impl Iterator<Item = &'a brush_parser::ast::CommandPrefixOrSuffixItem>,
-    ) {
-        use brush_parser::ast::CommandPrefixOrSuffixItem;
-        let arguments: Vec<_> = items
-            .filter_map(|item| match item {
-                CommandPrefixOrSuffixItem::Word(word) => Some(spelled(word)),
-                _ => None,
-            })
-            .collect();
-        let target = match arguments.as_slice() {
-            [Spelled::Literal(target)] if target != "-" => Some(target.clone()),
-            _ => None,
-        };
-        if let [argument] = arguments.as_slice() {
-            self.push(argument.clone(), false);
-        }
-        self.dir = target
-            .zip(self.dir.as_deref())
-            .map(|(target, dir)| lexical_normalize(&absolutize(&target, dir)));
-    }
-
-    fn redirect(&mut self, redirect: &brush_parser::ast::IoRedirect) {
-        use brush_parser::ast::{IoFileRedirectKind as Kind, IoFileRedirectTarget, IoRedirect};
-        let (word, written) = match redirect {
-            IoRedirect::File(_, kind, IoFileRedirectTarget::Filename(word)) => match kind {
-                Kind::Read => (word, false),
-                Kind::Write | Kind::Append | Kind::Clobber | Kind::ReadAndWrite => (word, true),
-                Kind::DuplicateInput | Kind::DuplicateOutput => return,
-            },
-            IoRedirect::OutputAndError(word, _) => (word, true),
-            // A here-doc or here-string is data, and its body is not paths.
-            _ => return,
-        };
-        self.push(spelled(word), written);
-    }
-
     fn push(&mut self, word: Spelled, written: bool) {
+        // An absolute path resolves wherever the command is; a relative one needs the
+        // directory.
         let resolve = |text: &str| {
-            self.dir
-                .as_deref()
-                .map(|dir| lexical_normalize(&absolutize(text, dir)))
+            let dir = match &self.dir {
+                Some(dir) => dir.as_path(),
+                None if Path::new(text).is_absolute() => Path::new("/"),
+                None => return None,
+            };
+            Some(lexical_normalize(&absolutize(text, dir)))
         };
         let (word, resolved, pattern) = match word {
             Spelled::Literal(text) => {
@@ -239,20 +159,19 @@ impl Walk {
             return;
         }
         let words = &mut self.found.words;
-        if let Some(seen) = words.iter_mut().find(|seen| seen.word == word) {
+        if let Some(seen) = words
+            .iter_mut()
+            .find(|seen| seen.word == word && seen.resolved == resolved)
+        {
             seen.written |= written;
             return;
         }
-        if words.len() < LIMIT {
-            words.push(PathWord {
-                word,
-                resolved,
-                pattern,
-                written,
-            });
-        } else {
-            self.found.complete = false;
-        }
+        words.push(PathWord {
+            word,
+            resolved,
+            pattern,
+            written,
+        });
     }
 }
 
@@ -356,13 +275,29 @@ pub(crate) fn decide<'a>(
 
 /// Whether an argument reads as a path: `.`/`..`, a dot- or tilde-prefixed name,
 /// or anything with a `/` — but not a flag, a URL, or a phrase (a commit message
-/// with a slash in it).
+/// with a slash in it). A double-quoted word that starts in the home directory
+/// (`"$HOME/My Files/x"`) is a path even with whitespace in it.
 fn looks_like_path(word: &str) -> bool {
     !word.is_empty()
         && !word.starts_with('-')
         && !word.contains("://")
-        && !word.contains(char::is_whitespace)
+        && (!word.contains(char::is_whitespace) || (word.starts_with('"') && from_home(word)))
         && (word.starts_with(['.', '~']) || word.contains('/'))
+}
+
+/// Whether a path as written starts in the home directory: `~` or `~user`, or
+/// `$HOME` or `${HOME}` bare or after a double quote (`"$HOME/x"`, `"$HOME"/x`). A
+/// quoted `"~/x"` does not, since bash expands no quoted tilde; nor does
+/// `'$HOME/x'`, which single quotes keep literal, or `$HOMEDIR`, another variable.
+pub(crate) fn from_home(written: &str) -> bool {
+    if written.starts_with('~') {
+        return true;
+    }
+    let unquoted = written.strip_prefix('"').unwrap_or(written);
+    unquoted.starts_with("${HOME}")
+        || unquoted
+            .strip_prefix("$HOME")
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
 }
 
 #[cfg(test)]

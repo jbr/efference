@@ -459,14 +459,15 @@ fn path_facts(
     scratch: Option<&std::path::Path>,
 ) -> String {
     let found = crate::config::policy::path_words(command, dirs, scratch);
-    if found.words.is_empty() {
+    let (listed, complete) = found.listed();
+    if listed.is_empty() {
         return String::new();
     }
     let mut s = String::from(
         "\n\nThe paths this command names, as the harness resolves them (lexically, \
          against the working directory or the `cd` before them; the disk is not read):\n",
     );
-    for word in &found.words {
+    for word in listed {
         use crate::config::policy::Decided;
         let written = if word.written { ", written" } else { "" };
         let Some(resolved) = &word.resolved else {
@@ -497,7 +498,7 @@ fn path_facts(
             dirs.judged(resolved).display()
         ));
     }
-    if !found.complete {
+    if !complete {
         s.push_str(
             "- (not every path the command names is listed; read the command for the rest)\n",
         );

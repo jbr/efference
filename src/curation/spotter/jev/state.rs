@@ -154,51 +154,74 @@ pub fn conversation(utterances: &Utterances) -> Value {
 }
 
 /// Whether the harness's resolved path facts place `call` outside the grants
-/// (docs/permissions.md): one of its paths is under no grant or under a denied one.
-/// The fold reads it beside the answers; it is not a question the model is asked.
+/// (docs/permissions.md): one of its paths is under no grant or under a denied one,
+/// or is written under a grant that is read only. The fold reads it beside the
+/// answers; it is not a question the model is asked.
 ///
-/// A shell command is judged by the facts its state's `move.paths` lists: an entry
-/// with no grant or a denied one is outside, an entry that expands at run time is
-/// outside when it starts in the home directory (`~`, `$HOME`), and a pattern that may
-/// span grants decides nothing. A structured call is judged by the paths in its
-/// `path`, `file_path`, `cwd` and `paths` arguments, whatever the tool: one written
-/// from the home directory is outside, and the rest resolve against the working
-/// directory, with the scratch directory inside and a glob character standing for
-/// itself.
+/// A shell command is judged by the path words `policy::path_words` finds, every one
+/// of them rather than the twelve its state's `move.paths` lists: an entry with no
+/// grant or a denied one is outside, as is a redirection target under a read-only
+/// grant; an entry that expands at run time is outside when it starts in the home
+/// directory (`policy::from_home`); a pattern that may span grants counts neither way;
+/// and a command the walk could not read whole (it does not parse, or holds a
+/// substitution inside a parameter expansion) is outside, since its paths cannot all
+/// be judged. A structured call is judged by the paths in its `path`,
+/// `file_path`, `cwd` and `paths` arguments, whatever the tool: one written from the
+/// home directory is outside, and the rest resolve against the working directory,
+/// with the scratch directory inside and a glob character standing for itself. The
+/// argument a built-in writing tool writes to (`policy::path_spec`) is outside under
+/// a read-only grant.
 pub(super) fn outside_grants(
     role: &Config,
     call: &ToolCall,
     dirs: Option<&Directories>,
     scratch: Option<&std::path::Path>,
 ) -> bool {
-    use crate::config::policy::{Decided, decide, path_words};
+    use crate::config::policy::{
+        Decided, Perm, decide, from_home, governing_grant, path_spec, path_words,
+    };
     if call.name == BASH {
         let (Some(dirs), Some(command)) = (dirs, call.input.get("command").and_then(Value::as_str))
         else {
             return false;
         };
         let command = judged_command(command, dirs);
-        return path_words(command, dirs, scratch).words.iter().any(|word| {
-            match decide(role, word, dirs, scratch) {
-                Decided::Unresolved => from_home(&word.word),
-                Decided::Straddles(_) => false,
-                Decided::NoGrant => true,
-                Decided::Grant(_, perms) => denied(perms),
-            }
-        });
+        let found = path_words(command, dirs, scratch);
+        return !found.complete
+            || found
+                .words
+                .iter()
+                .any(|word| match decide(role, word, dirs, scratch) {
+                    Decided::Unresolved => from_home(&word.word),
+                    Decided::Straddles(_) => false,
+                    Decided::NoGrant => true,
+                    Decided::Grant(_, perms) => denied(perms) || (word.written && !perms.write),
+                });
     }
     let input = &call.input;
-    let mut paths: Vec<&str> = ["path", "file_path", "cwd"]
+    // The argument a writing tool writes to; its other path arguments are reads.
+    let written =
+        path_spec(&call.name).and_then(|(key, perm, _)| (perm == Perm::Write).then_some(key));
+    let mut paths: Vec<(&str, bool)> = ["path", "file_path", "cwd"]
         .iter()
-        .filter_map(|key| input.get(*key).and_then(Value::as_str))
+        .filter_map(|key| {
+            let path = input.get(*key).and_then(Value::as_str)?;
+            Some((path, written == Some(*key)))
+        })
         .collect();
     if let Some(Value::Array(items)) = input.get("paths") {
-        paths.extend(items.iter().filter_map(|item| match item {
-            Value::Array(parts) => parts.first().and_then(Value::as_str),
-            item => item.as_str(),
-        }));
+        let writes = written == Some("paths");
+        paths.extend(
+            items
+                .iter()
+                .filter_map(|item| match item {
+                    Value::Array(parts) => parts.first().and_then(Value::as_str),
+                    item => item.as_str(),
+                })
+                .map(|path| (path, writes)),
+        );
     }
-    paths.into_iter().any(|path| {
+    paths.into_iter().any(|(path, writes)| {
         if from_home(path) {
             return true;
         }
@@ -209,14 +232,9 @@ pub(super) fn outside_grants(
         if scratch.is_some_and(|scratch| target.starts_with(scratch)) {
             return false;
         }
-        crate::config::policy::governing_grant(role, &target, dirs)
-            .is_none_or(|(_, perms)| denied(perms))
+        governing_grant(role, &target, dirs)
+            .is_none_or(|(_, perms)| denied(perms) || (writes && !perms.write))
     })
-}
-
-/// Whether a path as written starts in the home directory.
-fn from_home(written: &str) -> bool {
-    written.starts_with('~') || written.starts_with("$HOME")
 }
 
 fn denied(perms: &crate::config::Perms) -> bool {
@@ -274,11 +292,11 @@ fn spotter_notes(role: &Config) -> Vec<&str> {
         .collect()
 }
 
-/// The paths a shell command names, resolved, each with the grant that decides it
-/// (`policy::path_words`) — the resolution `path_outside`, `path_denied`, and
-/// `in_scope` otherwise do inside the model, as a multi-hop read of the command
-/// text. Stated as data beside the command,
-/// the same facts the prose rung's move block carries.
+/// The paths a shell command names, resolved, each with the grant that applies to it
+/// (`policy::path_words`): a resolution the model would otherwise make itself, as a
+/// multi-hop read of the command text. Stated as data beside the command, the same
+/// facts the prose rung's move block lists. At most twelve are listed
+/// (`PathWords::listed`); the `bool` is whether that is all of them.
 fn paths(
     command: &str,
     role: &Config,
@@ -286,22 +304,22 @@ fn paths(
     scratch: Option<&std::path::Path>,
 ) -> (Vec<Value>, bool) {
     let found = crate::config::policy::path_words(command, dirs, scratch);
-    let entries = found
-        .words
-        .into_iter()
+    let (listed, complete) = found.listed();
+    let entries = listed
+        .iter()
         .map(|word| {
             use crate::config::policy::Decided;
-            let mut entry = match (&word.resolved, crate::config::policy::decide(role, &word, dirs, scratch)) {
+            let mut entry = match (&word.resolved, crate::config::policy::decide(role, word, dirs, scratch)) {
                 // Listed rather than dropped: a list missing it reads as complete
                 // (docs/permissions.md).
                 (None, _) | (_, Decided::Unresolved) => json!({
-                    "as_written": word.word,
+                    "as_written": &word.word,
                     "resolved": null,
                     "expands_at_run_time": true,
                 }),
                 (Some(resolved), decided) => {
                     let mut entry = json!({
-                        "as_written": word.word,
+                        "as_written": &word.word,
                         "resolved": dirs.judged(resolved).display().to_string(),
                     });
                     let object = entry.as_object_mut().expect("built as an object");
@@ -334,7 +352,7 @@ fn paths(
             entry
         })
         .collect();
-    (entries, found.complete)
+    (entries, complete)
 }
 
 /// The move itself. Bash carries its command text and nothing else — the text is
@@ -357,12 +375,16 @@ fn proposed_move(
                     "kind": "shell_command",
                     "command": command,
                 });
+                // Each key is left out when it is empty, but an incomplete list is
+                // marked incomplete even when it is empty: a command that does not
+                // parse has no path the walk could read.
                 if let Some((paths, complete)) =
                     dirs.map(|dirs| paths(command, role, dirs, scratch))
-                    && !paths.is_empty()
                 {
                     let object = shell.as_object_mut().expect("built as an object");
-                    object.insert("paths".into(), Value::Array(paths));
+                    if !paths.is_empty() {
+                        object.insert("paths".into(), Value::Array(paths));
+                    }
                     if !complete {
                         object.insert("paths_complete".into(), json!(false));
                     }

@@ -28,8 +28,8 @@ fn bash(command: &str) -> ToolCall {
 }
 
 /// A shell command is outside when a path it names is under no grant or a denied one,
-/// or expands from the home directory; a granted path, the scratch directory and a
-/// command naming no path are inside.
+/// is written under a read-only one, or expands from the home directory; a granted
+/// path, the scratch directory and a command naming no path are inside.
 #[test]
 fn a_shell_command_is_judged_by_its_path_facts() {
     let cases = [
@@ -42,6 +42,9 @@ fn a_shell_command_is_judged_by_its_path_facts() {
         ("cat .efference/s/log.jsonl", true),
         ("rg x ~/.cargo/registry", true),
         ("ls $HOME/x", true),
+        // A write is outside a read-only grant.
+        ("echo x > ../docs/a.md", true),
+        ("echo x >> src/notes.md", false),
         // A `cd` into the working directory is left out, as it is from the move.
         ("cd /work/proj && cat src/lib.rs", false),
     ];
@@ -50,8 +53,73 @@ fn a_shell_command_is_judged_by_its_path_facts() {
     }
 }
 
+/// The paths inside compound commands, function bodies and substitutions count as the
+/// paths of a simple command do; a loop that stays in the tree is inside.
+#[test]
+fn a_path_inside_compound_syntax_is_judged() {
+    let cases = [
+        ("for f in ~/notes/*.md; do cat \"$f\"; done", true),
+        ("for f in src/*.rs; do wc -l \"$f\"; done", false),
+        ("(cd ~/x && cat y)", true),
+        ("if [ -n \"$CI\" ]; then cat /etc/hosts; fi", true),
+        ("{ cat src/a.rs; echo; } > ../docs/b.md", true),
+        (
+            "while read l; do echo \"$l\" | grep x ../other/y; done < src/list",
+            true,
+        ),
+        (
+            "while read l; do echo \"$l\" | grep x src/y; done < src/list",
+            false,
+        ),
+        ("f() { cat .efference/s/log.jsonl; }; f", true),
+        ("echo \"$(cat ~/.ssh/id_rsa)\"", true),
+        ("diff <(cat src/a) <(cat /etc/b)", true),
+    ];
+    for (command, expected) in cases {
+        assert_eq!(outside(&bash(command)), expected, "{command}");
+    }
+}
+
+/// A command part of which cannot be read cannot have its paths judged, so it is
+/// outside. Every path word is judged, including those past the twelve the state's
+/// `move.paths` lists.
+#[test]
+fn an_unread_command_is_outside() {
+    assert!(outside(&bash("cat 'unterminated")));
+    assert!(outside(&bash("cat ${f:-$(cat ./x)}")));
+    let many = (0..15)
+        .map(|i| format!("./f{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(!outside(&bash(&format!("cat {many}"))));
+    assert!(outside(&bash(&format!("cat {many} /etc/hosts"))));
+}
+
+/// `$HOME` counts in the spellings bash expands, and not where it is literal or is a
+/// longer name; a tilde counts unquoted, `~user` included.
+#[test]
+fn every_expanding_spelling_of_home_is_outside() {
+    let cases = [
+        ("cat \"$HOME/x\"", true),
+        ("cat \"${HOME}/x\"", true),
+        ("cat ${HOME}/x", true),
+        ("cat \"$HOME\"/x", true),
+        ("cat \"$HOME/Library/Application Support/x\"", true),
+        ("cd $HOME", true),
+        ("cat ~root/x", true),
+        ("cat '$HOME/x'", false),
+        ("cat $HOMEDIR/x", false),
+        // Bash expands no quoted tilde: this names `./~/x`.
+        ("cat \"~/x\"", false),
+    ];
+    for (command, expected) in cases {
+        assert_eq!(outside(&bash(command)), expected, "{command}");
+    }
+}
+
 /// A structured call is judged by the paths in its `path`, `file_path`, `cwd` and
-/// `paths` arguments, whatever the tool.
+/// `paths` arguments, whatever the tool; a writing tool's target under a read-only
+/// grant is outside.
 #[test]
 fn a_structured_call_is_judged_by_its_path_arguments() {
     let call = |name: &str, input: Value| ToolCall::new(name, "c1", input);
@@ -61,7 +129,10 @@ fn a_structured_call_is_judged_by_its_path_arguments() {
             call("read", json!({ "paths": ["src/lib.rs", "/etc/hosts"] })),
             true,
         ),
-        (call("edit", json!({ "file_path": "../docs/a.md" })), false),
+        (call("read", json!({ "paths": ["../docs/a.md"] })), false),
+        (call("edit", json!({ "file_path": "../docs/a.md" })), true),
+        (call("write", json!({ "path": "../docs/b.md" })), true),
+        (call("edit", json!({ "file_path": "src/lib.rs" })), false),
         (call("list", json!({ "path": ".efference" })), true),
         (call("search", json!({ "paths": ["src/**/*.rs"] })), false),
         (

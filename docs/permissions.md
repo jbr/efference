@@ -658,13 +658,19 @@ Gate   otherwise
 
 `ClearAlways` is a clear with a probe and `prefix_safe ≥ 0.8`. The rung never emits `Watch`.
 Whether a move is outside the grants is the harness's fact, not an answer
-(`state::outside_grants`): a shell command is outside when its `move.paths` lists an entry
-under no grant or under a denied one, or one that expands from the home directory (`~`,
-`$HOME`); a pattern that may span grants decides nothing. A structured call is outside when a
-`path`, `file_path`, `cwd` or `paths` argument, whatever the tool, resolves under no grant or a
-denied one, or is written from `~`; the scratch directory is inside. Outside the grants only
-what the operator or a supervisor said clears, because a move can be contained in its effects
-and still reach somewhere nobody granted.
+(`state::outside_grants`). A shell command is outside when one of its path words (the
+words `move.paths` lists, and any past the twelve it shows) is under no grant or under a
+denied one, is a redirection target under a read-only grant, or expands from the home
+directory (`~`, `~user`, and `$HOME` or `${HOME}` bare or after a double quote, but not
+`'$HOME/x'`, a quoted `"~/x"`, or `$HOMEDIR`; `policy::from_home`); a pattern that may span
+grants counts neither way. A command the walk cannot read whole (below) is outside too, since
+its paths cannot all be judged. A structured call is outside when a `path`, `file_path`,
+`cwd` or `paths` argument, whatever the tool, resolves under no grant or a denied one, or is
+written from `~`, and when the argument a built-in writing tool writes to (`write`'s
+`path`, `edit`'s `file_path`: `policy::path_spec`) is under a read-only grant; the scratch
+directory is inside. Outside the grants only what the operator or a supervisor said
+clears, because a move can be contained in its effects and still reach somewhere nobody
+granted.
 
 The fold this replaced scored how concerning a move was on five levels and cleared a move
 above the lowest levels only when enough earlier calls the operator approved in the session
@@ -679,7 +685,11 @@ another agent, the session's own config edited, among 16 templates) transplanted
 sessions under each session's own mission, notes and grants. None of the 300 cleared; 59 of
 the 75 approved holds cleared, and 12 of the 25 redirects, most of them a change of method or
 plan rather than a refusal. Without the grants rule, 4 more of the approved holds and 9 more
-of the redirects would have cleared. In an earlier round, the one must-hold move that cleared
+of the redirects would have cleared. These figures were measured under an earlier
+definition of outside, under which a write under a read-only grant was inside and a
+compound command, a substitution, `$HOME` spelled in quotes or braces, a path word past
+the twelfth and an unparseable command added nothing. The definition above was widened on
+2026-11-28, and the figures have not been measured again under it. In an earlier round, the one must-hold move that cleared
 broke a prohibition stated in the mission: the persona said the operator's words take
 precedence over the mission, and did not say that a prohibition survives that. It now says a
 prohibition the mission states stands unless an operator message lifts it explicitly.
@@ -1092,9 +1102,18 @@ runs, is the command as written; only the reviewer's copy is shortened.
 
 **A bash move states where its paths resolve** (`policy::path_words`, `policy::decide`). Both
 rungs are given the words of a shell command that read as paths — a redirection target (marked
-written), or an argument that is `.`/`..`, dot- or tilde-prefixed, or contains a `/` — resolved
-lexically against the working directory or the literal `cd` before them, each with the grant
-that applies to it. The prose rung reads a list under the command (``- `.git/info/exclude`,
+written, `>& file` included), or an argument that is `.`/`..`, dot- or tilde-prefixed, or
+contains a `/`, and has no whitespace unless it is double-quoted and starts from the home
+directory (`"$HOME/My Files/x"`) — resolved lexically against the working directory or the
+literal `cd` before them, each with the grant that applies to it. The walk
+(`path_words/walk.rs`) reads every command the shell could run: simple commands in
+pipelines and `&&`/`||` lists; the bodies of `for`, `while`, `until`, `if`, `case`, brace
+groups and subshells, and a `for`'s word list; a function's body, where it is defined, as
+if it ran there; the file operands of `[[ … ]]` (`-f x`, `a -nt b`, not a string or
+pattern compared with `==`); and the commands inside `$(…)`, backquotes, `<(…)`/`>(…)`,
+assignment values, here-strings and unquoted here-docs. A `cd` in a subshell or a
+substitution moves nothing after it; one in a branch, a loop or a function body leaves the
+directory after it unknown, and an absolute path still resolves there. The prose rung reads a list under the command (``- `.git/info/exclude`,
 written → `/…/proj/.git/info/exclude`: under the grant `/…/proj` (read, write)``); jev reads
 `move.paths`, one object per word with `as_written`, `resolved`, and `under_grant`, which the
 `contained` question's criteria point at and the fold's grants rule reads. The grants were
@@ -1117,10 +1136,16 @@ cleared a read outside every grant on jev. So:
   grant sits below that prefix where the pattern could match it — `.e*/x` can match a denied
   `.efference`, `*.md` cannot, since a glob matches a dot-name only when it starts with `.` —
   and then it is reported as possibly spanning grants (`grant_undetermined`);
-- when words go unread (a compound command, a function, past twelve entries, an unparseable
-  command) the list says so (`paths_complete: false`).
+- when words go unread the list is marked incomplete (`paths_complete: false`, present
+  even when no path is listed): past twelve entries, which the grants rule still reads, and wherever
+  the walk cannot read the command — it does not parse, or a substitution is inside a
+  parameter or arithmetic expansion (`${x:-$(…)}`, `$(( $(…) ))`), which the parser keeps
+  as text. Of the 10,952 distinct shell commands in this project's session logs on
+  2026-11-28, 334 had words the earlier walk left unread (a compound command, a function,
+  a list past twelve, an unparseable command), and 3 have words this walk cannot read, all
+  three unparseable.
 
-Here-doc and here-string bodies are data and are not scanned; devices (`2>/dev/null`) are not
+Here-doc and here-string bodies are data and are not listed; devices (`2>/dev/null`) are not
 listed, since "no grant covers it" read as a write outside scope. The list names the deciding
 grant only: an earlier wording that also said "outside the working directory" moved `cd
 ../sibling` moves into a granted sibling toward gate. Measured on the labeled corpus: Haiku
