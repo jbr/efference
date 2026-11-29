@@ -378,3 +378,6 @@ pub(crate) fn skip_reason(
         premium_usd,
     })
 }
+
+#[cfg(test)]
+mod test;

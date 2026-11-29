@@ -343,3 +343,6 @@ fn truncate(s: &str) -> String {
     let cut: String = s.chars().take(BODY_MAX_CHARS).collect();
     format!("{}…", cut.trim_end())
 }
+
+#[cfg(test)]
+mod test;

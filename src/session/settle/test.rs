@@ -1,13 +1,13 @@
-//! Tests for `Session::phase_and_queue` (docs/control-channel.md): a writer that hands the
-//! loop its input, landing between its read of the phase and its read of the queue, is seen
-//! whole or not at all — so `settle`, a turn's delivery, and a continue's verdict never read
-//! "idle, nothing queued" at an instant it did not hold — and a turn the hold holds back is
-//! never seen queued before it is held back.
+//! Tests for `settle.rs` — `Session::phase_and_queue` (docs/control-channel.md): a
+//! writer that hands the loop its input, landing between its read of the phase and
+//! its read of the queue, is seen whole or not at all — so `settle`, a turn's
+//! delivery, and a continue's verdict never read "idle, nothing queued" at an
+//! instant it did not hold — and a turn the hold holds back is never seen queued
+//! before it is held back.
 
 use super::*;
 use crate::protocol::turns::Landing;
 use crate::session::continuation::NotContinuable;
-use std::sync::atomic::AtomicBool;
 
 /// Arm the next `phase_and_queue` to run `writer` between its read of the phase and its read
 /// of the queue, where a writer on another thread lands if no lock it needs is held there.
@@ -33,7 +33,7 @@ fn between_reads(
 /// An idle loop with a submitted turn it has not claimed yet.
 fn idle_with_a_turn_queued() -> Arc<Session> {
     let (session, _rx) = Session::in_memory();
-    session.append(1, user("hello")).unwrap();
+    session.append(1, Payload::user("hello")).unwrap();
     session.submit_turn(SubmittedTurn::new("go", "s1"));
     session
 }
@@ -82,7 +82,7 @@ fn a_submit_and_a_turn_ending_between_the_reads_are_not_settled() {
 #[test]
 fn a_continue_taken_between_the_reads_is_not_settled() {
     let (session, _rx) = Session::in_memory();
-    session.append(1, user("hello")).unwrap();
+    session.append(1, Payload::user("hello")).unwrap();
     session.request_continue(Default::default()).unwrap();
     let reached = between_reads(&session, Session::take_continue);
     let settled = session.is_settled();
