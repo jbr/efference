@@ -10,6 +10,11 @@
 //! advertises against the file's `[tools]` table — the computed perimeter, so an
 //! onboarding agent writes the grant with the tool table in front of it.
 //!
+//! Before the mounts, it notes a rule table whose tool the file does not enable: `[commands]`
+//! with `bash` off, or `[paths]` with none of the built-in file tools on. Those are notes, not
+//! failures — a hand-written file can list rules ahead of the tools that consult them, and
+//! enablement is `Config::tool_enabled`'s, the same decision boot mounts the toolbox by.
+//!
 //! Mounting reuses stored credentials (`auth::stored_credentials` against the same
 //! `KeychainStore` boot uses) and never runs the authorization dance: a server
 //! that answers `401` is reported as requiring authorization (a session
@@ -59,10 +64,54 @@ pub(crate) async fn check(path: Option<PathBuf>) -> CliResult {
     if role.scope.is_none() {
         println!("  note: no `scope` — the spotter judges moves against nothing");
     }
+    for note in rule_notes(&role) {
+        println!("  note: {note}");
+    }
     if !role.mcp_servers.is_empty() {
         mount_servers(&role, &cwd, &path).await?;
     }
     Ok(())
+}
+
+/// The built-in tools `efference check` names as the file tools: `fs-mcp`'s `read`, `search`,
+/// `write`, `list` and semantic-edit's `edit`. The policy's per-tool path rule is the authority
+/// on which built-ins a `[paths]` grant governs (docs/permissions.md), and it counts
+/// `read_image` and `find_anchor` as path-bearing too; a file that enables only one of those
+/// two still gets the note, since neither is what an operator writes `[paths]` for.
+const BUILTIN_FILE_TOOLS: [&str; 5] = ["read", "search", "list", "write", "edit"];
+
+/// Notes on a rule table whose tool the file leaves out of the session: a `[commands]` stance is
+/// read only against a `bash` call, and a `[paths]` grant is the fast-path clearance for the
+/// path-bearing built-ins, so either table with its tool unmounted describes a capability the
+/// session does not have (docs/permissions.md). Enablement is `Config::tool_enabled`'s — the call
+/// boot filters the toolbox with — so a namespace entry counts, and a tool the file turns off
+/// inside an otherwise enabled namespace is still reported. Both notes are informational: the
+/// check's verdict and exit status are unchanged, and neither table is inert — `[paths]` is
+/// rendered into the spotter's view of the perimeter whatever is mounted, and a `[commands]`
+/// stance takes effect the moment the session enables the shell.
+fn rule_notes(role: &efference::config::Config) -> Vec<String> {
+    let mut notes = Vec::new();
+    if !role.commands.is_empty() && !role.tool_enabled(efference::record::names::tools::BASH) {
+        notes.push(format!(
+            "`[commands]` has {} rule(s) but `bash` is not enabled — a stance is matched only \
+             against a `bash` call; enable it in `[tools]` (`\"efference.bash\" = {{ enabled = true }}`)",
+            role.commands.len()
+        ));
+    }
+    if !role.paths.is_empty()
+        && !BUILTIN_FILE_TOOLS
+            .iter()
+            .any(|tool| role.tool_enabled(tool))
+    {
+        notes.push(format!(
+            "`[paths]` has {} grant(s) but none of efference's file tools (`{}`) is enabled — a \
+             `[paths]` grant is the fast-path clearance for those tools; enable them in `[tools]` \
+             (`efference = {{ enabled = true }}` for the whole namespace)",
+            role.paths.len(),
+            BUILTIN_FILE_TOOLS.join("`, `")
+        ));
+    }
+    notes
 }
 
 /// Mount every declared server and report the computed perimeter: what each

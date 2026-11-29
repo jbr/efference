@@ -56,8 +56,10 @@ sessions to have it too, add it to `efference.toml` ([Permissions](permissions.m
 
 Run `efference check` to see how the configuration will load without starting a session.
 It reads the file, runs its `[context]` commands, starts its MCP servers, and prints what
-the file permits. It is a startup check, not a way to inspect an unfamiliar configuration
-without executing it.
+the file permits. Where the file lists command prefixes or path grants without enabling the
+tool they govern — `bash`, or the file tools — it says so in a note; the note is not a
+failure, and the fix is an `enabled = true` entry in `[tools]`. It is a startup check, not a
+way to inspect an unfamiliar configuration without executing it.
 <!-- src: src/bin/efference/check.rs; src/config/load.rs -->
 
 For help as you edit, add this as the file’s first line:

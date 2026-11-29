@@ -675,7 +675,13 @@ enumerate each server's advertised tools against the file's `[tools]` table — 
 trust perimeter, so the grant is written with the tool table in front of it. Mounting
 reuses stored credentials and never runs the authorization dance; a server that needs
 authorization is reported, not authorized. It prints the grants and the preamble's byte
-count, or the boot-time error with a non-zero exit. A required server that does not mount
+count, or the boot-time error with a non-zero exit. It also notes a `[commands]` table with
+`bash` left disabled, and a `[paths]` table with none of the built-in file tools enabled, naming
+the absent capability in each: a command stance is read only against a `bash` call, and a path
+grant is the fast-path clearance for the path-bearing tools, so either table can describe a
+capability the session does not have. Enablement there is `Config::tool_enabled` — the decision
+boot mounts the toolbox by — and the note moves neither the verdict nor the exit. A required
+server that does not mount
 fails the check, same as boot; an `optional = true` one is reported and tolerated
 (docs/tools.md). It is the terminus the new-project guide names for a "set this project
 up" task, so a session asked to do that has something to run that is not a session.

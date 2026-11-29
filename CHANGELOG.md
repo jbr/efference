@@ -15,6 +15,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Changed
 
+- `efference check` now notes when command or path rules are configured but the corresponding shell or file tools are disabled.
 - Process output reads now default to a short page, with a cursor for earlier retained output and an option for larger pages.
 - Failed model metadata lookups now point to `efference://models` for checking model IDs, without hiding the provider error.
 
