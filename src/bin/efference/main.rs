@@ -76,6 +76,19 @@ async fn run() -> CliResult {
         Command::Auth {
             command: AuthCommand::Rotate,
         } => rotate(),
+        Command::Licenses => licenses(),
+    }
+}
+
+/// `efference licenses`: the third-party licenses, to stdout (docs/README.md,
+/// "Third-party licenses"). A reader that closes the pipe early, as `head` does, ends
+/// the command quietly.
+fn licenses() -> CliResult {
+    use std::io::Write;
+    let notices = efference::platform::licenses::LICENSES;
+    match std::io::stdout().lock().write_all(notices.as_bytes()) {
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        written => Ok(written?),
     }
 }
 

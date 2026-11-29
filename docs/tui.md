@@ -17,7 +17,9 @@ with its license and provenance, so a checkout whose optional theme submodules a
 uninitialized still builds with the default available. The other themes come from the
 submodule directories and from `efference-lowcontrast.tmTheme` in that directory; when a
 submodule provides the same theme, its copy is inserted later under the same name, so a
-full checkout's appearance is unchanged.
+full checkout's appearance is unchanged. Each theme's licence is recorded in
+`assets/licenses/bundled.toml` for the third-party licenses, and a test fails on
+an initialized submodule with no entry there ([README.md](README.md#third-party-licenses)).
 
 `efference dev gallery` (`tui/gallery.rs`) launches the real TUI on a fixed "one of each element" transcript with no daemon — a live design page that surfaces rendering gaps (literal `~~strike~~`, ordered-lists-as-bullets) the moment you look.
 

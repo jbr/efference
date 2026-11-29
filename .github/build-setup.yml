@@ -17,3 +17,20 @@
 - name: Sign with the hardened runtime
   if: runner.os == 'macOS'
   run: echo "CODESIGN_OPTIONS=runtime" >> "$GITHUB_ENV"
+# The third-party licenses document is checked in, and release archives include it as
+# it stands. One build job checks it against the dependencies and the web build
+# before anything is built (docs/README.md, "Third-party licenses"); the Linux x86_64
+# runner has no Python with tomllib by default.
+- name: Install Python
+  if: contains(matrix.targets, 'x86_64-unknown-linux-gnu')
+  uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+  with:
+    python-version: "3.12"
+- name: Install cargo-about
+  if: contains(matrix.targets, 'x86_64-unknown-linux-gnu')
+  uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+  with:
+    tool: cargo-about@0.9.3
+- name: Check the third-party licenses
+  if: contains(matrix.targets, 'x86_64-unknown-linux-gnu')
+  run: python3 scripts/licenses.py --check

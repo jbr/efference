@@ -319,6 +319,22 @@ async fn remove_device(auth: Arc<TcpAuth>, conn: Conn) -> Conn {
     }
 }
 
+/// Where a web transport serves the third-party licenses (docs/README.md, "Third-party
+/// licenses"). The gate names it as free: the client's app settings link to it, and the
+/// navigation that follows the link carries no bearer token.
+pub(crate) const LICENSES_PATH: &str = "/licenses";
+
+/// The third-party licenses as plain text, at [`LICENSES_PATH`]. Mounted only
+/// by [`handler`](super::super::handler::handler), on a web transport.
+pub(crate) fn licenses_routes() -> Router {
+    Router::new().get(LICENSES_PATH, |conn: Conn| async move {
+        conn.with_response_header(KnownHeaderName::ContentType, "text/plain; charset=utf-8")
+            .with_status(200)
+            .with_body(crate::platform::licenses::LICENSES)
+            .halt()
+    })
+}
+
 /// [`Surface::spa_route`] as the fn pointer [`frontend()`] takes, one per surface.
 fn session_spa_route(conn: &Conn) -> bool {
     Surface::Session.spa_route(conn.path())

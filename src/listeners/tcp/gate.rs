@@ -72,6 +72,13 @@ impl Surface {
         {
             return true;
         }
+        // The third-party licenses: what every release archive includes, opened as a
+        // page from the client's app settings, and a navigation carries no bearer
+        // token. Like the font licences under `/fonts`, nothing in it is session
+        // content.
+        if get && path == LICENSES_PATH {
+            return true;
+        }
         // A browser asking to sign in, and collecting its token once the host
         // approves: the sign-in cannot present the credential it is there to obtain.
         // Neither authorizes anything a peer can guess — the claim is 128 random bits,

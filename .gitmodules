@@ -1,9 +1,6 @@
 [submodule "assets/themes/sublime-monokai-extended"]
 	path = assets/themes/sublime-monokai-extended
 	url = https://github.com/jonschlinkert/sublime-monokai-extended
-[submodule "assets/themes/DarkNeon"]
-	path = assets/themes/DarkNeon
-	url = https://github.com/RainyDayMedia/DarkNeon
 [submodule "assets/themes/github-sublime-theme"]
 	path = assets/themes/github-sublime-theme
 	url = https://github.com/AlexanderEkdahl/github-sublime-theme
@@ -28,9 +25,6 @@
 [submodule "assets/themes/Nord-sublime"]
 	path = assets/themes/Nord-sublime
 	url = https://github.com/crabique/Nord-plist.git
-[submodule "assets/themes/Solarized"]
-	path = assets/themes/Solarized
-	url = https://github.com/braver/Solarized
 [submodule "assets/themes/Coldark"]
 	path = assets/themes/Coldark
 	url = https://github.com/ArmandPhilippot/coldark-bat.git

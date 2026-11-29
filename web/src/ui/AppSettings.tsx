@@ -70,6 +70,15 @@ export function AppSettings() {
         <h1 id="app-settings-title">App settings</h1>
         <p>Preferences for this browser, shared across sessions.</p>
         <Interface />
+        {/* Served by the host as plain text (docs/README.md, "Third-party
+            licenses"); a new window, since an installed app's own window has no
+            way back from a page outside the client. */}
+        <p className="app-settings-licenses">
+          <a href="/licenses" target="_blank" rel="noopener">
+            Licenses
+          </a>
+          : the third-party software efference is built from, and its licences.
+        </p>
       </main>
     </dialog>
   );

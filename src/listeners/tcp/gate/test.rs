@@ -30,6 +30,14 @@ async fn the_web_client_is_anonymous_and_the_api_is_not() {
         .assert_status(401)
         .assert_body_contains(r#""code":"unauthorized""#);
 
+    // The third-party licenses, as plain text, to a page with no credential.
+    server
+        .get("/licenses")
+        .await
+        .assert_status(200)
+        .assert_header(KnownHeaderName::ContentType, "text/plain; charset=utf-8")
+        .assert_body(crate::platform::licenses::LICENSES);
+
     // The SPA index answers the named client routes and nothing else; an
     // unmatched GET that reaches it is a 404, not a scanner-probe `200`.
     server.get("/tree").await.assert_status(200);
@@ -94,6 +102,10 @@ fn the_anonymous_surface_is_named() {
         (Surface::Session, Method::Post, "/pair", anonymous),
         (Surface::Session, Method::Post, "/pair/claim", anonymous),
         (Surface::Session, Method::Get, "/sessions", anonymous),
+        // The third-party licenses, at that exact path and method.
+        (Surface::Session, Method::Get, "/licenses", anonymous),
+        (Surface::Session, Method::Post, "/licenses", credential),
+        (Surface::Session, Method::Get, "/licenses/more", credential),
         // A session bind's own surfaces, and everything else — the exchange's
         // paths under another method or beside it, and the deleted TOTP mint.
         (Surface::Session, Method::Get, "/pair", credential),
@@ -126,6 +138,13 @@ fn the_anonymous_surface_is_named() {
         ),
         (Surface::Host, Method::Post, "/pair", anonymous),
         (Surface::Host, Method::Post, "/pair/claim", anonymous),
+        (Surface::Host, Method::Get, "/licenses", anonymous),
+        (
+            Surface::Host,
+            Method::Get,
+            "/sessions/work/licenses",
+            credential,
+        ),
         (
             Surface::Host,
             Method::Post,

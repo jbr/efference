@@ -190,6 +190,7 @@ Read top-down; open the subsystem doc you need.
 | The update check — the signed `latest.json`, `efference update --check`, the host's daily check, and the `newer_version` topic | [update-check.md](update-check.md) | `src/platform/update_check.rs`, `src/config/user_config/updates.rs`, `src/host/update_check.rs`, `src/session/newer_version.rs`, `src/bin/efference/update.rs`, `src/setup/updates.rs` |
 | Web push — the daemon notifies a pocketed phone | [web-push.md](web-push.md) | `src/platform/push.rs` (+ `src/platform/push/`), `src/session/push.rs`, `src/session/attention.rs`, `src/host/attention_report.rs`, `src/session/delayed_push.rs` |
 | The TUI client | [tui.md](tui.md) | `src/clients/tui/`, `src/config/user_config/tui.rs`, `src/platform/terminal_title.rs` |
+| Third-party licenses — the licenses document, its generators, and where it ships | [README.md](#third-party-licenses) | `src/platform/licenses.rs`, `assets/licenses/`, `scripts/licenses.py`, `web/licenses.ts` |
 
 Where a module has grown a directory beside it (`src/inference/api/`, `src/config/`, `src/config/policy/`,
 `src/record/project/`, `src/curation/triage/`, `src/config/context/`, `src/host/`, `src/routes/`, `src/listeners/`, `src/session/`, `src/clients/tui/*/`), the `.rs` file
@@ -253,7 +254,8 @@ Each imports only the groups before it, and its own modules; the binary crate
 - **`platform` imports no other group.** It holds the machine and user services that do not depend
   on a session: the user state database, the secret store, the shared HTTP client,
   OAuth and `WWW-Authenticate` parsing, push sending, the update check, the TCP bind's
-  credentials, enrolled devices and sign-ins, and the helpers for spawning processes,
+  credentials, enrolled devices and sign-ins, the third-party licenses built into the
+  binary, and the helpers for spawning processes,
   watching files, terminal text and titles, home-relative paths and pretty-printing.
 - **`record` imports only `platform`.** It holds the log and its deterministic views:
   `names`, `log`, `persist`, `recovery`, `project`, `artifact` and `session_dir`.
@@ -328,6 +330,66 @@ browser-side wasm core (superseded by daemon-side rendering) and multiple reposi
 atomic commits alongside the byte-stability pin, and the records in `docs/`, `backlog/`,
 `CHANGELOG.md`, and `journal/` are repo-scoped). Client code in other languages lives
 in-tree and is embedded in the serving binary.
+
+## Third-party licenses
+
+The binary contains third-party software: the Rust crates it links, the npm packages,
+Shiki grammars and fonts of the web client it embeds, the artifact libraries
+(`assets/artifact-libs/`), the TUI themes (`assets/themes/`, the default and the
+submodules `build.rs` compiles in), and data a crate contains that was built from
+another project (syntect's syntax definitions). Their licence notices are one plain-text
+document, the third-party licenses, checked in as
+`assets/licenses/THIRD-PARTY-LICENSES.txt` and included by
+`src/platform/licenses.rs`. It is printed by `efference licenses`,
+served without a credential at `GET /licenses` on a web bind
+([web-bind.md](web-bind.md)), which the web client's app settings link to, and placed
+beside the binary in each release archive by `include` in `dist-workspace.toml`
+(`LICENSE-MIT` and `LICENSE-APACHE` in the archive are efference's own).
+
+`scripts/licenses.py` writes the document from three parts:
+
+- **Rust crates** — `cargo about generate` with `assets/licenses/about.toml`,
+  over the normal dependencies of the four release targets. Its `accepted` list is
+  the licence policy: a crate whose expression no licence on it satisfies fails
+  generation. Its clarifications list the files cargo-about cannot identify on its own,
+  each pinned by checksum (AWS-LC's combined notice, Oniguruma's licence inside
+  `onig_sys`, the Go licence inside `trillium-http`); the script stops when one no
+  longer matches.
+- **The web client** — `web/licenses.ts`, a Vite plugin, writes
+  `licenses-web.txt` into the web build on every build: the packages
+  rollup-plugin-license attributes the bundle's rendered modules to (failing on a
+  licence outside its own list), then the grammars and themes among those modules, from
+  the NOTICE files of `tm-grammars` and `tm-themes`, the collections Shiki generates
+  them from, then the OFL texts under `web/public/fonts`. The script runs the web
+  build and copies the file in.
+- **Built into the binary** — `assets/licenses/bundled.toml` lists each
+  artifact library, theme and piece of data with its licence file. syntect's syntax
+  definitions are built from Sublime Text's Packages repository, whose licence and the
+  three files in it that state their own are vendored as `sublime-packages.txt`.
+
+Generation needs cargo-about (`cargo install --locked cargo-about --features cli`),
+pnpm and every theme submodule initialized; an ordinary build needs none of them,
+since the document is checked in. Regenerating is `python3 scripts/licenses.py`, after
+a change to `Cargo.lock`, the web lockfile, a vendored library or a theme submodule.
+
+Whether the checked-in document is current is checked by CI, not by `cargo test`:
+`python3 scripts/licenses.py --check` generates the document in memory, compares it
+with the checked-in file, and exits 1 with a summary of the difference when they
+differ. Two places run it:
+
+- the release workflow, through `.github/build-setup.yml`, in the Linux x86_64 build
+  job before anything is built (`dist` runs those steps in every build job, and each
+  has an `if:` on the target);
+- `.github/workflows/licenses.yml`, on every push to `main` in the public repository
+  (not in the private one), which the publish run's push to the public `main` starts,
+  so a stale document shows before a release tag is pushed (process/releasing.md).
+
+Both install cargo-about as a prebuilt binary, and both are published
+(`scripts/publish`, as is `scripts/licenses.py`). `cargo test` keeps only the checks
+that need no tool: `src/platform/licenses/test.rs` requires an entry in `bundled.toml`
+for every `LIBRARIES` entry, every directory under `assets/artifact-libs/` and every
+initialized theme, a licence file with text for each entry, and `about.toml`'s targets
+equal to `dist-workspace.toml`'s.
 
 ## Conventions for this tree
 

@@ -1998,6 +1998,13 @@ app-settings link in the header. Preference storage and push
 permission/subscription behavior are unchanged; notification prompts run only on
 explicit interaction.
 
+Below them, a *Licenses* link opens `/licenses`, the third-party
+notices as plain text ([README.md](README.md#third-party-licenses)), in a new
+window: an installed app's own window has no way back from a page outside the
+client. The route is the host's, not the client's, and the gate serves it without
+a credential ([web-bind.md](web-bind.md)), since a navigation carries no bearer
+token.
+
 ## Process output seeding
 
 `session/processSeed.ts` reads `GET /v1/processes/:id/output` once when the processes topic first names a process, folding retained bytes beneath deltas already received. Warm buffers are skipped to avoid duplicating the retained snapshot. Process monitor retention loss is stated above the output. Task shortcuts and the call inspector provide process access; there is no separate session-details panel.

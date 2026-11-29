@@ -9,7 +9,8 @@
 
 use super::host_routes::host_routes;
 use super::tcp::{
-    SecurityHeaders, Surface, TcpAuth, enrollment_routes, frontend, gate, pair_routes,
+    SecurityHeaders, Surface, TcpAuth, enrollment_routes, frontend, gate, licenses_routes,
+    pair_routes,
 };
 use crate::routes::http::control_routes;
 use crate::session::files_view::Files;
@@ -108,6 +109,9 @@ pub fn handler(transport: Transport, app: App) -> impl trillium::Handler {
         web.then_some(files)
             .flatten()
             .map(crate::listeners::files::handler),
+        // The third-party licenses (docs/README.md, "Third-party licenses"), which the
+        // client's app settings link to.
+        web.then(licenses_routes),
         // Last: any GET the routes did not claim is the web client's surface
         // (docs/web-client.md) — an asset, or the SPA index.
         web.then(|| frontend(surface)),

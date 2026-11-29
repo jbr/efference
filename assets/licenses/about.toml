@@ -1,0 +1,116 @@
+# cargo-about's configuration for the Rust crates part of the licenses
+# (docs/README.md, "Third-party licenses"). `scripts/licenses.py` runs it; an
+# ordinary build does not.
+
+# The licences a crate may be used under, in priority order: where a crate's
+# expression allows a choice, cargo-about takes the first of these it allows. A crate
+# whose expression no combination of these satisfies fails generation, so a
+# dependency under any other licence is refused here until it is reviewed and added.
+# GPL-2.0, which `self_cell` allows beside Apache-2.0, is not on the list, so
+# Apache-2.0 is the licence taken for it.
+accepted = [
+  "MIT",
+  "Apache-2.0",
+  "ISC",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "Zlib",
+  "Unicode-3.0",
+  "BSL-1.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "MPL-2.0",
+]
+
+# The release targets in dist-workspace.toml: the crates listed are the union of
+# their dependency graphs.
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-unknown-linux-gnu",
+]
+
+# Only what is linked into the binary: a build script's dependencies and the test
+# dependencies are not.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# Clarifications, for crates whose licence files cargo-about cannot identify on its
+# own. Each names the file's SHA-256, so a new version of the crate whose file differs
+# makes generation stop until the entry is checked again.
+
+# AWS-LC's one LICENSE file holds the notices of every project it incorporates
+# (BoringSSL, OpenSSL, SSLeay, fiat-crypto, and others), under the expression the
+# crate declares.
+[aws-lc-sys.clarify]
+license = "ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)"
+[[aws-lc-sys.clarify.files]]
+path = "LICENSE"
+checksum = "728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e"
+
+[aws-lc-rs.clarify]
+license = "ISC AND (Apache-2.0 OR ISC)"
+[[aws-lc-rs.clarify.files]]
+path = "LICENSE"
+checksum = "b50b376e7d24a0598488b730c3034ffcd0b58dd36c0913a24b9903a3cfd04bf7"
+
+# Oniguruma, the regex library syntect's `regex-onig` feature links, is compiled from
+# the C sources this crate includes, which are BSD-2-Clause.
+[onig_sys.clarify]
+license = "MIT AND BSD-2-Clause"
+[[onig_sys.clarify.files]]
+path = "LICENSE.md"
+license = "MIT"
+checksum = "71f321038b088358004bee991635ac09e4c703bec467d3c30c06992c0595f189"
+[[onig_sys.clarify.files]]
+path = "oniguruma/COPYING"
+license = "BSD-2-Clause"
+checksum = "70ba5469ea0bab6e18a32d7009068f996503168d27be57747e08da34337ff26f"
+
+# Code ported from Go's standard library, whose licence the crate includes under
+# `licenses/`. The crate has no MIT file, so the MIT text is the canonical one.
+[trillium-http.clarify]
+license = "(MIT OR Apache-2.0) AND BSD-3-Clause"
+[[trillium-http.clarify.files]]
+path = "licenses/go"
+license = "BSD-3-Clause"
+checksum = "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+
+# The licence files below have a copyright line but are worded or named in a way
+# cargo-about does not identify, which would otherwise put the canonical text, with
+# no copyright line, in their place.
+[chrono.clarify]
+license = "MIT OR Apache-2.0"
+[[chrono.clarify.files]]
+path = "LICENSE.txt"
+checksum = "946c9835d8034d24404f8cfec5f4654cee5dad17e944afc3d06d742cf2882831"
+
+[isolang.clarify]
+license = "Apache-2.0"
+[[isolang.clarify.files]]
+path = "LICENCE.md"
+checksum = "d0c838d2876214a3db47e92c246bc53ad2748161d4ace65ab6f6130da0ca00fa"
+
+[libm.clarify]
+license = "MIT"
+[[libm.clarify.files]]
+path = "LICENSE.txt"
+checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
+
+[minisign-verify.clarify]
+license = "MIT"
+[[minisign-verify.clarify.files]]
+path = "LICENSE"
+checksum = "42c8695fbc468866d9756be99af0ba4e37d733f8daa3c8827c8d80b8bec1b2f9"
+
+[palette_math.clarify]
+license = "MIT OR Apache-2.0"
+[[palette_math.clarify.files]]
+path = "LICENSE_MIT"
+license = "MIT"
+checksum = "be1313a4b07ab509c80083966cdd209a7d81d75cd57fcea24441fc9041ccf184"
+[[palette_math.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"

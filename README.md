@@ -225,3 +225,7 @@ gh attestation verify efference-aarch64-apple-darwin.tar.xz --repo jbr/efference
 ## License
 
 MIT OR Apache-2.0, at your option.
+
+The binary also contains third-party software under its own licences. Each release
+archive includes their licence texts as `THIRD-PARTY-LICENSES.txt`, and `efference licenses`
+prints the same text.

@@ -45,6 +45,10 @@ test("settings opens and closes without scrolling or remounting its underlying p
     act(() => navigate("/sessions/settings-test/?settings="));
     expect(show).toHaveBeenCalledOnce();
     expect(host.querySelector("h1")?.textContent).toBe("App settings");
+    const licenses = host.querySelector<HTMLAnchorElement>(
+      'a[href="/licenses"]',
+    );
+    expect(licenses?.target).toBe("_blank");
     expect(scroll).not.toHaveBeenCalled();
     act(() => host.querySelector<HTMLButtonElement>("button")!.click());
     expect(location.pathname).toBe("/sessions/settings-test/");

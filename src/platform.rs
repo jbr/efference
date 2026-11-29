@@ -1,14 +1,16 @@
-//! Machine and user services that know nothing of a session: the user state database, the
+//! Machine and user services that depend on no session: the user state database, the
 //! secret store, the shared HTTP client, OAuth and `WWW-Authenticate` parsing, push sending,
-//! the update check, the TCP bind's credentials, enrolled devices and sign-ins, and the
-//! helpers for spawning processes, watching files, terminal text and titles, home-relative
-//! paths and pretty-printing (docs/README.md, *Dependency direction*).
+//! the update check, the TCP bind's credentials, enrolled devices and sign-ins, the
+//! third-party licenses built into the binary, and the helpers for spawning processes,
+//! watching files, terminal text and titles, home-relative paths and pretty-printing
+//! (docs/README.md, *Dependency direction*).
 
 pub mod auth;
 pub mod devices;
 pub mod fswatch;
 pub mod home;
 pub mod http;
+pub mod licenses;
 pub mod oauth;
 pub mod pretty;
 pub mod push;

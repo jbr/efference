@@ -26,5 +26,8 @@ The vega tarball ships no licence file: `vega/LICENSE` is vega-lite's, whose hol
 BSD-3-Clause terms vega's `package.json` and repository share.
 
 To change a version: fetch the tarball the same way, replace the file and the row here,
-and update `LIBRARIES`, the guide's list, and (for Mermaid) the session preamble together. Upgrading changes how every artifact
+and update `LIBRARIES`, the guide's list, and (for Mermaid) the session preamble together,
+then the library's entry in `assets/licenses/bundled.toml` and the licence beside
+the build, and regenerate the licenses (`python3 scripts/licenses.py`,
+docs/README.md, "Third-party licenses"). Upgrading changes how every artifact
 renders, including those in old conversations.

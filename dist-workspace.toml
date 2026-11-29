@@ -31,6 +31,9 @@ install-updater = false
 source-tarball = false
 # A release build leaves out the `dev` verb group.
 default-features = false
+# The third-party licenses, beside the binary in each archive (docs/README.md,
+# "Third-party licenses"). dist adds README, LICENSE and CHANGELOG files on its own.
+include = ["assets/licenses/THIRD-PARTY-LICENSES.txt"]
 # Developer ID signing with the CODESIGN_* repository secrets. The hardened
 # runtime the notary service requires is turned on by build-setup.yml.
 macos-sign = true

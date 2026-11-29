@@ -154,6 +154,19 @@ jobs:
       - name: "Sign with the hardened runtime"
         if: "runner.os == 'macOS'"
         run: "echo \"CODESIGN_OPTIONS=runtime\" >> \"$GITHUB_ENV\""
+      - name: "Install Python"
+        uses: "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        if: "contains(matrix.targets, 'x86_64-unknown-linux-gnu')"
+        with:
+          "python-version": "3.12"
+      - name: "Install cargo-about"
+        uses: "taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83"
+        if: "contains(matrix.targets, 'x86_64-unknown-linux-gnu')"
+        with:
+          "tool": "cargo-about@0.9.3"
+      - name: "Check the third-party licenses"
+        if: "contains(matrix.targets, 'x86_64-unknown-linux-gnu')"
+        run: "python3 scripts/licenses.py --check"
       - name: Install dist
         run: ${{ matrix.install_dist.run }}
       # Get the dist-manifest

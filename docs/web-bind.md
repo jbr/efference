@@ -324,7 +324,10 @@ Runs before every TCP route, in order:
    unless it is named there too. The free surface is the web client's shell, its
    hashed assets, and the launch images under `/splash`, at its base
    ([web-client.md](web-client.md)), which reveal
-   nothing session-specific; `POST /pair` and `POST /pair/claim`, the sign-in
+   nothing session-specific; `GET /licenses`, the third-party licenses
+   ([README.md](README.md#third-party-licenses)), which every release archive
+   includes and which the client's app settings open as a page, a navigation that
+   carries no token; `POST /pair` and `POST /pair/claim`, the sign-in
    exchange, which a browser cannot present a credential for before it has one; and
    on a session bind `GET /sessions`,
    which is no route of its — the web client's probe to tell the two bindings

@@ -33,7 +33,7 @@ mod routes;
 
 pub(crate) use gate::{Surface, gate};
 pub(crate) use headers::SecurityHeaders;
-pub(crate) use routes::{enrollment_routes, frontend, pair_routes};
+pub(crate) use routes::{LICENSES_PATH, enrollment_routes, frontend, licenses_routes, pair_routes};
 
 /// What `--bind` resolved to — built by the CLI from flags, consumed
 /// by [`arm`]. Deliberately not part of the session config: the config file is

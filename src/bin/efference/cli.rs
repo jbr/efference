@@ -427,6 +427,14 @@ pub(crate) enum Command {
         /// The file to check. Defaults to `efference.toml` in the current directory.
         path: Option<PathBuf>,
     },
+    /// Print the third-party licence notices.
+    ///
+    /// The Rust crates efference is compiled from, the packages, syntax grammars and
+    /// fonts of the web client it serves, and the libraries and themes built into
+    /// it, each with its licence text. Each release archive includes the same text as
+    /// THIRD-PARTY-LICENSES.txt, and a host's web bind serves it at /licenses.
+    // docs/README.md, "Third-party licenses"
+    Licenses,
 }
 
 /// `efference auth <verb>`.

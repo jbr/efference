@@ -1,0 +1,173 @@
+# What the binary embeds besides the Rust crates and the web client, for the
+# licenses (docs/README.md, "Third-party licenses"). `scripts/licenses.py`
+# renders each entry with the licence file it names; a test fails when a library in
+# `LIBRARIES`, a directory under `artifact-libs/` or `themes/`, or a theme file at the
+# top of `themes/` has no entry here. Paths are relative to `assets/`.
+
+# The libraries an artifact loads with `efference.load` (docs/artifacts.md). `load` is
+# the name it is loaded by; `vega-embed` loads three builds.
+[[library]]
+name = "Chart.js"
+version = "4.4.9"
+load = "chart.js"
+path = "artifact-libs/chart.js"
+license = "MIT"
+license-file = "artifact-libs/chart.js/LICENSE.md"
+source = "https://github.com/chartjs/Chart.js"
+
+[[library]]
+name = "D3"
+version = "7.9.0"
+load = "d3"
+path = "artifact-libs/d3"
+license = "ISC"
+license-file = "artifact-libs/d3/LICENSE"
+source = "https://github.com/d3/d3"
+
+[[library]]
+name = "Mermaid"
+version = "11.4.1"
+load = "mermaid"
+path = "artifact-libs/mermaid"
+license = "MIT"
+license-file = "artifact-libs/mermaid/LICENSE"
+source = "https://github.com/mermaid-js/mermaid"
+
+[[library]]
+name = "Vega"
+version = "5.33.1"
+load = "vega-embed"
+path = "artifact-libs/vega"
+license = "BSD-3-Clause"
+license-file = "artifact-libs/vega/LICENSE"
+source = "https://github.com/vega/vega"
+
+[[library]]
+name = "Vega-Lite"
+version = "5.23.0"
+load = "vega-embed"
+path = "artifact-libs/vega-lite"
+license = "BSD-3-Clause"
+license-file = "artifact-libs/vega-lite/LICENSE"
+source = "https://github.com/vega/vega-lite"
+
+[[library]]
+name = "Vega-Embed"
+version = "6.29.0"
+load = "vega-embed"
+path = "artifact-libs/vega-embed"
+license = "BSD-3-Clause"
+license-file = "artifact-libs/vega-embed/LICENSE"
+source = "https://github.com/vega/vega-embed"
+
+# The TUI's built-in themes (docs/tui.md): the bundled default, efference's own
+# low-contrast theme, and one entry per theme submodule, whose licence file is read at
+# the commit the submodule records.
+[[theme]]
+name = "Catppuccin Frappe (the default)"
+path = "themes/default"
+license = "MIT"
+license-file = "themes/default/LICENSE"
+source = "https://github.com/catppuccin/bat"
+
+[[theme]]
+name = "efference (low-contrast)"
+path = "themes/efference-lowcontrast.tmTheme"
+own = true
+
+[[theme]]
+name = "1337"
+path = "themes/1337-Scheme"
+license = "MIT"
+license-file = "themes/1337-Scheme/LICENSE"
+source = "https://github.com/MarkMichos/1337-Scheme"
+
+[[theme]]
+name = "Catppuccin Frappe, Latte, Macchiato and Mocha"
+path = "themes/Catppuccin"
+license = "MIT"
+license-file = "themes/Catppuccin/LICENSE"
+source = "https://github.com/SchweGELBin/catppuccin-bat-sub"
+
+[[theme]]
+name = "Coldark-Cold and Coldark-Dark"
+path = "themes/Coldark"
+license = "MIT"
+license-file = "themes/Coldark/LICENSE"
+source = "https://github.com/ArmandPhilippot/coldark-bat"
+
+[[theme]]
+name = "Dracula"
+path = "themes/dracula-sublime"
+license = "MIT"
+license-file = "themes/dracula-sublime/LICENSE"
+source = "https://github.com/dracula/sublime"
+
+[[theme]]
+name = "GitHub"
+path = "themes/github-sublime-theme"
+license = "WTFPL"
+license-file = "themes/github-sublime-theme/LICENSE"
+source = "https://github.com/AlexanderEkdahl/github-sublime-theme"
+
+[[theme]]
+name = "gruvbox-dark and gruvbox-light"
+path = "themes/gruvbox"
+license = "MIT"
+license-file = "themes/gruvbox/LICENSE"
+source = "https://github.com/subnut/gruvbox-tmTheme"
+
+[[theme]]
+name = "Nord"
+path = "themes/Nord-sublime"
+license = "MIT"
+license-file = "themes/Nord-sublime/LICENSE"
+source = "https://github.com/crabique/Nord-plist"
+
+[[theme]]
+name = "OneHalfDark and OneHalfLight"
+path = "themes/onehalf"
+license = "MIT"
+license-file = "themes/onehalf/LICENSE.txt"
+source = "https://github.com/sonph/onehalf"
+
+[[theme]]
+name = "Monokai Extended, Bright, Light and Origin"
+path = "themes/sublime-monokai-extended"
+license = "MIT"
+license-file = "themes/sublime-monokai-extended/LICENSE"
+source = "https://github.com/jonschlinkert/sublime-monokai-extended"
+
+[[theme]]
+name = "Sublime Snazzy"
+path = "themes/sublime-snazzy"
+license = "MIT"
+license-file = "themes/sublime-snazzy/LICENSE"
+source = "https://github.com/greggb/sublime-snazzy"
+
+[[theme]]
+name = "TwoDark"
+path = "themes/TwoDark"
+license = "MIT"
+license-file = "themes/TwoDark/LICENSE"
+source = "https://github.com/erremauro/TwoDark"
+
+[[theme]]
+name = "zenburn"
+path = "themes/zenburn"
+license = "BSD-2-Clause"
+license-file = "themes/zenburn/LICENSE"
+source = "https://github.com/colinta/zenburn"
+
+# Data a crate contains that was built from another project, whose licence is not
+# among the crate's files for cargo-about to find. syntect's default syntax set is
+# built from Sublime Text's Packages repository at the commit syntect 5.3.0 records,
+# fa6b8629c95041bf262d4c1dab95c456a0530122; `sublime-packages.txt` reproduces that
+# repository's licence and the three files in it that state their own:
+# `Rust/LICENSE.txt` and the headers of the C# and YAML syntaxes.
+[[data]]
+name = "syntect's built-in syntax definitions"
+path = "licenses/sublime-packages.txt"
+license = "Sublime Text Packages, MIT"
+license-file = "licenses/sublime-packages.txt"
+source = "https://github.com/sublimehq/Packages/tree/fa6b8629c95041bf262d4c1dab95c456a0530122"

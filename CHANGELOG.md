@@ -11,10 +11,12 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 - Hover or focus a running-task shortcut in the web client to preview its command and recent output without opening the inspector.
 - OpenCode Go can be configured as a custom Chat Completions connection with a stable session header and advertised model limits.
 - A delegate’s turn-done notice reminds the supervisor to archive it when no further work is needed.
+- `efference licenses` prints the licence notices for the third-party software built into efference: Rust crates, the web client's packages, grammars and fonts, and the built-in artifact libraries, themes and syntax definitions. Each release archive includes them as `THIRD-PARTY-LICENSES.txt`, and the web client's app settings link to the same text at `/licenses`.
 
 ### Changed
 
 - The jev permission spotter counts more shell commands as reaching outside your path grants: paths inside loops, `if`/`case` blocks, subshells, functions and `$(…)`; `$HOME` written in quotes or braces; every path in a long command; and commands it cannot parse. A write into a read-only grant, by shell redirection or by `write`/`edit`, also counts as outside. A held call outside your grants is cleared only when you or a supervising agent asked for it.
+- The DarkNeon terminal theme is no longer built in.
 
 ### Fixed
 
