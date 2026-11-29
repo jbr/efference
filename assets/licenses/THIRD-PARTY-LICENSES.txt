@@ -21,9 +21,9 @@ the crates it covers.
   aead 0.6.1                               MIT
   aes 0.9.4                                MIT
   aes-gcm 0.11.1                           MIT
-  ahash 0.8.14                             MIT
+  ahash 0.8.15                             MIT
   aho-corasick 1.1.5                       MIT
-  allocator-api2 0.2.21                    MIT
+  allocator-api2 0.2.22                    MIT
   anstream 1.0.0                           MIT
   anstyle 1.0.14                           MIT
   anstyle-parse 1.0.0                      MIT
@@ -32,7 +32,7 @@ the crates it covers.
   apple-native-keyring-store 1.0.3         MIT
   arboard 3.7.0                            MIT
   arc-swap 1.9.5                           MIT
-  arrayvec 0.7.8                           MIT
+  arrayvec 0.7.9                           MIT
   async-broadcast 0.7.2                    MIT
   async-channel 2.5.0                      MIT
   async-compat 0.2.7                       MIT
@@ -316,7 +316,7 @@ the crates it covers.
   pin-project-lite 0.2.18                  MIT
   piper 0.2.5                              MIT
   pkcs8 0.11.0                             MIT
-  plist 1.10.4                             MIT
+  plist 1.10.5                             MIT
   png 0.18.1                               MIT
   polling 3.11.0                           MIT
   polyval 0.7.3                            MIT
@@ -422,7 +422,7 @@ the crates it covers.
   str_indices 0.4.4                        MIT
   streaming-iterator 0.1.9                 MIT
   strsim 0.11.1                            MIT
-  structural-lsp 0.2.1                     MIT
+  structural-lsp 0.3.0                     MIT
   strum 0.28.0                             MIT
   strum_macros 0.28.0                      MIT
   subtle 2.6.1                             BSD-3-Clause
@@ -2218,7 +2218,7 @@ ISC: untrusted 0.9.0
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: adler2 2.0.1, allocator-api2 0.2.21, anyhow 1.0.105, async-channel 2.5.0,
+MIT: adler2 2.0.1, allocator-api2 0.2.22, anyhow 1.0.105, async-channel 2.5.0,
 async-compat 0.2.7, async-executor 1.14.1, async-fs 2.2.0, async-io 2.6.0,
 async-lock 3.5.0, async-net 2.0.0, async-process 2.5.0, async-recursion 1.2.0,
 async-signal 0.2.14, async-task 4.7.1, async-trait 0.1.92, atomic-waker 1.1.2,
@@ -2357,7 +2357,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: ahash 0.8.14
+MIT: ahash 0.8.15
 --------------------------------------------------------------------------------
 
 Copyright (c) 2018 Tom Kaitchuck
@@ -2533,7 +2533,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: arrayvec 0.7.8
+MIT: arrayvec 0.7.9
 --------------------------------------------------------------------------------
 
 Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
@@ -6386,7 +6386,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: plist 1.10.4
+MIT: plist 1.10.5
 --------------------------------------------------------------------------------
 
 Copyright (c) 2015 Edward Barnard
@@ -7600,7 +7600,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: structural-lsp 0.2.1, trillium-frontend 0.4.3
+MIT: structural-lsp 0.3.0, trillium-frontend 0.4.3
 --------------------------------------------------------------------------------
 
 MIT License
