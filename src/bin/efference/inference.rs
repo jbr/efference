@@ -11,9 +11,8 @@ use efference::inference::{InferenceRegistry, SessionInference, TriageChoice};
 pub(crate) fn registry() -> Result<InferenceRegistry, Error> {
     let cwd = std::env::current_dir()?;
     let env = efference::config::env_table::EnvSnapshot::capture()?;
-    let secrets = std::sync::Arc::new(efference::platform::secrets::Secrets::configured(
-        efference::config::user_config::InferenceConfig::user_secret_commands()?,
-    ));
+    let secrets =
+        std::sync::Arc::new(efference::config::user_config::InferenceConfig::user_secrets()?);
     let registry = InferenceRegistry::load(&cwd, &env, &secrets)?;
     let catalog = efference::inference::catalog::Catalog::new(
         registry.history().state_path().map(ToOwned::to_owned),

@@ -1,6 +1,6 @@
 use crate::config::user_config::InferenceConfig;
+use crate::platform::secrets::SecretError;
 use crate::platform::secrets::testing::ScriptStore;
-use crate::platform::secrets::{SecretError, Secrets};
 
 /// With a `[secrets]` table the store is its commands, and nothing else is chosen;
 /// with none it is the platform's.
@@ -13,7 +13,7 @@ fn the_table_selects_the_commands() {
     assert_eq!(secrets.open(), Ok(()));
 
     let empty = std::env::temp_dir().join(format!("efference-no-config-{}", std::process::id()));
-    let platform = Secrets::configured(InferenceConfig::secret_commands(&empty).unwrap());
+    let platform = InferenceConfig::secrets_under(&empty).unwrap();
     assert!(!platform.runs_commands());
 }
 

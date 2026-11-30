@@ -232,9 +232,8 @@ pub(crate) async fn mount_servers(
             )
         })
         .collect();
-    let secrets = std::sync::Arc::new(efference::platform::secrets::Secrets::configured(
-        efference::config::user_config::InferenceConfig::user_secret_commands()?,
-    ));
+    let secrets =
+        std::sync::Arc::new(efference::config::user_config::InferenceConfig::user_secrets()?);
     let store: std::sync::Arc<dyn efference::tools::mcp::auth::store::TokenStore> =
         std::sync::Arc::new(efference::tools::mcp::auth::store::KeychainStore::new(
             secrets,

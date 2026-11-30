@@ -381,9 +381,9 @@ pub(crate) async fn host(flags: HostFlags, bind: Option<String>) -> CliResult {
     // to re-read its credential from when one expires (docs/transport.md). Every
     // host reads `[secrets]`, an island included: it names where this user's
     // secrets are, not the machine's bind.
-    let secrets = std::sync::Arc::new(efference::platform::secrets::Secrets::configured(
-        efference::config::user_config::InferenceConfig::secret_commands(Path::new(&home))?,
-    ));
+    let secrets = std::sync::Arc::new(
+        efference::config::user_config::InferenceConfig::secrets_under(Path::new(&home))?,
+    );
     let bind = resolve_bind(bind_flags, &secrets)?;
     if let Some(dir) = socket.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;

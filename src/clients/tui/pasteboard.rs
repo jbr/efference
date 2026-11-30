@@ -58,6 +58,9 @@ impl Watch {
     }
 
     #[cfg(not(target_os = "macos"))]
+    // The signature is the macOS twin's, which reads and updates `last`; callers compile
+    // against one signature on every platform.
+    #[allow(clippy::unused_self)]
     pub(crate) fn poll(&mut self) -> Option<bool> {
         None
     }

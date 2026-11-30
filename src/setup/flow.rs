@@ -24,46 +24,61 @@ pub(super) use variable::ask_variable_name;
 /// Two flows behind one entry point (docs/operating.md): a
 /// config with nothing configured yet gets the plain add path below; one that
 /// already has connections gets the management list (`src/setup/manage.rs`),
-/// which can also reach this same add path through its "add another" entry.
+/// whose "add another" entry opens this same add path.
+///
+/// Before either, where there is positively no Secret Service, the local file store is
+/// offered (`file_store.rs`), so the choices that keep a value can use it.
 pub async fn run<P: Prompter, Q: Probe>(
     prompter: &mut P,
     probe: &Q,
     existing: &Existing,
 ) -> Result<Draft, Cancelled> {
-    if existing.connections.is_empty() {
-        prompter.say(
-            Tone::Plain,
-            "efference talks to a model through a named connection: a provider plus \
-             where its credential comes from. Let's set one up.",
-        );
-        let mut draft = Draft::default();
-        add_connections(prompter, probe, existing, &mut draft).await?;
-        // A decision-model provider backs the spotter and never takes a turn,
-        // so a file holding only that has no agent to start (docs/transport.md).
-        while !draft
-            .connections
-            .iter()
-            .any(|(_, connection)| connection.provider.serves_inference())
-        {
-            prompter.say(
-                Tone::Note,
-                "That provider serves the permission spotter only. Sessions also need \
-                 a provider for the agent itself.",
-            );
-            add_connections(prompter, probe, existing, &mut draft).await?;
-        }
-        // A first run ends with no default model: the new-session form names
-        // the current one, prefilled from past picks where they apply
-        // (docs/operating.md).
-        // The web listener is asked before the update check, which stays last.
-        // The default is none; a listener the file already has is offered first
-        // as "Keep current" (`listener.rs`).
-        draft.listener = listener::ask(prompter, &existing.host)?;
-        updates::ask_unless_answered(prompter, existing, &mut draft)?;
-        Ok(draft)
+    let file_store = file_store::offer(prompter, probe)?;
+    let mut draft = if existing.connections.is_empty() {
+        first_run(prompter, probe, existing).await?
     } else {
-        manage::run(prompter, probe, existing).await
+        manage::run(prompter, probe, existing).await?
+    };
+    draft.file_store = file_store;
+    Ok(draft)
+}
+
+/// The plain add path, for a configuration with no connections yet.
+async fn first_run<P: Prompter, Q: Probe>(
+    prompter: &mut P,
+    probe: &Q,
+    existing: &Existing,
+) -> Result<Draft, Cancelled> {
+    prompter.say(
+        Tone::Plain,
+        "efference talks to a model through a named connection: a provider plus \
+         where its credential comes from. Let's set one up.",
+    );
+    let mut draft = Draft::default();
+    add_connections(prompter, probe, existing, &mut draft).await?;
+    // A decision-model provider backs the spotter and never takes a turn,
+    // so a file holding only that has no agent to start (docs/transport.md).
+    while !draft
+        .connections
+        .iter()
+        .any(|(_, connection)| connection.provider.serves_inference())
+    {
+        prompter.say(
+            Tone::Note,
+            "That provider serves the permission spotter only. Sessions also need \
+             a provider for the agent itself.",
+        );
+        add_connections(prompter, probe, existing, &mut draft).await?;
     }
+    // A first run ends with no default model: the new-session form names
+    // the current one, prefilled from past picks where they apply
+    // (docs/operating.md).
+    // The web listener is asked before the update check, which stays last.
+    // The default is none; a listener the file already has is offered first
+    // as "Keep current" (`listener.rs`).
+    draft.listener = listener::ask(prompter, &existing.host)?;
+    updates::ask_unless_answered(prompter, existing, &mut draft)?;
+    Ok(draft)
 }
 
 /// One or more new connections, looped until the person says no more. Shared

@@ -2,14 +2,15 @@
 //! the providers themselves (docs/operating.md). The flow only ever sees the
 //! trait, so a test answers from a table and never opens a socket.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 use crate::config::env_table::EnvSnapshot;
 use crate::inference::api::Endpoint;
-use crate::platform::secrets::Secrets;
+use crate::platform::secrets::{FILE_STORE_PATH, Secrets};
 use crate::record::log::Provider;
 
 /// What a live key check learned, beyond "accepted".
@@ -75,6 +76,25 @@ impl Target {
     }
 }
 
+/// The platform's own store as setup found it when it started (docs/secrets.md), which
+/// determines whether setup offers the local file store: only where it is [`Absent`].
+///
+/// [`Absent`]: PlatformStore::Absent
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum PlatformStore {
+    /// It opened.
+    #[default]
+    Open,
+    /// `[secrets]` names the store, so the platform's is not opened.
+    Bypassed,
+    /// There is none: no D-Bus session bus, or no Secret Service on it. The reason, in
+    /// the store's words.
+    Absent(String),
+    /// It is there and could not be used: locked, refused, or failing in passing; or the
+    /// configuration does not parse, so which store it names is unknown. The reason.
+    Failed(String),
+}
+
 /// The lookups setup makes. Every network method takes the credential by
 /// value for the call and keeps nothing. In-crate callers only, so the
 /// futures carry no `Send` bound.
@@ -87,6 +107,12 @@ pub trait Probe {
     fn secret_store(&self) -> Result<String, String>;
     /// Keep `value` under `name` in that store.
     fn store_secret(&self, name: &str, value: &str) -> Result<(), String>;
+    /// The platform's own store, as setup found it when it started.
+    fn platform_store(&self) -> PlatformStore;
+    /// Make the local file store the one every method here uses for the rest of the run,
+    /// once the person has chosen it (docs/secrets.md): its description, or why it could
+    /// not be opened.
+    fn use_file_store(&self) -> Result<String, String>;
     /// Whether Codex CLI's cached login is readable: `Ok(account id)` or why not
     /// — including a token past its own `exp` claim, decoded locally with no
     /// network call.
@@ -125,26 +151,42 @@ pub trait Probe {
 /// `HOME`, and the providers over HTTPS.
 pub struct LiveProbe {
     env: EnvSnapshot,
-    cwd: std::path::PathBuf,
+    cwd: PathBuf,
     /// The store, or why it could not be opened; setup goes on either way.
     secrets: Result<Secrets, String>,
+    platform: PlatformStore,
+    /// Where the local file store's directory is under, when there is a home directory.
+    home: Option<PathBuf>,
+    /// The local file store, once the person has chosen it; it then replaces `secrets`.
+    file_store: OnceLock<Secrets>,
 }
 
 impl LiveProbe {
     /// The probe for a run that edits the configuration `config_text`, whose
     /// `[secrets]` table names the store a pasted key or a sign-in goes to.
     pub fn capture(config_text: &str) -> Result<Self, crate::inference::api::Error> {
+        let home = std::env::home_dir();
+        // Opened here rather than by the first write, which is the default
+        // (docs/secrets.md): setup offers to keep a value only where keeping one can
+        // work, and says why not otherwise.
+        let (secrets, platform) = open_configured(config_text, home.as_deref());
         Ok(Self {
             env: EnvSnapshot::capture()?,
             cwd: std::env::current_dir()?,
-            // Opened here rather than by the first write, which is the
-            // default (docs/secrets.md): setup offers to keep a value only
-            // where keeping one can work, and says why not otherwise.
-            secrets: crate::config::user_config::InferenceConfig::from_toml(config_text)
-                .map_err(|error| error.to_string())
-                .map(|config| Secrets::configured(config.secrets))
-                .and_then(|secrets| secrets.open().map(|()| secrets)),
+            secrets,
+            platform,
+            home,
+            file_store: OnceLock::new(),
         })
+    }
+
+    /// The store the methods use: the local file store once the person has chosen it, and
+    /// otherwise the one the configuration names.
+    fn store(&self) -> Result<&Secrets, String> {
+        match self.file_store.get() {
+            Some(store) => Ok(store),
+            None => self.secrets.as_ref().map_err(Clone::clone),
+        }
     }
 
     fn endpoint(target: &Target, key: &str) -> Result<Endpoint, String> {
@@ -159,24 +201,37 @@ impl Probe for LiveProbe {
     }
 
     fn secret_store(&self) -> Result<String, String> {
-        self.secrets
-            .as_ref()
-            .map(|secrets| secrets.describe().to_string())
-            .map_err(Clone::clone)
+        self.store().map(|secrets| secrets.describe().to_string())
     }
 
     fn store_secret(&self, name: &str, value: &str) -> Result<(), String> {
-        let secrets = self.secrets.as_ref().map_err(Clone::clone)?;
+        let secrets = self.store()?;
         secrets.set(name, value).map_err(|error| error.to_string())
     }
 
+    fn platform_store(&self) -> PlatformStore {
+        self.platform.clone()
+    }
+
+    fn use_file_store(&self) -> Result<String, String> {
+        let home = self
+            .home
+            .as_ref()
+            .ok_or("there is no home directory to keep it under")?;
+        let store = Secrets::file(home.join(FILE_STORE_PATH));
+        store.open().map_err(|error| error.reason)?;
+        let description = store.describe().to_string();
+        let _ = self.file_store.set(store);
+        Ok(description)
+    }
+
     fn secret_value(&self, name: &str) -> Result<Option<String>, String> {
-        let secrets = self.secrets.as_ref().map_err(Clone::clone)?;
+        let secrets = self.store()?;
         secrets.get(name).map_err(|error| error.to_string())
     }
 
     fn delete_secret(&self, name: &str) -> Result<(), String> {
-        let secrets = self.secrets.as_ref().map_err(Clone::clone)?;
+        let secrets = self.store()?;
         secrets.delete(name).map_err(|error| error.to_string())
     }
 
@@ -198,7 +253,7 @@ impl Probe for LiveProbe {
         connection: &str,
         say: &mut dyn FnMut(&str),
     ) -> Result<ChatGptLogin, String> {
-        let secrets = self.secrets.as_ref().map_err(Clone::clone)?;
+        let secrets = self.store()?;
         let grant = crate::inference::chatgpt::log_in(|url| {
             present_authorization(url, say);
             Ok(())
@@ -246,6 +301,35 @@ impl Probe for LiveProbe {
             context_length: capabilities.context_length,
             max_output_tokens: capabilities.max_output_tokens,
         })
+    }
+}
+
+/// The store `config_text` names under `home`, opened, beside what that shows of the
+/// platform's own store. A configuration with `[secrets]` bypasses the platform's store;
+/// one that does not parse names no store, and is a failure rather than an absence.
+fn open_configured(
+    config_text: &str,
+    home: Option<&Path>,
+) -> (Result<Secrets, String>, PlatformStore) {
+    let failed = |why: String| (Err(why.clone()), PlatformStore::Failed(why));
+    let config = match crate::config::user_config::InferenceConfig::from_toml(config_text) {
+        Ok(config) => config,
+        Err(error) => return failed(error.to_string()),
+    };
+    let Some(home) = home else {
+        return failed("there is no home directory to read a store under".to_string());
+    };
+    let bypassed = config.secrets.is_some();
+    let secrets = config.secrets(home);
+    match secrets.open() {
+        Ok(()) if bypassed => (Ok(secrets), PlatformStore::Bypassed),
+        Ok(()) => (Ok(secrets), PlatformStore::Open),
+        Err(error) if bypassed => (Err(error.reason), PlatformStore::Bypassed),
+        Err(error) if error.absent => (
+            Err(error.reason.clone()),
+            PlatformStore::Absent(error.reason),
+        ),
+        Err(error) => failed(error.reason),
     }
 }
 

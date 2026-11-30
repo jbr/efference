@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use super::{SecretCommands, Secrets};
+use super::{Secrets, SecretsTable};
 
 /// A scratch HOME whose user configuration's `[secrets]` table runs the scripts.
 pub(crate) struct ScriptStore {
@@ -71,12 +71,11 @@ impl ScriptStore {
     pub(crate) fn secrets(&self) -> Secrets {
         #[derive(serde::Deserialize)]
         struct File {
-            secrets: SecretCommands,
+            secrets: SecretsTable,
         }
         let text = std::fs::read_to_string(self.root.join(".efference/config.toml")).unwrap();
         let file: File = toml_edit::de::from_str(&text).unwrap();
-        file.secrets.validate().unwrap();
-        Secrets::configured(Some(file.secrets))
+        Secrets::configured(Some(file.secrets), &self.root)
     }
 
     /// The directory holding one file per item.

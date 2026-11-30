@@ -109,9 +109,7 @@ fn rotate() -> CliResult {
         )
         .into());
     }
-    let secrets = efference::platform::secrets::Secrets::configured(
-        efference::config::user_config::InferenceConfig::user_secret_commands()?,
-    );
+    let secrets = efference::config::user_config::InferenceConfig::user_secrets()?;
     efference::platform::auth::Root::rotate(&secrets)?;
     // The root goes first: no token verifies under the new one, so a table that
     // cannot be cleared leaves rows that sign nothing in, never a token that does.

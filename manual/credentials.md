@@ -3,8 +3,9 @@
 You can connect a model without putting its API key in an efference configuration file.
 Setup records *where* to find the key, not the key itself. Choose the storage that fits
 how you run efference: a desktop keychain, environment variables supplied by a secrets
-manager, or secret commands for a server without a keychain.
-<!-- src: src/config/user_config.rs::ConnectionConfig, AuthConfig; src/platform/secrets.rs::Secrets::configured; src/platform/secrets/commands.rs::SecretCommands; src/setup/render.rs::HEADER -->
+manager, or secret commands for a server without a keychain. On a Linux server with no
+keychain at all, setup can also keep secrets in a [local file](#a-local-file-on-a-server-without-a-keychain).
+<!-- src: src/config/user_config.rs::ConnectionConfig, AuthConfig; src/platform/secrets.rs::Secrets::configured; src/platform/secrets/table.rs::SecretsTable; src/platform/secrets/commands.rs::SecretCommands; src/setup/render.rs::HEADER -->
 
 ## Choose how to sign in
 
@@ -45,7 +46,8 @@ it finds. A refusal for another reason, such as a spending limit, reads nothing.
 
 On a Linux server, there may be no Secret Service, or the keyring may stay locked without
 a desktop login. Use [environment variables](#keys-in-environment-variables-with-op-run)
-or [secret commands](#secret-commands) there instead. A host with only environment-variable
+or [secret commands](#secret-commands) there instead, or, where there is no Secret Service
+at all, a [local file](#a-local-file-on-a-server-without-a-keychain). A host with only environment-variable
 keys can start without a keychain: efference opens it only when needed. If a connection
 needs a keychain item that cannot be read, the host won’t start, and the error names both
 the connection and the item.
@@ -100,13 +102,13 @@ If you’re setting up a server without a keychain, you can use a password manag
 a cloud secrets service, or `systemd-creds` as efference’s secret store. Unlike supplying
 only model keys through the environment, this also gives efference somewhere to keep
 ChatGPT and MCP server sign-ins and the secret used for browser access.
-<!-- src: src/platform/secrets/commands.rs::SecretCommands; src/platform/secrets.rs::Secrets::configured, from_table -->
+<!-- src: src/platform/secrets/commands.rs::SecretCommands; src/platform/secrets.rs::Secrets::configured; src/platform/secrets/table.rs::SecretsTable -->
 
 Add a `[secrets]` table to `~/.efference/config.toml` before setup. It names commands to
 read (`get`), store (`set`), and optionally remove (`delete`) a secret. These commands
 replace the keychain for all of efference’s stored secrets. Even a connection configured
 with `auth = { kind = "keychain" }` uses them when the table is present.
-<!-- src: src/platform/secrets/commands.rs::SecretCommands; src/platform/secrets.rs::Secrets::configured, from_table; src/config/user_config.rs::InferenceConfig (secrets); src/setup/probe.rs::LiveProbe::capture -->
+<!-- src: src/platform/secrets/commands.rs::SecretCommands; src/platform/secrets.rs::Secrets::configured; src/platform/secrets/table.rs::SecretsTable; src/config/user_config.rs::InferenceConfig (secrets); src/setup/probe.rs::LiveProbe::capture -->
 
 Each command is a program and its arguments, run directly rather than by a shell. `{name}`
 in any argument becomes the name of the secret, such as `oauth:codex` or `root`. The
@@ -180,6 +182,48 @@ A host does not create the web address's secret through the commands. Before the
 host with a bind refuses to start and says to run it.
 <!-- src: src/platform/auth.rs::Root::load (RootError::Absent), Root::rotate; src/bin/efference/main.rs::rotate -->
 
+## A local file, on a server without a keychain
+
+On Linux, when `efference setup` finds no Secret Service at all (no D-Bus session bus, or
+no keyring service on it) and `~/.efference/config.toml` has no `[secrets]` table, it
+offers to keep efference's secrets in a local file instead. It offers this only then: a
+keyring that is locked or fails to answer gets no offer. The choice is never made for
+you; the question's default is no. Saying yes adds this to the configuration:
+<!-- src: src/setup/file_store.rs::offer; src/setup/probe.rs::PlatformStore, open_configured; src/platform/secrets/native.rs::absent; src/setup/render.rs::render -->
+
+```toml
+[secrets]
+store = "file"
+```
+
+From then on, the secrets efference stores (keys pasted into setup, ChatGPT and MCP
+server sign-ins, and the web address's secret) are kept in one file in
+`~/.efference/secrets/`, a directory only you can read or write. Every later command and
+host reads the recorded choice: none of them looks for a keyring, prompts you, or needs a
+password or a running service. You can also add the table by hand, on any machine.
+<!-- src: src/platform/secrets.rs::Secrets::configured; src/platform/secrets/file.rs::RELATIVE_PATH, FileStore; src/config/user_config.rs::InferenceConfig::secrets_under -->
+
+The file's contents are obfuscated, not encrypted, so the keys in it don't show up when
+someone opens the file or searches the disk for them.
+**Treat this file as if it contained your credentials in plaintext.**
+It does not protect a copy of the file (a backup, a synced folder, a disk snapshot), and it
+does not keep secrets from programs running as your user, including commands the agent
+runs. For stronger protection, use [secret commands](#secret-commands) with a password
+manager or a cloud secrets service, or
+[environment variables](#keys-in-environment-variables-with-op-run).
+<!-- src: src/platform/secrets/file/format.rs (no key, no password) -->
+
+efference won't use the directory or the file if another user can read or write it, if it
+belongs to another user, or if it is a symbolic link; the error names the path and how to
+fix it. If the file is damaged, efference says so and leaves it as it is rather than
+starting over with an empty one: restore it from a backup, or move it aside to start empty
+and sign in again.
+<!-- src: src/platform/secrets/file.rs::FileStore::check, read; src/platform/secrets/file/format.rs::decode -->
+
+efference doesn't move secrets between stores. Choosing the file copies nothing out of a
+keyring, and removing the `[secrets]` table copies nothing back.
+<!-- src: src/setup/file_store.rs (no migration); src/platform/secrets.rs::Secrets::configured -->
+
 ## What is protected, and what is stored
 
 ### Keeping model keys out of commands
@@ -233,7 +277,9 @@ checks as any other ([Permissions](permissions.md)).
 
 With secret commands, any program running as you can run the same `get` command,
 including a command the agent runs, which passes through the same permission checks. What
-stands in its way is whatever your tool asks for before it answers.
+stands in its way is whatever your tool asks for before it answers. With the
+[local file](#a-local-file-on-a-server-without-a-keychain), nothing stands in its way:
+any program running as you can read the file.
 <!-- src: src/platform/secrets/commands.rs::run (inherits the host's environment and user); src/config/policy.rs (no special case) -->
 <!-- TODO: macOS item access depends on release signing (src/platform/secrets.rs::identity_signed). -->
 
@@ -275,7 +321,7 @@ a command.
 
 | Where | What | Secret? |
 | --- | --- | --- |
-| OS keychain, service `efference`, or wherever your secret commands keep them | `inference:<connection>` (a pasted key), `oauth:<connection>` (a ChatGPT sign-in), `mcp:<server>` (an MCP server sign-in), `root` (the secret every web sign-in and the notification signing key derive from) | Yes |
+| OS keychain, service `efference`; wherever your secret commands keep them; or the local file in `~/.efference/secrets/` | `inference:<connection>` (a pasted key), `oauth:<connection>` (a ChatGPT sign-in), `mcp:<server>` (an MCP server sign-in), `root` (the secret every web sign-in and the notification signing key derive from) | Yes |
 | `~/.efference/config.toml` | Connections, where each key comes from, the `[host]` table, the `[secrets]` commands, the environment hook, and the terminal interface's settings ([Configuration](configuration.md)). Setup creates it readable only by you. | No |
 | `~/.efference/state.db` | Model choices per directory, model lists, the projects and sessions efference has run, each notifying browser's push subscription, the devices signed in to the web address, the browsers waiting to sign in | No model keys; the push subscriptions are per-browser secrets |
 | `<project>/.efference/<session>/` | The session's log, its configuration, its usage record, and attached files | Your project's content and the agent's work |

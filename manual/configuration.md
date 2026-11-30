@@ -186,13 +186,15 @@ reads keys from its own environment, when it starts.
 
 ## Store secrets on a server: `[secrets]`
 
-On a machine with no OS keychain, usually a Linux server, `[secrets]` names commands that
-keep efference's secrets instead: keys pasted into `efference setup`, ChatGPT and MCP server
-sign-ins, and the web address's secret. Add it before running `efference setup` there if you
-want setup to keep a key for you; keys in environment variables need neither.
-[Credentials](credentials.md) has the details and examples for AWS, `pass`, 1Password, and
-`systemd-creds`.
-<!-- src: src/platform/secrets/commands.rs::SecretCommands; src/platform/secrets.rs::Secrets::configured; src/setup/flow.rs::api_key_source (the keychain choice is unavailable without a store) -->
+On a machine with no OS keychain, usually a Linux server, `[secrets]` names where
+efference's secrets go instead: keys pasted into `efference setup`, ChatGPT and MCP server
+sign-ins, and the web address's secret. It names commands that keep them, or
+`store = "file"` for a local file, which setup offers on Linux when there is no Secret
+Service and records for you. Add a commands table before running `efference setup` there if
+you want setup to keep a key for you; keys in environment variables need neither.
+[Credentials](credentials.md) has the details, what the local file does not protect, and
+examples for AWS, `pass`, 1Password, and `systemd-creds`.
+<!-- src: src/platform/secrets/table.rs::SecretsTable; src/platform/secrets/commands.rs::SecretCommands; src/platform/secrets.rs::Secrets::configured; src/setup/file_store.rs::offer; src/setup/flow.rs::api_key_source (the keychain choice is unavailable without a store) -->
 
 ## Open sessions in a browser: `[host]`
 
@@ -276,11 +278,12 @@ deleting the line stops that, and efference itself does not read it.
 | `[defaults] spotter` | The spotter model for sessions that name none | setup |
 | `env_hook` | The command whose output is a session's starting environment | by hand |
 | `[secrets]` `get`, `set`, `delete`, `absent_status` | Commands that keep efference's secrets instead of the OS keychain | by hand |
+| `[secrets]` `store` | `"file"`: keep efference's secrets in a local file instead of the OS keychain | setup |
 | `[host]` `bind`, `public-url`, `tls-cert`, `tls-key` | The web client's address and certificate | by hand |
 | `[updates]` `check` | Whether a host checks efference.net for a newer version once a day | setup |
 | `[tui]` `theme`, `images` | How the terminal interface draws | by hand |
 | `[tui]` `frame-cost` | Time each frame and print a summary on exit, for developing efference | by hand |
-<!-- src: src/config/user_config.rs::InferenceConfig, ConnectionConfig, AuthConfig, Defaults; src/inference/api/provider.rs::Provider::NAMED; src/inference/api/provider/dialect.rs::WireDialect::NAMED; src/inference.rs (body and output-cap-field refused off completions); src/inference/api/request_options.rs::RequestOptions::new; src/platform/secrets/commands.rs::SecretCommands; src/config/user_config/host.rs::HostConfig; src/config/user_config/updates.rs::UpdatesConfig; src/config/user_config/tui.rs::TuiConfig; src/setup/render.rs::render, apply_change -->
+<!-- src: src/config/user_config.rs::InferenceConfig, ConnectionConfig, AuthConfig, Defaults; src/inference/api/provider.rs::Provider::NAMED; src/inference/api/provider/dialect.rs::WireDialect::NAMED; src/inference.rs (body and output-cap-field refused off completions); src/inference/api/request_options.rs::RequestOptions::new; src/platform/secrets/commands.rs::SecretCommands; src/platform/secrets/table.rs::SecretsTable; src/config/user_config/host.rs::HostConfig; src/config/user_config/updates.rs::UpdatesConfig; src/config/user_config/tui.rs::TuiConfig; src/setup/render.rs::render, apply_change -->
 
 `efference setup` creates the file readable only by you, and it holds no keys
 ([Credentials](credentials.md)). `efference setup --config <path>` writes another file.

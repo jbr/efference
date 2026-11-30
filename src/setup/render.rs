@@ -78,6 +78,16 @@ pub fn render(existing_text: &str, draft: &Draft) -> Result<String, String> {
             .ok_or("[updates] is not a table")?
             .insert("check", value(check));
     }
+    if draft.file_store {
+        // Setup offers the file store only where no `[secrets]` table names a store, so
+        // one here is a table this run must not overwrite.
+        if doc.get("secrets").is_some() {
+            return Err("[secrets] is already in the file; the file store was not recorded".into());
+        }
+        let mut secrets = Table::new();
+        secrets["store"] = value("file");
+        doc.insert("secrets", Item::Table(secrets));
+    }
     let body = crate::config::config_schemas::keep_directives_first(existing_text, doc.to_string());
     Ok(if fresh {
         let directive =

@@ -44,9 +44,12 @@ fn errors_name_the_operation_and_item_but_never_the_value() {
 fn a_store_that_cannot_be_opened_fails_the_operation_that_needed_it() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static OPENS: AtomicUsize = AtomicUsize::new(0);
-    fn no_session_bus() -> Result<(), String> {
+    fn no_session_bus() -> Result<(), OpenError> {
         OPENS.fetch_add(1, Ordering::SeqCst);
-        Err("no session bus".to_string())
+        Err(OpenError {
+            reason: "no session bus".to_string(),
+            absent: true,
+        })
     }
     let failure = |operation, name: &str| SecretError {
         operation,
@@ -78,7 +81,14 @@ fn a_store_that_cannot_be_opened_fails_the_operation_that_needed_it() {
         secrets.delete("root").unwrap_err(),
         failure("delete", "root")
     );
-    assert_eq!(secrets.open(), Err("no session bus".to_string()));
+    // Setup's early open keeps the classification the operations drop.
+    assert_eq!(
+        secrets.open(),
+        Err(OpenError {
+            reason: "no session bus".to_string(),
+            absent: true,
+        })
+    );
     assert_eq!(OPENS.load(Ordering::SeqCst), 4);
 }
 

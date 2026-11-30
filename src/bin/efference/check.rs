@@ -122,9 +122,7 @@ fn rule_notes(role: &efference::config::Config) -> Vec<String> {
 async fn mount_servers(role: &efference::config::Config, cwd: &Path, path: &Path) -> CliResult {
     let store: std::sync::Arc<dyn efference::tools::mcp::auth::store::TokenStore> =
         std::sync::Arc::new(efference::tools::mcp::auth::store::KeychainStore::new(
-            std::sync::Arc::new(efference::platform::secrets::Secrets::configured(
-                efference::config::user_config::InferenceConfig::user_secret_commands()?,
-            )),
+            std::sync::Arc::new(efference::config::user_config::InferenceConfig::user_secrets()?),
         ));
     let mut toolbox = Toolbox::bash_and_mcps(cwd.to_path_buf(), None)?;
     let mut failed: Option<(String, String)> = None;

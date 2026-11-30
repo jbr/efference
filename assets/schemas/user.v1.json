@@ -258,7 +258,7 @@
       }
     },
     "Secrets": {
-      "description": "`[secrets]`: keep the secrets efference writes (sign-ins, the web interface's root\nsecret, keys pasted into setup) with commands you name instead of the OS keychain,\nas on a server with no Secret Service. With the table present the keychain is never\nopened. `{name}` in an argument is replaced by the item's name, such as\n`oauth:codex` or `root`; a value travels on stdin and stdout, never in an argument.\nAny program running as you can run the same `get`.",
+      "description": "`[secrets]`: keep the secrets efference writes (sign-ins, the web interface's root\nsecret, keys pasted into setup) somewhere other than the OS keychain, as on a server\nwith no Secret Service: in a local file (`store = \"file\"`), or with commands you name\n(`get`, `set` and optionally `delete`). With the table present the keychain is never\nopened. In a command, `{name}` in an argument is replaced by the item's name, such as\n`oauth:codex` or `root`; a value is passed on stdin and stdout, never in an argument.\nAny program running as you can run the same `get`, and read the same file.",
       "type": "object",
       "properties": {
         "absent_status": {
@@ -287,13 +287,26 @@
           "items": {
             "type": "string"
           }
+        },
+        "store": {
+          "$ref": "#/$defs/StoreName"
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "get",
-        "set"
-      ]
+      "additionalProperties": false
+    },
+    "StoreName": {
+      "description": "Keep the secrets in a store efference manages, instead of running commands. Takes no\nother key.",
+      "type": "string",
+      "enum": [
+        "file"
+      ],
+      "x-taplo": {
+        "docs": {
+          "enumValues": [
+            "One file in `~/.efference/secrets`, a directory only you can read. Its contents\nare obfuscated, not encrypted: treat the file as if it contained your credentials\nin plaintext. `efference setup` offers it on a machine with no Secret Service."
+          ]
+        }
+      }
     },
     "Tui": {
       "description": "`[tui]`: how the terminal UI draws. Read by each terminal client, not by the host.",

@@ -254,9 +254,25 @@ cd /path/to/project && direnv exec . env -0 | tr '\0' '\n' | cut -d= -f1 | sort
 efference stores a few secrets of its own: keys pasted into `efference setup`, ChatGPT and
 MCP server sign-ins, and the web interface's root secret. By default they go in the OS
 keychain (the login keychain on macOS; the Secret Service on Linux). A Linux server usually
-has none a host can open, so `[secrets]` names commands that keep them instead. With the
-table present, the keychain is never opened, and `kind = "keychain"` connections read
-through the commands too.
+has none a host can open, so `[secrets]` names another store: commands that keep them, or a
+local file. With the table present, the keychain is never opened, and `kind = "keychain"`
+connections read through that store too. The table names one store: `store` with any of
+the command keys is refused.
+
+```toml ~/.efference/config.toml
+[secrets]
+store = "file"
+```
+
+- **`store = "file"`** keeps every item in one file in `~/.efference/secrets/`, a
+  directory only the user can read. `efference setup` offers it, and writes this table,
+  only on Linux when there is no D-Bus session bus or no Secret Service on it; it is never
+  chosen without the operator's yes. The contents are obfuscated, not encrypted: any
+  program running as the user, the agent's commands included, can read them, and so can
+  anyone with a copy of the file. Prefer the commands below, or keys in environment
+  variables, wherever a password manager or secrets service is available.
+
+With commands:
 
 ```toml ~/.efference/config.toml
 [secrets]

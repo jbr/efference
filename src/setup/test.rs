@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 
 use super::*;
@@ -112,6 +112,23 @@ struct Table {
     logged_in: RefCell<Vec<String>>,
     /// `None` is a machine with no store to offer.
     secrets: Option<Secrets>,
+    /// The platform's store as setup found it; `Open` unless a test says otherwise.
+    platform: PlatformStore,
+    /// The store `use_file_store` switches to; `None` is one that cannot be opened.
+    file_store: Option<Secrets>,
+    /// Whether `use_file_store` was called, after which `file_store` is the store.
+    adopted: Cell<bool>,
+}
+
+impl Table {
+    /// The store the methods use: `file_store` once adopted, `secrets` before.
+    fn store(&self) -> Option<&Secrets> {
+        if self.adopted.get() {
+            self.file_store.as_ref()
+        } else {
+            self.secrets.as_ref()
+        }
+    }
 }
 
 impl Probe for Table {
@@ -120,24 +137,37 @@ impl Probe for Table {
     }
 
     fn secret_store(&self) -> Result<String, String> {
-        self.secrets
-            .as_ref()
+        self.store()
             .map(|secrets| secrets.describe().to_string())
             .ok_or("no store on this platform".to_string())
     }
 
     fn store_secret(&self, name: &str, value: &str) -> Result<(), String> {
-        let secrets = self.secrets.as_ref().ok_or("no store on this platform")?;
+        let secrets = self.store().ok_or("no store on this platform")?;
         secrets.set(name, value).map_err(|error| error.to_string())
     }
 
+    fn platform_store(&self) -> PlatformStore {
+        self.platform.clone()
+    }
+
+    fn use_file_store(&self) -> Result<String, String> {
+        let store = self
+            .file_store
+            .as_ref()
+            .ok_or("the directory belongs to another user")?;
+        store.open().map_err(|error| error.reason)?;
+        self.adopted.set(true);
+        Ok(store.describe().to_string())
+    }
+
     fn secret_value(&self, name: &str) -> Result<Option<String>, String> {
-        let secrets = self.secrets.as_ref().ok_or("no store on this platform")?;
+        let secrets = self.store().ok_or("no store on this platform")?;
         secrets.get(name).map_err(|error| error.to_string())
     }
 
     fn delete_secret(&self, name: &str) -> Result<(), String> {
-        let secrets = self.secrets.as_ref().ok_or("no store on this platform")?;
+        let secrets = self.store().ok_or("no store on this platform")?;
         secrets.delete(name).map_err(|error| error.to_string())
     }
 
@@ -158,7 +188,7 @@ impl Probe for Table {
             .clone()
             .ok_or_else(|| "the browser never came back".to_string())?;
         self.logged_in.borrow_mut().push(connection.to_string());
-        if let Some(secrets) = &self.secrets {
+        if let Some(secrets) = self.store() {
             secrets
                 .set(&crate::platform::secrets::oauth_name(connection), "{}")
                 .map_err(|error| error.to_string())?;
@@ -239,6 +269,7 @@ async fn run_script(
 
 mod described;
 mod file;
+mod file_store;
 mod keys;
 mod listener;
 mod manage;

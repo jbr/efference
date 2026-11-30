@@ -11,52 +11,26 @@ use std::io::Write as _;
 use std::num::NonZeroU8;
 use std::process::{Command, Output, Stdio};
 
-use serde::Deserialize;
-
 #[cfg(test)]
 mod test;
 
 /// What each argument has replaced by the item's name.
 const PLACEHOLDER: &str = "{name}";
 
-/// `[secrets]`: keep the secrets efference writes (sign-ins, the web interface's root
-/// secret, keys pasted into setup) with commands you name instead of the OS keychain,
-/// as on a server with no Secret Service. With the table present the keychain is never
-/// opened. `{name}` in an argument is replaced by the item's name, such as
-/// `oauth:codex` or `root`; a value travels on stdin and stdout, never in an argument.
-/// Any program running as you can run the same `get`.
-// The table as written. The `///` docs here are the published user schema's hover text
-// (docs/config-schemas.md); `InferenceConfig::from_toml` calls `validate`.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(rename = "Secrets")]
+/// The `[secrets]` commands, as the table names them ([`super::SecretsTable`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SecretCommands {
-    /// The program and arguments that print an item's value on stdout, as in
-    /// `["pass", "show", "efference/{name}"]`. One trailing newline is trimmed. It runs
-    /// directly, without a shell.
-    get: Vec<String>,
-    /// The program and arguments that store an item, replacing any previous value. The
-    /// value arrives on stdin, with no newline added, as in
-    /// `["pass", "insert", "--multiline", "--force", "efference/{name}"]`.
-    set: Vec<String>,
-    /// The program and arguments that remove an item. Optional: without it, an
-    /// operation that removes one (an MCP server's `--reauth`, a connection renamed in
-    /// `efference setup`) fails, naming the item to remove by hand.
-    #[serde(default)]
-    delete: Option<Vec<String>>,
-    /// The exit status `get` gives for an item that does not exist, such as `254` for
-    /// `aws ssm` or `1` for `secret-tool`; `delete` exiting with it is a success too.
-    /// Unset, every failure of `get` is an error, including the first read of an item
-    /// efference has not stored yet.
-    #[serde(default)]
-    absent_status: Option<NonZeroU8>,
+    pub(super) get: Vec<String>,
+    pub(super) set: Vec<String>,
+    pub(super) delete: Option<Vec<String>>,
+    pub(super) absent_status: Option<NonZeroU8>,
 }
 
 impl SecretCommands {
     /// Refuse a table whose commands could not address an item: an empty argv names no
     /// program, and one without `{name}` would read and write every item as one value,
     /// so storing a sign-in would overwrite the web root.
-    pub(crate) fn validate(&self) -> Result<(), String> {
+    pub(super) fn validate(&self) -> Result<(), String> {
         let commands = [
             ("get", Some(&self.get)),
             ("set", Some(&self.set)),

@@ -1,6 +1,6 @@
 //! The secret store (docs/secrets.md): `get`/`set`/`delete` of one named string
-//! in the user's OS credential store, under the service name `efference`, or
-//! through commands the user configuration names.
+//! in the user's OS credential store, under the service name `efference`, or in the
+//! store the user configuration's `[secrets]` table names: a local file, or commands.
 //!
 //! Three populations share it under prefixed names — `inference:<connection>`
 //! for API keys, `oauth:<connection>` for ChatGPT grants, and `mcp:<server>`
@@ -10,8 +10,10 @@
 //! The backend is chosen once per process by [`Secrets::configured`], from the user
 //! configuration's `[secrets]` table, which its caller reads:
 //!
-//! - **`[secrets]` commands**: when the user configuration has the table, the `get`,
-//!   `set` and `delete` commands it names ([`commands`]), and no platform store.
+//! - **`[secrets]` commands**: when the user configuration has the table with commands,
+//!   the `get`, `set` and `delete` commands it names ([`commands`]), and no platform store.
+//! - **`[secrets] store = "file"`**: one obfuscated file in an owner-only directory
+//!   under `~/.efference/secrets` ([`mod@file`]), and no platform store.
 //! - **macOS, identity-signed binary**: the login keychain in-process. A
 //!   keychain item's access list names the code that stored it by its
 //!   designated requirement, which for an identity-signed binary is stable
@@ -24,7 +26,9 @@
 //!
 //! Choosing connects to nothing. The in-process store is opened by the first
 //! `get`/`set`/`delete`, so a process that never touches an item never needs
-//! a Secret Service, and one that does fails that call, naming the item.
+//! a Secret Service, and one that does fails that call, naming the item. A failed open
+//! is classified ([`OpenError::absent`]) so setup can offer the local file store where
+//! there is positively no Secret Service, and nowhere else.
 //!
 //! Native calls, and the open, run on a fresh thread: the Secret Service store
 //! drives its own async runtime, which cannot be entered from a tokio worker.
@@ -33,12 +37,17 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 mod commands;
+mod file;
+mod native;
+mod table;
 #[cfg(test)]
 mod test;
 #[cfg(test)]
 pub(crate) mod testing;
 
 pub use commands::SecretCommands;
+pub use file::RELATIVE_PATH as FILE_STORE_PATH;
+pub use table::SecretsTable;
 
 /// The service every item is filed under.
 pub const SERVICE: &str = "efference";
@@ -82,14 +91,44 @@ impl std::fmt::Display for SecretError {
 
 impl std::error::Error for SecretError {}
 
+/// Why the platform store could not be opened ([`Secrets::open`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenError {
+    /// The store's own words, with no item to name.
+    pub reason: String,
+    /// Whether the failure shows there is no store here at all: no D-Bus session bus, or
+    /// no Secret Service on it. A store that is there and is locked, refuses, or fails in
+    /// passing leaves this false, as does every failure off Linux and every failure of a
+    /// store `[secrets]` names (docs/secrets.md).
+    pub absent: bool,
+}
+
+impl OpenError {
+    /// A failure that does not show the store to be absent.
+    fn failed(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            absent: false,
+        }
+    }
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.reason)
+    }
+}
+
 /// Opens the platform store on first use ([`native::open`]).
 /// Called before every native operation, and cheap once the store is open
 /// (docs/secrets.md).
-type Open = fn() -> Result<(), String>;
+type Open = fn() -> Result<(), OpenError>;
 
 enum Backend {
     /// The user configuration's `[secrets]` commands.
     Commands(SecretCommands),
+    /// `[secrets] store = "file"`.
+    File(file::FileStore),
     /// `keyring-core` over the platform store, opened by `open` on the first
     /// operation that needs it.
     Native { open: Open },
@@ -115,15 +154,23 @@ impl std::fmt::Debug for Secrets {
 }
 
 impl Secrets {
-    /// The store the user configuration's `[secrets]` table names: its commands when
-    /// there is a table, and otherwise the platform's store. The caller reads the table
-    /// (`InferenceConfig::secret_commands`).
-    pub fn configured(table: Option<SecretCommands>) -> Self {
+    /// The store the user configuration's `[secrets]` table names: its commands, or the
+    /// local file store under `home`, and the platform's store when there is no table.
+    /// The caller reads the table (`InferenceConfig::secrets_under`).
+    pub fn configured(table: Option<SecretsTable>, home: &std::path::Path) -> Self {
         match table {
-            Some(commands) => Self {
+            Some(SecretsTable::Commands(commands)) => Self {
                 backend: Backend::Commands(commands),
             },
+            Some(SecretsTable::File) => Self::file(home.join(file::RELATIVE_PATH)),
             None => Self::detect(),
+        }
+    }
+
+    /// The local file store in `dir` (docs/secrets.md).
+    pub fn file(dir: std::path::PathBuf) -> Self {
+        Self {
+            backend: Backend::File(file::FileStore::new(dir)),
         }
     }
 
@@ -148,12 +195,18 @@ impl Secrets {
     }
 
     /// Open the store now rather than at the first operation, for a caller
-    /// that offers to write only where writing can work (setup). The reason
-    /// is the store's own words, with no item to name.
-    pub fn open(&self) -> Result<(), String> {
+    /// that offers to write only where writing can work (setup). The local file
+    /// store is created here if there is none, and checked.
+    pub fn open(&self) -> Result<(), OpenError> {
         match &self.backend {
             Backend::Commands(_) => Ok(()),
-            Backend::Native { open } => on_fresh_thread(*open),
+            Backend::File(store) => store.open().map_err(OpenError::failed),
+            Backend::Native { open } => std::thread::scope(|scope| {
+                scope
+                    .spawn(*open)
+                    .join()
+                    .map_err(|_| OpenError::failed("the store call panicked"))?
+            }),
             #[cfg(target_os = "macos")]
             Backend::SecurityCli => Ok(()),
             Backend::Memory(_) => Ok(()),
@@ -179,6 +232,7 @@ impl Secrets {
     pub fn describe(&self) -> &'static str {
         match &self.backend {
             Backend::Commands(_) => "the `[secrets]` store",
+            Backend::File(_) => file::DESCRIPTION,
             Backend::Native { .. } => native::DESCRIPTION,
             #[cfg(target_os = "macos")]
             Backend::SecurityCli => "the login keychain, through `security`",
@@ -194,6 +248,7 @@ impl Secrets {
         };
         match &self.backend {
             Backend::Commands(commands) => commands.get(name).map_err(wrap),
+            Backend::File(store) => store.get(name).map_err(wrap),
             Backend::Native { open } => native_call(*open, name, native::get).map_err(wrap),
             #[cfg(target_os = "macos")]
             Backend::SecurityCli => security_cli::get(name).map_err(wrap),
@@ -210,6 +265,7 @@ impl Secrets {
         };
         match &self.backend {
             Backend::Commands(commands) => commands.set(name, value).map_err(wrap),
+            Backend::File(store) => store.set(name, value).map_err(wrap),
             Backend::Native { open } => {
                 let value = value.to_string();
                 native_call(*open, name, move |name| native::set(name, &value)).map_err(wrap)
@@ -234,6 +290,7 @@ impl Secrets {
         };
         match &self.backend {
             Backend::Commands(commands) => commands.delete(name).map_err(wrap),
+            Backend::File(store) => store.delete(name).map_err(wrap),
             Backend::Native { open } => native_call(*open, name, native::delete).map_err(wrap),
             #[cfg(target_os = "macos")]
             Backend::SecurityCli => security_cli::delete(name).map_err(wrap),
@@ -254,7 +311,7 @@ fn native_call<T: Send + 'static>(
 ) -> Result<T, String> {
     let name = name.to_string();
     on_fresh_thread(move || {
-        open()?;
+        open().map_err(|error| error.reason)?;
         call(&name)
     })
 }
@@ -283,83 +340,6 @@ pub fn identity_signed() -> bool {
         return false;
     };
     code.check_validity(Flags::NONE, &requirement).is_ok()
-}
-
-mod native {
-    use std::sync::{Mutex, PoisonError};
-
-    use keyring_core::{Entry, Error};
-
-    #[cfg(target_os = "macos")]
-    pub const DESCRIPTION: &str = "the login keychain";
-    #[cfg(target_os = "linux")]
-    pub const DESCRIPTION: &str = "the Secret Service (login collection)";
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    pub const DESCRIPTION: &str = "no store on this platform";
-
-    /// Whether the platform store is `keyring-core`'s default yet. Held for
-    /// the length of an open, so concurrent first operations make one
-    /// connection between them.
-    static OPENED: Mutex<bool> = Mutex::new(false);
-
-    /// Make the platform store `keyring-core`'s default if no earlier call
-    /// has. A failure is not kept: the next operation tries again, so a
-    /// store that comes up later serves a process that is already running.
-    pub fn open() -> Result<(), String> {
-        let mut opened = OPENED.lock().unwrap_or_else(PoisonError::into_inner);
-        if !*opened {
-            let store = platform_store()
-                .map_err(|error| format!("{DESCRIPTION} could not be opened: {error}"))?;
-            keyring_core::set_default_store(store);
-            *opened = true;
-        }
-        Ok(())
-    }
-
-    /// Connect to this platform's store. On Linux this is the D-Bus dial.
-    fn platform_store() -> Result<std::sync::Arc<keyring_core::CredentialStore>, String> {
-        #[cfg(target_os = "macos")]
-        {
-            let store = apple_native_keyring_store::keychain::Store::new()
-                .map_err(|error| error.to_string())?;
-            Ok(store)
-        }
-        #[cfg(target_os = "linux")]
-        {
-            let store = zbus_secret_service_keyring_store::Store::new()
-                .map_err(|error| error.to_string())?;
-            Ok(store)
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        {
-            Err("efference has no store backend for this platform".to_string())
-        }
-    }
-
-    fn entry(name: &str) -> Result<Entry, String> {
-        Entry::new(super::SERVICE, name).map_err(|error| error.to_string())
-    }
-
-    pub fn get(name: &str) -> Result<Option<String>, String> {
-        match entry(name)?.get_password() {
-            Ok(value) => Ok(Some(value)),
-            Err(Error::NoEntry) => Ok(None),
-            Err(error) => Err(error.to_string()),
-        }
-    }
-
-    pub fn set(name: &str, value: &str) -> Result<(), String> {
-        entry(name)?
-            .set_password(value)
-            .map_err(|error| error.to_string())
-    }
-
-    pub fn delete(name: &str) -> Result<(), String> {
-        match entry(name)?.delete_credential() {
-            Ok(()) | Err(Error::NoEntry) => Ok(()),
-            Err(error) => Err(error.to_string()),
-        }
-    }
 }
 
 /// `security(1)` as the store: generic passwords in the login keychain.

@@ -20,6 +20,7 @@ use crate::config::user_config::{CheckedBind, HostConfig, checked_public_url};
 use crate::record::log::{Provider, WireDialect};
 
 mod defaults;
+mod file_store;
 mod flow;
 mod handoff;
 pub(super) mod listener;
@@ -31,7 +32,9 @@ mod updates;
 
 pub use flow::run;
 pub use handoff::{Surface, offer_project_setup};
-pub use probe::{ChatGptLogin, KeyReport, LiveProbe, ModelListing, ModelReport, Probe, Target};
+pub use probe::{
+    ChatGptLogin, KeyReport, LiveProbe, ModelListing, ModelReport, PlatformStore, Probe, Target,
+};
 pub use render::{render, report_written, write};
 
 /// The person declined to continue: Esc or Ctrl-C at any prompt. Nothing has
@@ -156,6 +159,9 @@ pub struct Draft {
     /// What this run decided about the `[host]` listener (`listener.rs`), or `None`
     /// where the run left the table alone.
     pub listener: Option<ListenerChange>,
+    /// The person chose the local file store this run (`file_store.rs`), which `render`
+    /// records as `[secrets] store = "file"`.
+    pub file_store: bool,
 }
 
 /// A decision about the web listener, which `render` applies to `[host]`.

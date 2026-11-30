@@ -2,9 +2,10 @@
 
 `src/platform/secrets.rs`. One primitive — `get(name)`, `set(name, value)`, `delete(name)`
 of a string — over the user's OS credential store, every item filed under the
-service `efference` with the name as its account, or over commands the user
-configuration names (`src/platform/secrets/commands.rs`). It is the machine-written
-counterpart to the `[env]` table's human-managed references ([env.md](env.md)):
+service `efference` with the name as its account, or over the store the user
+configuration's `[secrets]` table names (`src/platform/secrets/table.rs`): a local file
+(`src/platform/secrets/file.rs`) or commands (`src/platform/secrets/commands.rs`). It is
+the machine-written counterpart to the `[env]` table's human-managed references ([env.md](env.md)):
 setup writes an API key here, the MCP authorization flow writes its grants here,
 and a host reads both at launch.
 
@@ -32,11 +33,15 @@ another client.
 ## Backends
 
 `Secrets::configured` picks one per process from the user configuration's `[secrets]`
-table (`~/.efference/config.toml`), which its caller reads and hands it
-(`InferenceConfig::secret_commands`), and contacts none of them:
+table (`~/.efference/config.toml`), which its caller reads and hands it with the home
+directory (`InferenceConfig::secrets_under`), and contacts none of them:
 
-- **`[secrets]` commands** — when the configuration has the table, and then the
+- **`[secrets]` commands** — when the table names `get` and `set`, and then the
   platform store is never opened. Described below.
+- **`[secrets] store = "file"`** — the local file store under `~/.efference/secrets`,
+  and then the platform store is never opened. Described below. The table names one
+  store or the other: `store` beside a command key is refused, and so is a table
+  with neither.
 - **macOS, identity-signed binary** — the login keychain in-process, through
   `keyring-core` and the Apple keychain store. A keychain item's access list
   names the code that stored it by its designated requirement. For a binary
@@ -116,6 +121,49 @@ sign-in is stored, at each session boot that mounts an HTTP MCP server, before
 each refresh, and when a provider refuses a stored key
 ([transport.md](transport.md)).
 
+### The local file store
+
+For a machine with no Secret Service whose operator wants efference to keep its secrets
+without an external tool. Setup offers it there ([operating.md](operating.md)), and it
+is never chosen without that yes or a hand-written table. Every item is in one file:
+
+```
+~/.efference/secrets/        0700
+  store                      0600  the items
+  lock                       0600  empty; an update holds its exclusive lock
+  store.tmp                  0600  the next `store`, present only during an update
+```
+
+- **Owner-only, and refused otherwise.** The directory is created `0700` (its parent,
+  when missing, too) and each file `0600`, the staged copy included, created with
+  `O_EXCL` so umask can only narrow it. Every operation checks the directory with
+  `lstat` and each file through its open handle (`O_NOFOLLOW`, then `fstat`): a symbolic
+  link, a path of the wrong kind, an owner other than the effective user, or any group or
+  other permission bit is an error that names the path and, for a mode, the `chmod`
+  that fixes it. Nothing is tightened or replaced.
+- **Updates are serialized and atomic.** `set` and `delete` take the exclusive `flock`
+  on `lock`, read `store`, write the result to `store.tmp`, `fsync` it, rename it over
+  `store`, and `fsync` the directory. A reader in any process sees the old items or the
+  new ones and takes no lock. A process that dies mid-update leaves `store` as it was;
+  the system releases its lock, and the next update removes the stale `store.tmp`.
+  Deleting an absent item writes nothing.
+- **Absent is reliable.** A missing directory, a missing `store` and a missing name are
+  each an absent item, and reading creates nothing. A `store` that cannot be read back —
+  another format version, a failed checksum, a cut-short or foreign file — fails every
+  operation, `set` and `delete` included, and is never replaced with an empty store. Its error
+  gives the file and the defect, never a value, with how to restore it or move it
+  aside. Because absence cannot be a misread failure here, a first bind mints the web
+  root in this store as it does in the keychain ([web-bind.md](web-bind.md)).
+- **Obfuscated, not encrypted.** `store` is a version line, `efference-secrets 1`, and
+  one base64 line: a random 16-byte nonce, then the items as a JSON object and their
+  SHA-256, XORed with a keystream of SHA-256 over a label fixed in the source, the nonce
+  and a block counter (`src/platform/secrets/file/format.rs`). No key comes from the build,
+  the machine or a password, so every build reads what any build wrote, and anything that
+  reads the source can too. It keeps values and item names out of a search for them, plain or base64-,
+  URL- or JSON-encoded, and off a screen that shows the file; two writes of the same
+  items differ. The checksum is what tells a damaged file from a missing item. A different
+  label or layout is a new version line, which this build reports rather than misreads.
+
 ## When the store is opened
 
 Every host start and CLI entry calls `Secrets::configured`, whether or not
@@ -143,7 +191,15 @@ one open rather than each dialing.
 Setup is the exception: it opens the store when it starts, through
 `Secrets::open`, so the choice to keep a pasted key there can be listed as
 unavailable, with the store's reason, before anyone pastes one. The store is
-the one the file setup edits names.
+the one the file setup edits names; the file store is created there if missing.
+
+A failed open has a classification (`OpenError::absent`) for setup's offer of the
+file store. On Linux it is set when the Secret Service crate reports `Unavailable` (no
+session bus address, or no socket at it) or the bus daemon replies that nothing owns
+`org.freedesktop.secrets` and nothing is installed to start for it (`ServiceUnknown`,
+`NameHasNoOwner`). A locked collection, a dismissed prompt, a service that is installed
+but fails to start, a timeout, and every failure off Linux or of a `[secrets]` store
+leave it unset, and setup offers nothing.
 
 The Secret Service store works when three things hold: a D-Bus session bus, a
 daemon serving the Secret Service API on it (GNOME's keyring, KDE's wallet,
@@ -170,6 +226,11 @@ item: MCP grants and the web-bind root are not masked ([env.md](env.md)). That
 is the same floor `op read` sits on, and it is above a file: the value is
 encrypted at rest, unlocked with the session, and never in a diff. Under
 `[secrets]`, how the value is kept at rest is the tool's.
+
+The local file store is below that floor: its obfuscation keeps a value out of a search
+and off a screen, and protects nothing from a process running as the user or from a
+copy of the file. The manual says to treat the file as if it held the credentials in
+plaintext.
 
 ## Failure
 

@@ -1443,6 +1443,7 @@ dependencies = [
  "regex",
  "rusqlite",
  "schemars",
+ "secret-service",
  "security-framework",
  "semantic-edit-mcp",
  "semver",
@@ -1476,6 +1477,7 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "webbrowser",
+ "zbus",
  "zbus-secret-service-keyring-store",
 ]
 

@@ -451,6 +451,16 @@ with the manual's remote-access link. It does not issue or renew certificates, r
 or write a proxy configuration ([web-bind.md](web-bind.md)). A listener already in the file
 is offered as "Keep current"; replacing it asks first, and so does choosing "No web
 listener", which removes the keys. Esc writes nothing.
+
+**The local file store** (`src/setup/file_store.rs`). Before the first question of either
+path, setup offers to keep secrets in a local file when it found no Secret Service at
+all: the configuration has no `[secrets]` table and opening the platform store failed for
+want of a D-Bus session bus or of any service on it ([secrets.md](secrets.md)). A locked
+keyring, a refused or failing one, and every macOS keychain get no offer. Before asking,
+setup says the contents are obfuscated, not encrypted, and links the manual's stronger
+options; the question's default is no. On yes the probe keeps every value of the run in
+the file store, and `[secrets] store = "file"` is added to the file.
+
 The credential source is an environment variable (prefilled with the provider's
 conventional name), a key pasted now and kept in the OS credential store as
 `inference:<name>` ([secrets.md](secrets.md); the file then records only

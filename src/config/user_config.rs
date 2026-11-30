@@ -69,11 +69,11 @@ pub struct InferenceConfig {
     // login/interactive flags.
     #[serde(default)]
     pub(crate) env_hook: Option<Vec<String>>,
-    // `[secrets]`: the command backend of the secret store (`secrets/commands.rs`,
-    // docs/secrets.md), read by every process that opens the store. Its hover text is
-    // `SecretCommands`'s.
+    // `[secrets]`: the local file store or the command backend of the secret store
+    // (`secrets/table.rs`, docs/secrets.md), read by every process that opens the store. Its
+    // hover text is the table's.
     #[serde(default)]
-    pub(crate) secrets: Option<crate::platform::secrets::SecretCommands>,
+    pub(crate) secrets: Option<crate::platform::secrets::SecretsTable>,
 }
 
 impl InferenceConfig {
@@ -95,26 +95,27 @@ impl InferenceConfig {
             .map_err(|error| format!("{}: {error}", path.display()).into())
     }
 
-    /// The `[secrets]` table of the user configuration under `home`, which names the
-    /// secret store (docs/secrets.md); `None` when there is no file or no table. An
-    /// unreadable or unparsable file is an error naming its path.
-    pub fn secret_commands(
+    /// The secret store the user configuration under `home` names in `[secrets]`, and the
+    /// platform's when there is no file or no table (docs/secrets.md). Choosing opens
+    /// nothing. An unreadable or unparsable file is an error naming its path.
+    pub fn secrets_under(
         home: &Path,
-    ) -> Result<
-        Option<crate::platform::secrets::SecretCommands>,
-        Box<dyn std::error::Error + Send + Sync>,
-    > {
-        Ok(Self::read_user(home)?.and_then(|config| config.secrets))
+    ) -> Result<crate::platform::secrets::Secrets, Box<dyn std::error::Error + Send + Sync>> {
+        let table = Self::read_user(home)?.and_then(|config| config.secrets);
+        Ok(crate::platform::secrets::Secrets::configured(table, home))
     }
 
-    /// [`secret_commands`](Self::secret_commands) under this process's home directory.
-    pub fn user_secret_commands() -> Result<
-        Option<crate::platform::secrets::SecretCommands>,
-        Box<dyn std::error::Error + Send + Sync>,
-    > {
+    /// [`secrets_under`](Self::secrets_under) this process's home directory.
+    pub fn user_secrets()
+    -> Result<crate::platform::secrets::Secrets, Box<dyn std::error::Error + Send + Sync>> {
         let home = std::env::home_dir()
             .ok_or("no home directory to read ~/.efference/config.toml under")?;
-        Self::secret_commands(&home)
+        Self::secrets_under(&home)
+    }
+
+    /// The secret store this configuration names, with the local file store under `home`.
+    pub fn secrets(&self, home: &Path) -> crate::platform::secrets::Secrets {
+        crate::platform::secrets::Secrets::configured(self.secrets.clone(), home)
     }
 
     /// The `[tui]` table as written, before `~/` expansion.
@@ -136,9 +137,6 @@ impl InferenceConfig {
                         inherit the host environment"
                 .to_string()
                 .into());
-        }
-        if let Some(commands) = &config.secrets {
-            commands.validate()?;
         }
         Ok(config)
     }
