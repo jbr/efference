@@ -234,6 +234,20 @@ fn classify_structured(role: &Config, call: &ToolCall, dirs: &Directories) -> Ve
                 .any(|e| e.grants.update || e.grants.create);
         return verdict(cleared);
     }
+    if is_lsp_query(&call.name) {
+        // A language-server query is cleared by where it starts, not by where its answers
+        // are: each start needs read access, and results are not filtered (docs/tools.md).
+        let Some(starts) = lsp_starts(&call.input, dirs) else {
+            return Verdict::Gate;
+        };
+        return verdict(
+            tool_granted(role, &call.name)
+                && starts.iter().all(|start| {
+                    context_granted(role, start, Perm::Read, dirs)
+                        || path_granted(role, start, Perm::Read, dirs)
+                }),
+        );
+    }
     let Some((key, perm, default)) = path_spec(&call.name) else {
         // A structured tool with no path target (`kill_process`, `retarget_edit`, `consolidate`,
         // the process-monitor/inbox tools): the name grant alone suffices.
@@ -298,6 +312,21 @@ fn missing_grants_in(role: &Config, call: &ToolCall, dirs: &Directories) -> Opti
         return None;
     }
     let tool = (!tool_granted(role, &call.name)).then(|| call.name.clone());
+    if is_lsp_query(&call.name) {
+        let ungranted = lsp_starts(&call.input, dirs)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|start| {
+                !(context_granted(role, start, Perm::Read, dirs)
+                    || path_granted(role, start, Perm::Read, dirs))
+            })
+            .collect::<Vec<_>>();
+        return (tool.is_some() || !ungranted.is_empty()).then_some(MissingGrants {
+            tool,
+            paths: ungranted,
+            needs_write: false,
+        });
+    }
     let (paths, needs_write) = match path_spec(&call.name) {
         Some((key, perm, default)) => {
             let targets = input_targets(&call.input, key, default).unwrap_or_default();

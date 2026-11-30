@@ -47,6 +47,50 @@ pub(super) fn input_targets<'a>(
     }
 }
 
+/// Whether `name` is a language-server tool that starts from a location and only reads
+/// there: `lsp__definition` and `lsp__references` (docs/tools.md). `lsp__rename` is not one;
+/// it writes every file the rename touches and clears on its name grant alone.
+pub(super) fn is_lsp_query(name: &str) -> bool {
+    use crate::record::names::tools::{LSP_NAMESPACE, NAMESPACE_SEPARATOR};
+    name.strip_prefix(LSP_NAMESPACE)
+        .and_then(|rest| rest.strip_prefix(NAMESPACE_SEPARATOR))
+        .is_some_and(|tool| matches!(tool, "definition" | "references"))
+}
+
+/// Where a language-server query starts, as absolute normalized paths: the directory the tool
+/// looks in, and the `path` scope inside it when the call gives one (docs/tools.md).
+///
+/// The tool joins `workspace` onto the session's working directory and `path` onto the
+/// workspace it ended up in, so an absolute `path` stands alone and a relative one follows
+/// the override. With neither argument the start is the working directory. The workspace
+/// directory is a start in its own right, so a granted `path` under an ungranted `workspace`
+/// does not clear. A blank `workspace` is none, as the tool reads it. `None` for a `path` or
+/// `workspace` that is not a string, or has no UTF-8 spelling: a malformed call never clears.
+/// Only the start is named here; `within` narrows a listing and is not one.
+pub(super) fn lsp_starts(input: &Value, dirs: &Directories) -> Option<Vec<String>> {
+    let argument = |key: &str| match input.get(key) {
+        None | Some(Value::Null) => Some(None),
+        Some(Value::String(s)) => Some(Some(s.as_str())),
+        Some(_) => None,
+    };
+    let workspace = argument("workspace")?
+        .map(str::trim)
+        .filter(|w| !w.is_empty());
+    let path = argument("path")?;
+    let base = match workspace {
+        Some(w) => lexical_normalize(&absolutize(w, dirs.working())),
+        None => dirs.working().to_path_buf(),
+    };
+    let mut starts = vec![base.clone()];
+    if let Some(path) = path {
+        starts.push(lexical_normalize(&absolutize(path, &base)));
+    }
+    starts
+        .iter()
+        .map(|start| start.to_str().map(str::to_string))
+        .collect()
+}
+
 /// Whether `target` falls under some `[context]` entry path carrying `perm`
 /// (docs/context.md). Read is always on for a listed path — a file exactly, a
 /// location's whole subtree — by the same lexical rule as [`path_granted`]. A write needs the

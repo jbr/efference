@@ -103,6 +103,7 @@ mod commands;
 mod context_rung;
 mod effective;
 mod gate_grant;
+mod lsp;
 mod probe;
 mod reference;
 mod tools;

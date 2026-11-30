@@ -869,10 +869,22 @@ project root, with its own servers, as it has its own build directory.
   loop's `abort`: a kill results in a cancelled response to the call, while the body finishes in the
   background holding its workspace. structural's progress reports go nowhere yet:
   efference's in-process request context has no progress token.
-- **Permissions.** The tools are not in the policy's path table (`policy::paths::path_spec`),
-  so a `[tools]` grant clears a call by name: `[paths]` does not narrow where a query reads,
-  a `workspace` argument can name any directory, and a granted `rename` writes every file
-  the rename touches. The setup guide leaves `rename` reviewed by default.
+- **Permissions.** `definition` and `references` are cleared by where the query starts
+  (`policy::paths::lsp_starts`), not by where its answers are. A call clears on the fast
+  path when its `[tools]` entry grants the tool and every start has read access, by the
+  same two sources a `read` uses (`[paths]` and `[context]`). The starts are the working
+  directory when the call supplies neither argument; otherwise the `workspace` directory
+  (relative to the working directory) and, when given, the `path` inside it (relative to
+  the workspace, as the tool resolves it). The `workspace` directory is a start in its
+  own right, so a granted `path` under an ungranted `workspace` does not clear. A `path` or
+  `workspace` that is not a string never clears. Any other call goes through the spotter
+  and the permission gate like an uncleared call to any tool. Results are not filtered:
+  references and definitions can lie outside the start, and `references`' `within` only
+  narrows the listing, so it is not checked. Matching is lexical, as for every path grant,
+  while the tool canonicalizes, so a symlink inside a granted tree that points outside is
+  read as inside. `rename` is not in the path table: a `[tools]` grant clears it by name,
+  `[paths]` does not narrow the files it writes, and the setup guide leaves it reviewed by
+  default.
 - **Operator events.** A server that would not start, a fallback, a language nothing
   serves, a server released, a watch lost: structural pushes these to an operator sink,
   which logs them at info.
