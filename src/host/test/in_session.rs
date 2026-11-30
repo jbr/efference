@@ -233,6 +233,8 @@ async fn a_create_outside_the_project_is_refused() {
         message: None,
         model: Some("frontier/supervisor-9".into()),
         spotter_model: None,
+        triage_shared: false,
+        triage_model: None,
         config: None,
         effort: None,
         temperature: None,

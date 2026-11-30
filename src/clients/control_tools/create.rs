@@ -5,6 +5,7 @@ use super::executor::status_in;
 use super::status::operator_relation;
 use super::verb::{ControlVerb, VerbCall};
 use super::{ClientExecutor, HostExecutor};
+use crate::inference::TriageChoice;
 use crate::protocol::sessions::CreateSession;
 use crate::protocol::status::Condition;
 use crate::protocol::turns::mint_submission_id;
@@ -17,6 +18,10 @@ use std::path::PathBuf;
 /// Start an agent: a new session on this host, optionally with its first message.
 /// Answers with its id, model, working directory, where its gates go, and its
 /// status. The model is `<connection>/<model>`; omitted, it takes past picks.
+// Each bool is an independent optional switch on the same tool call and CLI
+// command, and its name is its flag and its JSON key; a state enum would change
+// the pinned argument shapes.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
 #[serde(rename = "create")]
 pub struct Create {
@@ -41,6 +46,14 @@ pub struct Create {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[arg(long)]
     pub spotter_model: Option<String>,
+    /// Run result triage on the main model's client.
+    #[serde(default)]
+    #[arg(long)]
+    pub triage_shared: bool,
+    /// The model that triages tool results, as its own client, `<connection>/<model>`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[arg(long)]
+    pub triage_model: Option<String>,
     /// A config file to seed the session's `config.toml` from, instead of the project template.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[arg(long)]
@@ -92,17 +105,32 @@ impl ToolMeta for Create {
 }
 
 impl Create {
+    /// The triage selection, when the call makes one: shared main client, or a
+    /// separate model. `--triage-model` keeps the one opaque slug the agent-facing
+    /// surface takes, so the host splits it exactly as it splits main's (docs/control-api.md).
+    fn triage(&self) -> Result<Option<TriageChoice>> {
+        match (self.triage_shared, self.triage_model.as_deref()) {
+            (true, Some(_)) => anyhow::bail!(
+                "conflicting triage selection: share the main client or name a separate \
+                 triage model, not both"
+            ),
+            (true, None) => Ok(Some(TriageChoice::Shared)),
+            (false, Some(model)) => Ok(Some(TriageChoice::separate(model.to_string(), false))),
+            (false, None) => Ok(None),
+        }
+    }
+
     /// The creation request, rooted at `here`, with `env` as the new session's base.
     fn request(
         &self,
         here: PathBuf,
         env: std::collections::BTreeMap<String, String>,
-    ) -> CreateSession {
+    ) -> Result<CreateSession> {
         let cwd = crate::config::policy::lexical_normalize(&match &self.cwd {
             Some(cwd) => here.join(cwd),
             None => here,
         });
-        CreateSession {
+        Ok(CreateSession {
             name: self.name.clone(),
             config: self.config.clone(),
             // The agent-facing surface takes one opaque model slug; `connection`
@@ -110,6 +138,7 @@ impl Create {
             options: crate::inference::SessionOptions {
                 model: self.model.clone(),
                 spotter_model: self.spotter_model.clone(),
+                triage: self.triage()?,
                 temperature: self.temperature,
                 effort: self.effort.clone(),
                 ..Default::default()
@@ -120,7 +149,7 @@ impl Create {
             detached: self.detached,
             env: Some(env),
             ..CreateSession::new(cwd)
-        }
+        })
     }
 
     /// The first message, when it says anything.
@@ -149,7 +178,7 @@ impl ControlVerb for Create {
         let env = crate::config::env_table::EnvSnapshot::capture()
             .map_err(anyhow::Error::msg)?
             .into_entries();
-        let request = self.request(here, env);
+        let request = self.request(here, env)?;
         let host = state.host_client()?;
         let id = host.create_session(&request).await?;
         // Wait out the preparation: a starting session's wait settles when it
@@ -223,7 +252,7 @@ impl ControlVerb for Create {
         // caller's child environment as the new session's base — the same
         // environment its own bash children get (docs/tools.md).
         let caller = state.caller_session()?;
-        let request = self.request(caller.cwd().to_path_buf(), caller.child_env().resolved());
+        let request = self.request(caller.cwd().to_path_buf(), caller.child_env().resolved())?;
         // A child runs under its own project's config (docs/tools.md): minted
         // in another project, it would work under that project's rules rather
         // than the caller's, so a session could reach past its own config by
@@ -290,3 +319,6 @@ impl ControlVerb for Create {
         }))
     }
 }
+
+#[cfg(test)]
+mod test;

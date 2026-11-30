@@ -67,6 +67,12 @@ Options:
       --spotter-model <SPOTTER_MODEL>
           The spotter model, `<connection>/<model>`
 
+      --triage-shared
+          Run result triage on the main model's client
+
+      --triage-model <TRIAGE_MODEL>
+          The model that triages tool results, as its own client, `<connection>/<model>`
+
       --config <CONFIG>
           A config file to seed the session's `config.toml` from, instead of the project template
 
@@ -104,6 +110,8 @@ Options:
       --message <MESSAGE>              Its first message
       --model <MODEL>                  The main model, `<connection>/<model>`. Read the resource `efference://models` to discover exact slugs and known prices
       --spotter-model <SPOTTER_MODEL>  The spotter model, `<connection>/<model>`
+      --triage-shared                  Run result triage on the main model's client
+      --triage-model <TRIAGE_MODEL>    The model that triages tool results, as its own client, `<connection>/<model>`
       --config <CONFIG>                A config file to seed the session's `config.toml` from, instead of the project template
       --effort <EFFORT>                Reasoning effort for the main model, as the provider names its levels
       --temperature <TEMPERATURE>      Sampling temperature, 0–100 (percent). 0 is (near-)deterministic; omitted uses the provider default

@@ -208,6 +208,8 @@ async fn a_creation_the_host_cannot_run_names_what_it_offers() {
         message: Some("go".into()),
         model: Some("nope/model-x".into()),
         spotter_model: None,
+        triage_shared: false,
+        triage_model: None,
         config: None,
         effort: None,
         temperature: None,
