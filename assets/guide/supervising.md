@@ -205,6 +205,11 @@ its result awaits review or another turn is needed.
 the same ID from the web or TUI. Reopening restores the conversation, not live processes.
 A worktree with no uncommitted changes is removed and its branch kept unless merged. Agents you create end when you do, unless created `detached`.
 
+To land a worktree agent's work, commit it on the agent's branch, from the agent or from
+you, then merge or rebase that branch into yours. Archiving the agent then removes the
+worktree and deletes the merged branch. If you copy its changes into your tree instead, its
+worktree still has uncommitted changes, and archiving keeps it.
+
 ## Who sees what
 
 - **It never sees an approval.** An allowed call runs, and its result reads as if nothing
