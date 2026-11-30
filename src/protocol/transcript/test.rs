@@ -66,23 +66,34 @@ fn a_later_read_is_what_is_new() {
     );
 }
 
-/// An explicit window is read as asked, keeps the render's own header, and still moves
-/// the cursor past the end of what it returned.
+/// An explicit window is read as asked and keeps the render's own header. It moves the
+/// cursor only when it starts at or before it: a `since` past the cursor or a `tail`
+/// leaves out what lies between, and the cursor stays for the next default read.
 #[test]
-fn an_asked_window_moves_the_cursor_to_its_end() {
-    let since = ReadPlan::new(Some(next(3)), Some(at(5, None)), None, Some(9));
+fn an_asked_window_moves_the_cursor_only_from_it() {
+    let behind = ReadPlan::new(Some(next(7)), Some(at(5, None)), None, Some(9));
     assert_eq!(
-        (since.since, since.window_start, since.tail),
+        (behind.since, behind.window_start, behind.tail),
         (Some(at(5, None)), None, None)
     );
-    assert_eq!(since.cursor_after(RENDERED, Some(next(3))), Some(next(10)));
+    assert_eq!(behind.cursor_after(RENDERED, Some(next(7))), Some(next(10)));
     assert_eq!(
-        since.framed("transcript of child", RENDERED.into()),
+        behind.framed("transcript of child", RENDERED.into()),
         RENDERED
     );
 
-    let tail = ReadPlan::new(None, None, Some(3), Some(9));
-    assert_eq!(tail.cursor_after(CUT, None), Some(next(10)));
+    // Past the cursor: what lies between was not delivered.
+    let ahead = ReadPlan::new(Some(next(3)), Some(at(5, None)), None, Some(9));
+    assert_eq!(ahead.cursor_after(RENDERED, Some(next(3))), Some(next(3)));
+
+    // A tail peeks at the newest end and leaves a cursor where it was; with no cursor
+    // it sets one, as a first read does.
+    let tail = ReadPlan::new(Some(next(3)), None, Some(3), Some(9));
+    assert_eq!(tail.cursor_after(CUT, Some(next(3))), Some(next(3)));
+    let first = ReadPlan::new(None, None, Some(3), Some(9));
+    assert_eq!(first.cursor_after(CUT, None), Some(next(10)));
+    let first_since = ReadPlan::new(None, Some(at(5, None)), None, Some(9));
+    assert_eq!(first_since.cursor_after(RENDERED, None), Some(next(10)));
 
     // A window past the end returns nothing, and leaves the cursor where it was.
     let past = ReadPlan::new(Some(next(3)), Some(at(12, None)), None, Some(9));

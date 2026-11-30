@@ -205,7 +205,21 @@ impl ReadPlan {
     /// and the cursor names that page, in the same window — through the delivered page,
     /// not the whole selected window. A read through the window's end moves the
     /// cursor past it, and one that returned nothing leaves the cursor where it was.
+    ///
+    /// Everything before the cursor has been delivered to the reader, so only a read
+    /// that starts at or before it moves it: an explicit `tail`, or a `since` past the
+    /// cursor, leaves out what lies between and leaves the cursor where it was. A
+    /// reader with no cursor gets one from any read.
     pub fn cursor_after(&self, rendered: &str, cursor: Option<PageStart>) -> Option<PageStart> {
+        if let Some(cursor) = cursor
+            && self.frame == Frame::Asked
+            && (self.tail.is_some()
+                || self
+                    .since
+                    .is_some_and(|since| since.position() > cursor.at.position()))
+        {
+            return Some(cursor);
+        }
         let next = continuation(rendered).and_then(|at| {
             let start = self.window_start.or(self.since)?;
             Some(PageStart {

@@ -134,7 +134,9 @@ other argument, a first read is the newest page and a later one is what is new s
 last read; when a page's header ends with `since: <seq>` — or `since: <seq.n>`, when the
 page cut inside a turn of parallel calls — another page follows it: your next read
 continues there, and so does passing that handle to `since`. `since: <seq>` also reads a page forward from anywhere
-you name, `tail: <n>` the newest lines within the caps. A line is what
+you name, `tail: <n>` the newest lines within the caps. A `tail`, or a `since` past
+where your reading stopped, leaves your place where it was, so the next plain read still
+picks up there. A line is what
 is printed under one seq: a message, a call with its outcome, a question with its reply;
 log entries that say nothing (telemetry, titles) are not lines. A message too large for
 an otherwise empty page is excerpted within the cap and ends with its handle, which `seq`

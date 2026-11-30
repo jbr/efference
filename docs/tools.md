@@ -442,7 +442,8 @@ prints them, not log entries (docs/control-api.md). When a page's header ends wi
 `since: <seq>` or `since: <seq.n>`, more follows it, and the cursor moves through what
 the page delivered — not through the whole window — so the next read continues the
 page, in the same run of pages and its fixed window (docs/control-api.md), as does an
-explicit `since` naming that handle; a `seq` read moves the cursor not at all
+explicit `since` naming that handle; an explicit `tail`, a `since` past the cursor
+and a `seq` read move the cursor not at all
 (`src/protocol/transcript.rs`). `interrupt` returns what it stopped, read from
 the status just before it signals, and signals nothing at an idle session. `archive`
 returns the sessions that ended with it, its non-detached descendants

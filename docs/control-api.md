@@ -1596,7 +1596,10 @@ the page, its header ends with the `since` that fetches the next one:
 where the byte cap is what stopped it, `transcript of child, seq 0–18: the first 19
 lines, 4.0 KB; 11 lines follow — since: 19`. A tail cut's `— since: 0 reads from the
 start` reads backward and is not a continuation. A reader advances its saved position
-through the delivered page only, never the whole selected window; a result whose call
+through the delivered page only, never the whole selected window, and only from a read
+that starts at or before it: everything before the position has been delivered, so an
+explicit `tail`, or a `since` past the position, leaves it where it was. A reader with
+no saved position gets one from any read. A result whose call
 is behind the read's start — a reader joined mid-log — states itself on its own line
 under the call's handle.
 
