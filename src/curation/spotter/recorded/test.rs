@@ -208,6 +208,39 @@ fn the_config_leaves_out_what_was_granted_after_the_move() {
     assert!(notes.is_empty(), "{notes:?}");
 }
 
+/// A command rule granted after the move is taken back out as a later path grant is,
+/// since the spotter is sent the rules with a shell move; one granted before it stays,
+/// as does a rule no edit names.
+#[test]
+fn the_config_leaves_out_a_command_rule_granted_after_the_move() {
+    let command = |prefix: &str| ConfigChange::Command {
+        command: prefix.into(),
+    };
+    let mut log = session();
+    log[4] = granted(4, command("cargo test"));
+    log[7] = granted(7, command("rm"));
+    let file = ConfigFixture::new()
+        .with_path(".", true, true)
+        .with_command("git", crate::config::CommandStance::Deny)
+        .with_command("cargo test", crate::config::CommandStance::Clear)
+        .with_command("rm", crate::config::CommandStance::Clear)
+        .build();
+    let found =
+        RecordedMove::find("s", &log, Some(Handle::parse("6").unwrap()), None, no_held).unwrap();
+    let (role, notes) = found.config(&file);
+    let keys: Vec<&str> = role.commands.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["cargo test", "git"]);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("`rm`"), "{notes:?}");
+    assert!(notes[0].contains("seq 7"), "{notes:?}");
+
+    // At the later call, the rule had been granted.
+    let later = RecordedMove::find("s", &log, None, Some("c"), no_held).unwrap();
+    let (role, notes) = later.config(&file);
+    assert!(role.commands.contains_key("rm"));
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
 /// An allowing decision is judged as the leaf it authorizes, read from the held
 /// session's log, under the decision's own id, with the approving session's conversation.
 #[test]

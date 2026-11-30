@@ -1137,8 +1137,9 @@ was given, built by the rung's own renderer (`--rung prose`, the default, or `--
 spotted renders what the spotter would have been sent). The log supplies the call, the probe
 the verdict records, a bound leaf (read from the held session's log), and the utterances
 before the verdict; the session's `config.toml` supplies the
-scope and grants, with the path grants recorded after the verdict taken back out (a later
-scope edit cannot be, and a stderr note says so); a structured call's brief comes from the
+scope, grants and command rules, with the path grants and command rules recorded after the
+verdict taken back out (a later scope edit cannot be, and what any later edit replaced is
+not recorded; a stderr note says so); a structured call's brief comes from the
 session's tools, its MCP server mounted with stored credentials and never a sign-in. The
 scratch dir's name and the supervision facts are not recorded, and stderr says what stands in
 for them. `--json` prints the body the session's spotter connection's client would send

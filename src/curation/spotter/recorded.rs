@@ -179,12 +179,13 @@ impl RecordedMove {
     /// differ.
     ///
     /// The file holds every committed edit, later ones included: an approved grant is
-    /// written back to it. So each path grant an edit at or after the cut introduced is
-    /// taken back out, and the edits before the cut are applied over the result, which
-    /// restores a key a later edit changed. A later scope edit cannot be taken back,
-    /// since the text it replaced is not recorded. Only what the spotter reads is
-    /// rebuilt: command and tool grants decide whether a call reaches the spotter, not
-    /// what it is sent.
+    /// written back to it. So each path grant and command rule an edit at or after the
+    /// cut introduced is taken back out, and the edits before the cut are applied over
+    /// the result, which restores a key a later edit changed. What a later edit replaced
+    /// is not recorded — the scope's text, a path's earlier grant, a command's earlier
+    /// stance — so each is named in a note. Only what the spotter reads is rebuilt: the
+    /// rules are sent with a shell move, while a tool grant determines whether a call is
+    /// sent to the spotter, not what it is sent.
     pub fn config(&self, file: &Config) -> (Config, Vec<String>) {
         let mut role = file.clone();
         let mut notes = Vec::new();
@@ -193,6 +194,14 @@ impl RecordedMove {
             .iter()
             .filter_map(|change| match change {
                 ConfigChange::Path { path, .. } => Some(path.as_str()),
+                _ => None,
+            })
+            .collect();
+        let earlier_commands: BTreeSet<&str> = self
+            .edits
+            .iter()
+            .filter_map(|change| match change {
+                ConfigChange::Command { command } => Some(command.as_str()),
                 _ => None,
             })
             .collect();
@@ -210,6 +219,16 @@ impl RecordedMove {
                     notes.push(format!(
                         "the path grant `{path}` was recorded at seq {seq}, after the move, and \
                          is left out; a grant the file held on `{path}` before then is not \
+                         recorded"
+                    ));
+                }
+                ConfigChange::Command { command }
+                    if !earlier_commands.contains(command.as_str())
+                        && role.commands.remove(command).is_some() =>
+                {
+                    notes.push(format!(
+                        "the command rule `{command}` was granted at seq {seq}, after the move, \
+                         and is left out; a rule the file held on `{command}` before then is not \
                          recorded"
                     ));
                 }
