@@ -36,7 +36,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 ### Fixed
 
 - The permission spotter holds a language-server query whose `workspace` is outside your grants unless you or a supervising agent asked for it, and a query whose input is not a JSON object is no longer cleared without review.
-- An edit to a session's config file takes effect all at once: a permission decision made while the edit was being applied could see some of its changes and not others.
+- An edit to a session's config file takes effect all at once, so no permission decision is checked against only part of it.
 - The terminal interface's theme picker saves the theme you choose with Enter to `[tui] theme` in your user config, keeping its comments and other settings, and says so only once the file is written; Esc still writes nothing.
 - `lsp__definition` and `lsp__references` clear without review only when the place they start from (the working directory, or the `workspace` and `path` the call names) is readable under your grants; other starts go to review. Their results are not filtered, and `lsp__rename` is unchanged.
 - Third-party notices now include the dependencies bundled inside the built-in chart and diagram libraries. The scripts served to browsers point to `/licenses`.
