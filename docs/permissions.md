@@ -1377,11 +1377,13 @@ the operator's decision the way its policy is ([tools.md](tools.md)); the **auto
 below — the last `Proposed`-lifecycle user.
 
 **A refresh that adopts a different policy leaves a marker.** `ConfigFile::refresh` compares
-the document it held with the one it adopts (`Config::same_policy`: scope, notes, commands,
-tools, paths and `[context]`, the fields classification and the spotter requests read), and
-the watcher appends `Telemetry::ConfigFileChanged` after the pass's `ConfigEdit`s when they
-differ. The entry has no content and projects to nothing. A repeated notification, a save that
-only moves comments or whitespace, an invalid save and the revert that follows it, and the
+the document it held with the one it adopts (`Config::same_policy`: scope, commands, tools,
+paths and `[context]`, the fields classification and the spotter requests read, and the notes
+as both rungs show them, each trimmed and the blank ones dropped:
+`Config::shown_spotter_notes`), and the watcher appends `Telemetry::ConfigFileChanged` after
+the pass's `ConfigEdit`s when they differ. The entry has no content and projects to nothing. A
+repeated notification, a save that only moves comments or whitespace (a note's own surrounding
+whitespace and a blank note included), an invalid save and the revert that follows it, and the
 harness's own write-back of a grant leave no marker, because each adopts a file with the
 policy already held. An approved write by the session to its own config marks the session the
 same way, since it refreshes through the same path. `efference dev spotter-eval` leaves the

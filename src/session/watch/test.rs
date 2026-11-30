@@ -178,6 +178,16 @@ fn the_marker_follows_adopted_changes_only() {
     assert_eq!(markers(&shared), 1, "a notes edit");
     refresh_and_emit(&shared);
     assert_eq!(markers(&shared), 1, "its duplicate notification");
+    edit(
+        &shared,
+        &path,
+        "scope = \"s\"\nspotter-notes = [\"  n \", \"\", \" \"]\n",
+    );
+    assert_eq!(
+        markers(&shared),
+        1,
+        "a note's own whitespace and blank notes change nothing shown"
+    );
 
     shared
         .apply_config_change(&crate::record::log::ConfigChange::Command {

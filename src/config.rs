@@ -426,12 +426,20 @@ impl Config {
             transport: _,
             mcp_servers: _,
         } = self;
+        // The notes as the spotter is shown them, so an edit that only moves whitespace or
+        // adds a blank note changes no request and is no policy change.
         scope == &other.scope
-            && spotter_notes == &other.spotter_notes
+            && shown_notes(spotter_notes) == other.shown_spotter_notes()
             && commands == &other.commands
             && tools == &other.tools
             && paths == &other.paths
             && context == &other.context
+    }
+
+    /// The spotter notes as both spotter rungs show them (docs/permissions.md): each note
+    /// trimmed, blank ones dropped, in the order written.
+    pub fn shown_spotter_notes(&self) -> Vec<&str> {
+        shown_notes(&self.spotter_notes)
     }
 
     /// Render the scope into the byte-stable preamble section appended to the system prompt
@@ -447,6 +455,16 @@ impl Config {
             .filter(|b| !b.is_empty())?;
         Some(format!("Your role for this session:\n\n{scope}"))
     }
+}
+
+/// `notes` as a spotter is shown them: each trimmed, blank ones dropped, in order
+/// ([`Config::shown_spotter_notes`]).
+fn shown_notes(notes: &[String]) -> Vec<&str> {
+    notes
+        .iter()
+        .map(|note| note.trim())
+        .filter(|note| !note.is_empty())
+        .collect()
 }
 
 /// Parse config text the way the load path does, without touching the filesystem — for tests

@@ -243,7 +243,7 @@ pub fn requests(
 /// has a `deny` rule.
 fn conditions(role: &Config, call: &ToolCall) -> Conditions {
     Conditions {
-        notes: role.spotter_notes.iter().any(|w| !w.trim().is_empty()),
+        notes: !role.shown_spotter_notes().is_empty(),
         deny_rule: super::rules::shows_deny(role, call),
     }
 }

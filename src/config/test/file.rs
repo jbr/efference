@@ -621,6 +621,42 @@ fn refresh_reports_whether_the_policy_changed() {
     }
 }
 
+/// The notes are compared as the spotter is shown them: a change only to a note's
+/// surrounding whitespace, or a blank note added or removed, changes no request and is no
+/// policy change; a change to a note's text is.
+#[test]
+fn a_note_edit_that_changes_nothing_shown_is_not_a_policy_change() {
+    use crate::config::testing::ConfigFixture;
+    let notes = |items: &[&str]| {
+        items
+            .iter()
+            .fold(ConfigFixture::new().with_scope("a"), |config, item| {
+                config.with_spotter_note(item)
+            })
+            .build()
+    };
+    let base = notes(&["keep tests green"]);
+    for same in [
+        notes(&["  keep tests green\n"]),
+        notes(&["keep tests green", ""]),
+        notes(&["   ", "keep tests green", "\t"]),
+    ] {
+        assert!(base.same_policy(&same), "{:?}", same.spotter_notes);
+        assert!(same.same_policy(&base), "{:?}", same.spotter_notes);
+    }
+    for different in [
+        notes(&["keep tests red"]),
+        notes(&["keep tests green", "and docs"]),
+        notes(&[]),
+    ] {
+        assert!(
+            !base.same_policy(&different),
+            "{:?}",
+            different.spotter_notes
+        );
+    }
+}
+
 /// A field outside what a decision reads is not a policy change.
 #[test]
 fn a_field_no_decision_reads_is_not_a_policy_change() {

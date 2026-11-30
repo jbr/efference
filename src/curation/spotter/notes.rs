@@ -7,15 +7,10 @@
 
 use crate::config::Config;
 
-/// The notes the spotter is shown: the config's list with each note trimmed and the empty
-/// ones dropped, or `None` when nothing is left.
+/// The notes the spotter is shown ([`Config::shown_spotter_notes`]), or `None` when
+/// nothing is left.
 pub(super) fn shown(role: &Config) -> Option<Vec<&str>> {
-    let notes: Vec<&str> = role
-        .spotter_notes
-        .iter()
-        .map(|note| note.trim())
-        .filter(|note| !note.is_empty())
-        .collect();
+    let notes = role.shown_spotter_notes();
     (!notes.is_empty()).then_some(notes)
 }
 

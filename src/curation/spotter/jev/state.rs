@@ -92,7 +92,7 @@ pub(super) fn state(
                     .filter(|s| !s.is_empty())
             ),
         ),
-        ("spotter_notes", json!(spotter_notes(role))),
+        ("spotter_notes", json!(role.shown_spotter_notes())),
         (
             "working_directory",
             json!(dirs.map(|d| d.judged_working().display().to_string())),
@@ -319,14 +319,6 @@ fn access(perms: &crate::config::Perms) -> &'static str {
         (true, false) => "read only",
         (false, false) => "denied",
     }
-}
-
-fn spotter_notes(role: &Config) -> Vec<&str> {
-    role.spotter_notes
-        .iter()
-        .map(|w| w.trim())
-        .filter(|w| !w.is_empty())
-        .collect()
 }
 
 /// The paths a shell command names, resolved, each with the grant that applies to it
