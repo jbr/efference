@@ -1833,9 +1833,9 @@ dependencies = [
 
 [[package]]
 name = "fs-mcp"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3777035a8a58cb289a21829e6744cd64d25e3aa4dfa021ae9fca285472277a8b"
+checksum = "42f439efe5fc1a17b5060a95a66bdd742d17ab0404405fb228155834c37cbac7"
 dependencies = [
  "anyhow",
  "async-compat",

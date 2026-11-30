@@ -318,8 +318,9 @@ async fn fs_read_and_list_roundtrip() {
 }
 
 /// A rejected input names the top-level keys the call carried (docs/tools.md), so a
-/// field the model misnamed reads against what it sent: `content` for `contents`
-/// is visible in the rejection rather than only the missing field.
+/// field the model misnamed reads against what it sent: `text` for `contents` is
+/// visible in the rejection rather than only the missing field. (`content` is an
+/// accepted alias of `contents`, so it is not a misnaming.)
 #[tokio::test]
 async fn a_rejected_input_names_the_keys_it_received() {
     let dir = std::env::temp_dir().join(format!("eff-rejkeys-{}", std::process::id()));
@@ -329,7 +330,7 @@ async fn a_rejected_input_names_the_keys_it_received() {
     let misnamed = server
         .run_call(
             "write",
-            &json!({ "path": "a.txt", "content": "x", "intent": "make a" }),
+            &json!({ "path": "a.txt", "text": "x", "intent": "make a" }),
         )
         .await;
     assert!(misnamed.is_error);
@@ -344,9 +345,7 @@ async fn a_rejected_input_names_the_keys_it_received() {
         misnamed.content
     );
     assert!(
-        misnamed
-            .content
-            .ends_with("(received: content, intent, path)"),
+        misnamed.content.ends_with("(received: intent, path, text)"),
         "{}",
         misnamed.content
     );
