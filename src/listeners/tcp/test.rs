@@ -24,7 +24,8 @@ pub(super) fn scratch_state() -> (PathBuf, tempfile::TempDir) {
 pub(super) fn armed_over(root: &str, state: PathBuf) -> Arc<TcpAuth> {
     let (auth, _listener) = arm(
         TcpBind {
-            addr: "127.0.0.1:0".into(),
+            addr: ([127, 0, 0, 1], 0).into(),
+            configured: "127.0.0.1:0".into(),
             tls: None,
             public_url: "http://localhost:7777".into(),
             root: Root::new(root),
@@ -250,7 +251,8 @@ fn only_a_tls_arm_is_tls() {
     let (state, _state_dir) = scratch_state();
     let (tls, _listener) = arm(
         TcpBind {
-            addr: "0.0.0.0:0".into(),
+            addr: ([0, 0, 0, 0], 0).into(),
+            configured: "0.0.0.0:0".into(),
             tls: Some(TlsPem {
                 cert: Vec::new(),
                 key: Vec::new(),
@@ -265,6 +267,37 @@ fn only_a_tls_arm_is_tls() {
     assert!(!armed("plain-arm").0.is_tls());
 }
 
+/// The listener binds the address the bind was checked as and never resolves the
+/// configured name again: a name that resolves nowhere still binds the checked loopback
+/// address, so a resolver whose answer changes after the check cannot move the listener
+/// (docs/web-bind.md).
+#[tokio::test]
+async fn the_listener_binds_the_checked_address_not_the_name() {
+    let listener = Listener {
+        addr: ([127, 0, 0, 1], 0).into(),
+        configured: "no-such-host.invalid:7878".into(),
+        tls: None,
+        open: false,
+    };
+    assert_eq!(listener.label(), "no-such-host.invalid:7878 (127.0.0.1:0)");
+    let swansong = trillium_tokio::Swansong::new();
+    let handle = spawn(
+        &listener,
+        |conn: Conn| async move { conn.ok("bound") },
+        swansong.clone(),
+        (),
+    )
+    .expect("the checked address binds without a lookup");
+    let bound = *handle
+        .info()
+        .await
+        .tcp_socket_addr()
+        .expect("a TCP listener");
+    assert_eq!(bound.ip(), std::net::Ipv4Addr::LOCALHOST);
+    assert_ne!(bound.port(), 0);
+    swansong.shut_down().await;
+}
+
 /// A bind to port 0 mints links naming the port it actually bound; a configured
 /// public URL with its own port is left as given.
 #[test]
@@ -272,7 +305,8 @@ fn a_port_zero_bind_mints_links_on_its_bound_port() {
     let (state, _state_dir) = scratch_state();
     let (auth, _listener) = arm(
         TcpBind {
-            addr: "127.0.0.1:0".into(),
+            addr: ([127, 0, 0, 1], 0).into(),
+            configured: "127.0.0.1:0".into(),
             tls: None,
             public_url: "http://localhost:0".into(),
             root: Root::new("port-zero"),

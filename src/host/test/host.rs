@@ -149,7 +149,8 @@ async fn network_host_server(
     let scratch = crate::platform::testing::temp_dir("net-host");
     let (auth, _listener) = tcp::arm(
         TcpBind {
-            addr: "127.0.0.1:0".into(),
+            addr: ([127, 0, 0, 1], 0).into(),
+            configured: "127.0.0.1:0".into(),
             tls: None,
             public_url: "http://localhost:7777".into(),
             root: Root::new(scratch.path().to_string_lossy().as_ref()),

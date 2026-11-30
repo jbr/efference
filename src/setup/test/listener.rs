@@ -141,6 +141,7 @@ async fn the_local_path_writes_a_table_the_host_accepts() {
             checked,
             Some(CheckedBind {
                 addr: addr.into(),
+                socket: addr.parse().unwrap(),
                 public_url: format!("http://localhost:{port}"),
                 tls: false,
             })
@@ -251,6 +252,7 @@ async fn the_https_path_writes_a_table_the_host_accepts() {
         checked,
         Some(CheckedBind {
             addr: "100.64.0.1:7878".into(),
+            socket: "100.64.0.1:7878".parse().unwrap(),
             public_url: "https://box.example.ts.net:7878".into(),
             tls: true,
         })

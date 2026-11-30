@@ -105,7 +105,7 @@ async fn bind_listeners(
     let mut web_server = None;
     if let Some((auth, listener)) = web {
         let open = listener.open;
-        let addr = listener.addr.clone();
+        let addr = listener.label();
         let handle = tcp::spawn(
             &listener,
             handler(

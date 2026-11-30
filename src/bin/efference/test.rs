@@ -470,6 +470,24 @@ fn a_bare_port_binds_loopback() {
     );
 }
 
+/// The bind handed to the listener is the address the check resolved, numeric and
+/// loopback, so the listener has no name left to resolve; the name is kept for
+/// messages (docs/web-bind.md).
+#[test]
+fn a_resolved_bind_carries_the_checked_address() {
+    use std::net::ToSocketAddrs;
+    let bind = serve::resolve_bind(bind_flags(Some("localhost:0")), &Secrets::in_memory())
+        .unwrap()
+        .expect("a bind");
+    assert_eq!(
+        bind.addr,
+        "localhost:0".to_socket_addrs().unwrap().next().unwrap()
+    );
+    assert!(bind.addr.ip().is_loopback());
+    assert_eq!(bind.configured, "localhost:0");
+    assert!(bind.tls.is_none());
+}
+
 /// A cleartext bind on a routable interface is refused, and the message says why
 /// in terms of what an attacker gets: a replayed device token drives the agent's
 /// tools. It also names both ways out.

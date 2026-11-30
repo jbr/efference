@@ -42,7 +42,10 @@ what it writes with `HostConfig::listener`, the same function the launch resolve
 the same credential. A port (`--bind 8080`) is the loopback address with that port, an
 address is read as written (`127.0.0.1:8000`, `0.0.0.0:0` for a port the kernel picks),
 and a bare port can never widen exposure past the loopback rule below because it *is*
-loopback. With `--host` it is the machine's front door; on any other invocation it
+loopback. A name is resolved once, when the bind is checked: every address it resolves to
+must pass that rule, and the listener binds the first of them, numeric, so a resolver
+whose answer changes after the check cannot move a cleartext listener off loopback.
+Messages keep the name. With `--host` it is the machine's front door; on any other invocation it
 is the island's, and the island serves the browser on that address rather than opening the
 TUI ([operating.md](operating.md)).
 

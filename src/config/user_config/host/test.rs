@@ -48,3 +48,28 @@ fn a_missing_file_is_an_empty_table_and_an_unknown_key_is_refused() {
     assert!(err.contains("port"), "{err}");
     std::fs::remove_dir_all(&home).unwrap();
 }
+
+/// A name is resolved once, by the check: what the listener binds is the first address
+/// it resolved to, numeric, and every one of them passed the loopback rule. The name
+/// stays for the file and for messages.
+#[test]
+fn a_checked_bind_carries_the_address_it_resolved_to() {
+    use std::net::ToSocketAddrs;
+    let host = HostConfig {
+        bind: Some("localhost:7878".into()),
+        ..HostConfig::default()
+    };
+    let checked = host.listener().unwrap().unwrap();
+    assert_eq!(checked.addr, "localhost:7878");
+    let first = "localhost:7878".to_socket_addrs().unwrap().next().unwrap();
+    assert_eq!(checked.socket, first);
+    assert!(checked.socket.ip().is_loopback());
+    assert_eq!(checked.public_url, "http://localhost:7878");
+
+    let bare = HostConfig {
+        bind: Some("9000".into()),
+        ..HostConfig::default()
+    };
+    let checked = bare.listener().unwrap().unwrap();
+    assert_eq!(checked.socket, SocketAddr::from(([127, 0, 0, 1], 9000)));
+}

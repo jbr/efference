@@ -18,6 +18,7 @@ use crate::routes::errors::fail;
 use serde::Deserialize;
 use serde::Serialize;
 use std::io;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -40,9 +41,12 @@ pub(crate) use routes::{LICENSES_PATH, enrollment_routes, frontend, licenses_rou
 /// model-proposable and fs-watched live, and network exposure must not be requestable
 /// from inside the session (docs/web-bind.md).
 pub struct TcpBind {
-    /// The listen address (`host:port`). Loopback may be plaintext; anything else
-    /// requires `tls` — the CLI enforces this before constructing one of these.
-    pub addr: String,
+    /// The listen address, already resolved and checked: loopback may be plaintext;
+    /// anything else requires `tls`, which the CLI enforces before constructing one of
+    /// these. The listener binds it as given, so no name is resolved after the check.
+    pub addr: SocketAddr,
+    /// The bind as configured (a name stays a name), for messages.
+    pub configured: String,
     /// PEM cert chain + key (the `tailscale cert` output). `None` = plaintext loopback.
     pub tls: Option<TlsPem>,
     /// The address browsers open, `scheme://name[:port]` with no path: the base of
@@ -88,9 +92,22 @@ pub struct TcpAuth {
 /// The listener half of a [`TcpBind`], separated from the credential half by [`arm`]
 /// so the UDS router can hold the [`TcpAuth`] before the TCP server spawns.
 pub(crate) struct Listener {
-    pub(crate) addr: String,
+    pub(crate) addr: SocketAddr,
+    pub(crate) configured: String,
     pub(crate) tls: Option<TlsPem>,
     pub(crate) open: bool,
+}
+
+impl Listener {
+    /// The bind for a message: as configured, with the address bound when the two are
+    /// spelled differently.
+    pub(crate) fn label(&self) -> String {
+        if self.configured == self.addr.to_string() {
+            self.configured.clone()
+        } else {
+            format!("{} ({})", self.configured, self.addr)
+        }
+    }
 }
 
 /// Split a bind into its credential state and its listener parameters. The enrolled
@@ -100,6 +117,7 @@ pub(crate) struct Listener {
 pub(crate) fn arm(bind: TcpBind, state: PathBuf) -> (Arc<TcpAuth>, Listener) {
     let TcpBind {
         addr,
+        configured,
         tls,
         public_url,
         root,
@@ -126,7 +144,15 @@ pub(crate) fn arm(bind: TcpBind, state: PathBuf) -> (Arc<TcpAuth>, Listener) {
         devices: devices::Store::new(state.clone()),
         sign_ins: sign_ins::Store::new(state),
     });
-    (auth, Listener { addr, tls, open })
+    (
+        auth,
+        Listener {
+            addr,
+            configured,
+            tls,
+            open,
+        },
+    )
 }
 
 /// Register a [`Listener`]'s address on `config`: plaintext, or TLS paired with a QUIC
@@ -151,14 +177,14 @@ where
         // protocol-agnostic (the authority read handles h2/h3's pseudo-header).
         Some(pem) => config
             .bind_tls(
-                listener.addr.as_str(),
+                listener.addr,
                 trillium_rustls::RustlsAcceptor::from_single_cert(&pem.cert, &pem.key),
             )?
             .bind_quic(
-                listener.addr.as_str(),
+                listener.addr,
                 trillium_quinn::QuicConfig::from_single_cert(&pem.cert, &pem.key),
             ),
-        None => config.bind_tcp(listener.addr.as_str()),
+        None => config.bind_tcp(listener.addr),
     }
 }
 

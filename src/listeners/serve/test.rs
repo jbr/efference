@@ -15,7 +15,8 @@ async fn a_failed_tcp_bind_shuts_the_host_down() {
     let short = tempfile::TempDir::with_prefix_in("eff-srv-", "/tmp").expect("a scratch dir");
     let state = crate::platform::testing::temp_dir("serve-bind");
     let taken = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
-    let addr = taken.local_addr().expect("a bound address").to_string();
+    let taken_addr = taken.local_addr().expect("a bound address");
+    let addr = taken_addr.to_string();
     let env = crate::config::env_table::EnvSnapshot::new(BTreeMap::new())
         .expect("an empty environment is valid");
     let host = Host::new(crate::inference::InferenceRegistry::empty(), env);
@@ -26,7 +27,8 @@ async fn a_failed_tcp_bind_shuts_the_host_down() {
             Arc::clone(&host),
             short.path().join("h.sock"),
             Some(TcpBind {
-                addr: addr.clone(),
+                addr: taken_addr,
+                configured: addr.clone(),
                 tls: None,
                 public_url: "http://localhost".into(),
                 root: Root::new("serve-bind"),

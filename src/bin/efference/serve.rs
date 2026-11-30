@@ -67,7 +67,10 @@ pub(crate) fn resolve_bind(
         }),
         _ => None,
     };
-    let (addr, public_url) = (checked.addr, checked.public_url);
+    // The checked address, not the configured name: binding the name would resolve
+    // it again, and a different answer then could put a cleartext listener off
+    // loopback (docs/web-bind.md).
+    let (addr, configured, public_url) = (checked.socket, checked.addr, checked.public_url);
     // The bind's credentials all derive from the stored root (docs/web-bind.md):
     // read it, or mint it if this is the first bind on this machine and the store
     // is not the `[secrets]` commands.
@@ -75,6 +78,7 @@ pub(crate) fn resolve_bind(
     efference::platform::auth::Root::install(Some(root.clone()));
     Ok(Some(efference::listeners::tcp::TcpBind {
         addr,
+        configured,
         tls,
         public_url,
         root,

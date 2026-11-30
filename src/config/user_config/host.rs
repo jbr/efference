@@ -7,6 +7,7 @@
 //! terminal-owned island ignores the table, since it is Unix-socket-only
 //! (docs/operating.md).
 
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -39,8 +40,14 @@ pub struct HostConfig {
 /// open, and whether the host terminates TLS itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckedBind {
-    /// The listen address, a bare port already read as loopback.
+    /// The listen address as configured, a bare port already read as loopback: what the
+    /// file records and messages show.
     pub addr: String,
+    /// The address the listener binds: the first one `addr` resolved to when it was
+    /// checked, every one of which passed the checks. A launch binds this and does not
+    /// resolve `addr` again, so a resolver whose answer changes after the check cannot
+    /// move a cleartext listener off loopback (docs/web-bind.md).
+    pub socket: SocketAddr,
     /// `scheme://name[:port]`, lowercased, with no path.
     pub public_url: String,
     pub tls: bool,
@@ -63,7 +70,10 @@ impl HostConfig {
             .to_socket_addrs()
             .map_err(|e| format!("bind {addr:?} did not resolve: {e}"))?
             .collect();
-        let loopback = !resolved.is_empty() && resolved.iter().all(|a| a.ip().is_loopback());
+        let Some(&socket) = resolved.first() else {
+            return Err(format!("bind {addr:?} did not resolve to an address"));
+        };
+        let loopback = resolved.iter().all(|a| a.ip().is_loopback());
         let tls = match (&self.tls_cert, &self.tls_key) {
             (Some(_), Some(_)) => true,
             (None, None) => false,
@@ -81,10 +91,7 @@ impl HostConfig {
         }
         let public_url = match (&self.public_url, tls) {
             (Some(url), tls) => checked_public_url(url, tls)?,
-            (None, false) => format!(
-                "http://localhost:{}",
-                addr.rsplit(':').next().unwrap_or_default()
-            ),
+            (None, false) => format!("http://localhost:{}", socket.port()),
             (None, true) => {
                 return Err(
                     "a TLS bind needs a public URL (--public-url, or public-url under [host]) \
@@ -95,6 +102,7 @@ impl HostConfig {
         };
         Ok(Some(CheckedBind {
             addr,
+            socket,
             public_url,
             tls,
         }))
