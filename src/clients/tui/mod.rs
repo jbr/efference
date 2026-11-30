@@ -38,6 +38,7 @@ mod host_dispatch;
 pub(crate) mod image;
 pub mod inline;
 pub mod inline_list;
+pub mod inline_prompt;
 pub(crate) mod keyboard;
 pub(crate) mod markdown;
 pub(crate) mod mouse;

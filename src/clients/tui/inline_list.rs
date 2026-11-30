@@ -236,6 +236,14 @@ impl Widths {
     }
 }
 
+/// The `?`-marked line a prompt opens with.
+pub fn question(text: &str, styles: Styles) -> Paragraph<'_> {
+    Paragraph::new(Text::from(vec![
+        Span::styled("? ", styles.selected.add_modifier(Modifier::BOLD)),
+        Span::styled(text, styles.title.add_modifier(Modifier::BOLD)),
+    ]))
+}
+
 /// Draw one frame of the list into `area`.
 pub fn render(frame: &ListFrame, buf: &mut Buffer, area: Rect, styles: Styles) {
     let has_input = frame.input.is_some();
@@ -265,11 +273,7 @@ pub fn render(frame: &ListFrame, buf: &mut Buffer, area: Rect, styles: Styles) {
     let mut slot = layout.iter().copied();
     let mut next = || slot.next().unwrap_or_default();
 
-    Paragraph::new(Text::from(vec![
-        Span::styled("? ", styles.selected.add_modifier(Modifier::BOLD)),
-        Span::styled(frame.question, styles.title.add_modifier(Modifier::BOLD)),
-    ]))
-    .render(next(), buf);
+    question(frame.question, styles).render(next(), buf);
 
     if let Some(input) = &frame.input {
         let mut spans = vec![Span::raw("  ")];

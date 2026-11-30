@@ -1,85 +1,81 @@
 //! The [`Prompter`] for a real terminal (docs/operating.md): inline prompts on
 //! stdout — or on `/dev/tty` when stdout is a pipe, as under `op run`, which
-//! pipes it to mask secrets — raw mode only while a prompt is open, and every path out of a prompt
-//! restoring the terminal — including cancellation, which is a return value
-//! here rather than a signal.
+//! pipes it to mask secrets — drawn by the same components as the startup picker
+//! and the new-session form (docs/tui.md), in the TUI theme. Raw mode is held
+//! only while a prompt is open, and every path out of a prompt restores the
+//! terminal — including cancellation, which is a return value here rather than
+//! a signal.
 //!
-//! A menu redraws in place, and an answered prompt collapses to one line, so the
-//! transcript that is left on screen reads as a record of what was chosen. The
-//! prompter counts the rows that record occupies, so a flow that hands the
-//! terminal to a full-screen client can [`erase`](Terminal::erase) it first and
-//! leave nothing behind when the terminal is given back.
-//! Secret entry echoes a fixed mask and the collapsed line never carries the
+//! An open prompt is an inline viewport that is erased when it closes; an
+//! answered prompt leaves one line, so the transcript that is left on screen
+//! reads as a record of what was chosen. The prompter counts the rows that record
+//! occupies, so a flow that hands the terminal to a full-screen client can
+//! [`erase`](Terminal::erase) it first and leave nothing behind when the
+//! terminal is given back.
+//! Secret entry draws a fixed mask, and the collapsed line has no mark of the
 //! length.
 
-use std::io::{IsTerminal, Write, stdout};
+use std::io::{IsTerminal, Write};
+use std::path::Path;
 
-use crossterm::cursor::{Hide, MoveToColumn, MoveUp, Show};
-use crossterm::event::{
-    DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEvent, KeyEventKind,
-    KeyModifiers, read,
-};
+use crossterm::cursor::{MoveToColumn, MoveUp};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::execute;
 use crossterm::style::Stylize;
-use crossterm::terminal::{Clear, ClearType, disable_raw_mode, enable_raw_mode, size};
-use crossterm::{execute, queue};
+use crossterm::terminal::{Clear, ClearType, size};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
 
 use super::{Cancelled, Choice, Prompter, Tone};
+use crate::clients::tui::inline::{self, Inline, Out, Styles};
+use crate::clients::tui::inline_list::{
+    self, CellStyle, Column, Line, ListFrame, ListRow, fit, height_for, move_key,
+};
+use crate::clients::tui::inline_prompt::{self, PromptFrame, PromptInput, wrap};
+use crate::config::user_config::TuiConfig;
 
 /// A prompter over this process's stdin and its terminal.
 pub struct Terminal {
-    out: Box<dyn Write + Send>,
+    out: Out,
     color: bool,
+    styles: Styles,
     /// Rows this prompter has left on screen, wrapped lines counted per row.
     rows: usize,
 }
 
-/// Where prompts are drawn: stdout when it is the terminal, else the controlling
-/// terminal itself. A wrapper that pipes stdout through itself (`op run` masks
-/// secrets that way) still leaves the person at a terminal; `None` is a process
-/// with no terminal at all.
-fn terminal_output() -> Option<Box<dyn Write + Send>> {
-    if stdout().is_terminal() {
-        return Some(Box::new(stdout()));
-    }
-    let tty = std::fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/tty")
-        .ok()?;
-    Some(Box::new(tty))
-}
-
-/// What a key press meant to a prompt.
-enum Key {
-    Up,
-    Down,
-    Enter,
-    Backspace,
-    /// Ctrl-U: clear the line.
-    Kill,
+/// What a key or paste did to an open prompt.
+enum Step<T> {
+    Continue,
+    Done(T),
     Cancel,
-    Char(char),
-    Paste(String),
-    Other,
 }
 
-/// Raw mode for the life of a prompt. Dropping restores cooked mode, the
-/// cursor, and bracketed paste, so an early return leaves the shell usable.
-struct Raw;
-
-impl Raw {
-    fn enter(out: &mut impl Write) -> std::io::Result<Self> {
-        enable_raw_mode()?;
-        execute!(out, EnableBracketedPaste)?;
-        Ok(Self)
+/// The answer to a key at a typed prompt: Enter takes the line, Esc and Ctrl-C
+/// leave, and everything else is the line's own editing.
+fn edit_line(line: &mut Line, event: Event) -> Step<()> {
+    match event {
+        Event::Key(key) if key.kind != KeyEventKind::Release => match cancelled_or_enter(key) {
+            Some(step) => step,
+            None => {
+                line.handle_key(key);
+                Step::Continue
+            }
+        },
+        Event::Paste(text) => {
+            line.paste(&text);
+            Step::Continue
+        }
+        _ => Step::Continue,
     }
 }
 
-impl Drop for Raw {
-    fn drop(&mut self) {
-        if let Some(mut out) = terminal_output() {
-            let _ = execute!(out, DisableBracketedPaste, Show);
-        }
-        let _ = disable_raw_mode();
+/// Esc and Ctrl-C cancel, Enter accepts; `None` for any other key.
+fn cancelled_or_enter(key: KeyEvent) -> Option<Step<()>> {
+    match (key.code, key.modifiers) {
+        (KeyCode::Esc, _) | (KeyCode::Char('c'), KeyModifiers::CONTROL) => Some(Step::Cancel),
+        (KeyCode::Enter, _) => Some(Step::Done(())),
+        _ => None,
     }
 }
 
@@ -90,12 +86,14 @@ impl Terminal {
     pub fn open() -> Result<Self, String> {
         let out = std::io::stdin()
             .is_terminal()
-            .then(terminal_output)
+            .then(Out::controlling)
             .flatten()
             .ok_or("this prompt is interactive; run efference in a terminal")?;
+        let color = std::env::var_os("NO_COLOR").is_none();
         Ok(Self {
             out,
-            color: std::env::var_os("NO_COLOR").is_none(),
+            color,
+            styles: prompt_styles(color)?,
             rows: 0,
         })
     }
@@ -138,6 +136,7 @@ impl Terminal {
         }
     }
 
+    /// The question as the line a cancelled prompt leaves.
     fn question(&self, text: &str) -> String {
         format!(
             "{} {}",
@@ -153,143 +152,190 @@ impl Terminal {
         self.keep(&format!("{mark} {question} {answer}"))
     }
 
-    fn read_key() -> std::io::Result<Key> {
-        loop {
-            match read()? {
-                Event::Key(KeyEvent {
-                    code,
-                    modifiers,
-                    kind: KeyEventKind::Press,
-                    ..
-                }) => {
-                    return Ok(match (code, modifiers) {
-                        (KeyCode::Char('c'), KeyModifiers::CONTROL) | (KeyCode::Esc, _) => {
-                            Key::Cancel
-                        }
-                        (KeyCode::Char('u'), KeyModifiers::CONTROL) => Key::Kill,
-                        (KeyCode::Up, _) | (KeyCode::Char('k'), KeyModifiers::NONE) => Key::Up,
-                        (KeyCode::Down, _) | (KeyCode::Char('j'), KeyModifiers::NONE) => Key::Down,
-                        (KeyCode::Enter, _) => Key::Enter,
-                        (KeyCode::Backspace, _) => Key::Backspace,
-                        (KeyCode::Char(c), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
-                            Key::Char(c)
-                        }
-                        _ => Key::Other,
-                    });
+    /// Run one prompt in an inline viewport `height` rows tall: draw `state`,
+    /// read an event, and hand it to `step` until it answers or cancels. The
+    /// viewport is erased on every way out, so the line the caller then writes
+    /// starts where the prompt began. `None` is a cancel.
+    fn drive<S, T>(
+        &mut self,
+        height: impl FnOnce(u16) -> u16,
+        state: &mut S,
+        render: impl Fn(&S, &mut Buffer, Rect, Styles),
+        mut step: impl FnMut(&mut S, Event) -> Step<T>,
+    ) -> Result<Option<T>, Cancelled> {
+        let styles = self.styles;
+        self.out.flush().map_err(io_cancelled)?;
+        let out = Out::controlling().ok_or(Cancelled)?;
+        let (columns, rows) = size().unwrap_or((80, 24));
+        let mut viewport = Inline::open_on(out, height(columns).min(rows)).map_err(io_cancelled)?;
+        let outcome = (|| -> std::io::Result<Option<T>> {
+            loop {
+                viewport.draw(|buf, area| render(state, buf, area, styles))?;
+                match step(state, crossterm::event::read()?) {
+                    Step::Continue => {}
+                    Step::Done(answer) => return Ok(Some(answer)),
+                    Step::Cancel => return Ok(None),
                 }
-                Event::Paste(text) => return Ok(Key::Paste(text)),
-                _ => {}
             }
-        }
+        })();
+        let closed = viewport.close();
+        let outcome = outcome.map_err(io_cancelled)?;
+        closed.map_err(io_cancelled)?;
+        Ok(outcome)
     }
 
-    /// A key read for a text field: `j`/`k` are letters there, not movement.
-    fn read_text_key() -> std::io::Result<Key> {
-        Ok(match Self::read_key()? {
-            Key::Up => Key::Char('k'),
-            Key::Down => Key::Char('j'),
-            key => key,
-        })
-    }
-
-    /// Draw the menu below the question and return how many lines it took. A
-    /// trailer that does not fit beside its label continues on indented lines,
-    /// so nothing is cut off at the terminal's edge.
-    fn draw_menu(&mut self, choices: &[Choice], selected: usize) -> std::io::Result<u16> {
-        let width = Self::width();
-        let label_width = choices
-            .iter()
-            .map(|choice| choice.label.chars().count())
-            .max()
-            .unwrap_or(0);
-        let mut lines = 0u16;
-        for (index, choice) in choices.iter().enumerate() {
-            let cursor = if index == selected { "❯" } else { " " };
-            let trailer = match (&choice.unavailable, &choice.detail) {
-                (Some(why), _) => format!("({why})"),
-                (None, Some(detail)) => detail.clone(),
-                (None, None) => String::new(),
-            };
-            let head = format!("{cursor} {:label_width$}  ", choice.label);
-            let indent = head.chars().count();
-            let trailer_width = width.saturating_sub(indent + 1).max(16);
-            let mut rows = wrap(&trailer, trailer_width).into_iter();
-            let first = format!("{head}{}", rows.next().unwrap_or_default());
-            let mut all = vec![first];
-            all.extend(rows.map(|row| format!("{}{row}", " ".repeat(indent))));
-            for line in all {
-                let line: String = line.chars().take(width.saturating_sub(1)).collect();
-                let painted = if choice.unavailable.is_some() {
-                    self.paint(&line, |s| s.dim().to_string())
-                } else if index == selected {
-                    self.paint(&line, |s| s.cyan().to_string())
-                } else {
-                    line
+    /// A typed prompt: the line the person edits, drawn as `mask` when given.
+    /// `None` is a cancel.
+    fn read_line(
+        &mut self,
+        question: &str,
+        mask: Option<char>,
+        placeholder: &str,
+    ) -> Result<Option<String>, Cancelled> {
+        let mut line = Line::new("");
+        let done = self.drive(
+            |columns| inline_prompt::height(question, columns, true),
+            &mut line,
+            |line, buf, area, styles| {
+                let frame = PromptFrame {
+                    question,
+                    input: Some(PromptInput {
+                        line,
+                        mask,
+                        placeholder,
+                    }),
+                    keys: "enter accepts · esc cancels",
                 };
-                queue!(self.out, MoveToColumn(0), Clear(ClearType::CurrentLine))?;
-                write!(self.out, "{painted}\r\n")?;
-                lines += 1;
-            }
-        }
-        let hint = self.paint("  ↑↓ move · enter picks · esc cancels", |s| {
-            s.dim().to_string()
-        });
-        queue!(self.out, MoveToColumn(0), Clear(ClearType::CurrentLine))?;
-        write!(self.out, "{hint}\r\n")?;
-        lines += 1;
-        self.out.flush()?;
-        Ok(lines)
+                inline_prompt::render(&frame, buf, area, styles);
+            },
+            edit_line,
+        )?;
+        Ok(done.map(|()| line.text()))
     }
+}
 
-    /// Read a line in raw mode, echoing `mask` per character when given. The
-    /// prompt line is already on screen; this returns the text and leaves the
-    /// cursor at the line's end.
-    fn read_line(&mut self, mask: Option<char>) -> Result<Option<String>, std::io::Error> {
-        let mut text = String::new();
-        let mut shown = 0usize;
-        loop {
-            let key = Self::read_text_key()?;
-            match key {
-                Key::Enter => return Ok(Some(text)),
-                Key::Cancel => return Ok(None),
-                Key::Backspace => {
-                    if text.pop().is_some() {
-                        write!(self.out, "\u{8} \u{8}")?;
-                        shown = shown.saturating_sub(1);
-                    }
-                }
-                Key::Kill => {
-                    text.clear();
-                    let erase = "\u{8} \u{8}".repeat(shown);
-                    write!(self.out, "{erase}")?;
-                    shown = 0;
-                }
-                Key::Char(c) => {
-                    text.push(c);
-                    write!(self.out, "{}", mask.unwrap_or(c))?;
-                    shown += 1;
-                }
-                Key::Paste(pasted) => {
-                    let pasted: String = pasted.chars().filter(|c| !c.is_control()).collect();
-                    let count = pasted.chars().count();
-                    match mask {
-                        Some(mask) => write!(self.out, "{}", mask.to_string().repeat(count))?,
-                        None => write!(self.out, "{pasted}")?,
-                    }
-                    shown += count;
-                    text.push_str(&pasted);
-                }
-                Key::Up | Key::Down | Key::Other => {}
-            }
-            self.out.flush()?;
-        }
+/// The TUI theme's foregrounds for the prompts — the `[tui]` theme in the user
+/// configuration, else the default. A configuration that cannot be read, or a
+/// theme that does not exist, falls back to the default: setup is where such a
+/// file gets repaired. With `NO_COLOR` set, only emphasis remains.
+fn prompt_styles(color: bool) -> Result<Styles, String> {
+    if !color {
+        return Ok(Styles {
+            text: Style::default(),
+            title: Style::default(),
+            hint: Style::default().add_modifier(Modifier::DIM),
+            selected: Style::default().add_modifier(Modifier::BOLD),
+        });
     }
+    let theme = std::env::var_os("HOME")
+        .and_then(|home| TuiConfig::load(Path::new(&home)).ok())
+        .and_then(|config| config.theme);
+    inline::styles(theme)
+        .or_else(|_| inline::styles(None))
+        .map_err(|error| error.to_string())
 }
 
 /// An I/O failure mid-prompt is treated as the person leaving: there is no
 /// terminal left to ask again on.
 fn io_cancelled(_: std::io::Error) -> Cancelled {
     Cancelled
+}
+
+/// What a select prompt is showing: where the selection is among the choices
+/// that can be picked.
+struct Menu<'a> {
+    choices: &'a [Choice],
+    selectable: Vec<usize>,
+    at: usize,
+}
+
+impl Menu<'_> {
+    fn render(&self, question: &str, buf: &mut Buffer, area: Rect, styles: Styles) {
+        // A detail is cut at the width left beside the labels rather than
+        // dropped, so the start of a long one stays visible.
+        let label_width = self
+            .choices
+            .iter()
+            .map(|choice| choice.label.chars().count())
+            .max()
+            .unwrap_or(0);
+        let room = usize::from(area.width).saturating_sub(2 + label_width + 2);
+        let rows: Vec<ListRow> = self
+            .choices
+            .iter()
+            .map(|choice| {
+                let detail = match (&choice.unavailable, &choice.detail) {
+                    (Some(why), _) => format!("({why})"),
+                    (None, Some(detail)) => detail.clone(),
+                    (None, None) => String::new(),
+                };
+                let detail = if room >= 8 {
+                    fit(&detail, room)
+                } else {
+                    String::new()
+                };
+                ListRow {
+                    dim: choice.unavailable.is_some(),
+                    ..ListRow::new(vec![choice.label.clone(), detail])
+                }
+            })
+            .collect();
+        // The list's question is one row; one wider than the terminal is cut.
+        let question = fit(question, usize::from(area.width).saturating_sub(2));
+        let columns = [
+            Column::new(usize::MAX, CellStyle::Primary),
+            Column::new(usize::MAX, CellStyle::Dim).unpadded(),
+        ];
+        let frame = ListFrame {
+            question: &question,
+            input: None,
+            columns: &columns,
+            rows: &rows,
+            selected: self.selectable[self.at],
+            empty: "",
+            status: "",
+            position_replaces_status: true,
+            keys: "↑↓ move · enter picks · esc cancels",
+        };
+        inline_list::render(&frame, buf, area, styles);
+    }
+
+    /// Move the selection for a key, or say what the key meant to the prompt.
+    fn step(&mut self, event: &Event) -> Step<usize> {
+        let Event::Key(key) = *event else {
+            return Step::Continue;
+        };
+        if key.kind == KeyEventKind::Release {
+            return Step::Continue;
+        }
+        if let Some(step) = cancelled_or_enter(key) {
+            return match step {
+                Step::Done(()) => Step::Done(self.selectable[self.at]),
+                Step::Cancel | Step::Continue => Step::Cancel,
+            };
+        }
+        let plain = key.modifiers.is_empty();
+        match key.code {
+            // Vim's motion and a choice's number: a menu has no text field for
+            // either to be a letter in.
+            KeyCode::Char('k') if plain => self.at = self.at.saturating_sub(1),
+            KeyCode::Char('j') if plain => {
+                self.at = (self.at + 1).min(self.selectable.len() - 1);
+            }
+            KeyCode::Char(digit) if plain && digit.is_ascii_digit() => {
+                let picked = (digit as usize).checked_sub('1' as usize);
+                if let Some(at) = picked
+                    .and_then(|index| self.selectable.iter().position(|choice| *choice == index))
+                {
+                    self.at = at;
+                }
+            }
+            _ => {
+                move_key(&mut self.at, self.selectable.len(), key);
+            }
+        }
+        Step::Continue
+    }
 }
 
 impl Prompter for Terminal {
@@ -333,75 +379,37 @@ impl Prompter for Terminal {
         let selectable: Vec<usize> = (0..choices.len())
             .filter(|index| choices[*index].unavailable.is_none())
             .collect();
-        let Some(&first) = selectable.first() else {
+        if selectable.is_empty() {
             return Err(Cancelled);
+        }
+        let mut menu = Menu {
+            choices,
+            selectable,
+            at: 0,
         };
-        let mut selected = first;
-        let question_line = self.question(question);
-        // Drawn with the menu and erased with it; `answered` or the cancel path
-        // writes the line that stays.
-        writeln!(self.out, "{question_line}").map_err(io_cancelled)?;
-        let _raw = Raw::enter(&mut self.out).map_err(io_cancelled)?;
-        execute!(self.out, Hide).map_err(io_cancelled)?;
-        let mut lines = self.draw_menu(choices, selected).map_err(io_cancelled)?;
-        let outcome = loop {
-            match Self::read_key().map_err(io_cancelled)? {
-                Key::Up => {
-                    let at = selectable.iter().position(|i| *i == selected).unwrap_or(0);
-                    selected = selectable[(at + selectable.len() - 1) % selectable.len()];
-                }
-                Key::Down => {
-                    let at = selectable.iter().position(|i| *i == selected).unwrap_or(0);
-                    selected = selectable[(at + 1) % selectable.len()];
-                }
-                Key::Char(digit) if digit.is_ascii_digit() => {
-                    let index = (digit as u8 - b'1') as usize;
-                    if selectable.contains(&index) {
-                        selected = index;
-                    }
-                }
-                Key::Enter => break Ok(selected),
-                Key::Cancel => break Err(Cancelled),
-                _ => continue,
-            }
-            queue!(self.out, MoveUp(lines)).map_err(io_cancelled)?;
-            lines = self.draw_menu(choices, selected).map_err(io_cancelled)?;
-        };
-        queue!(
-            self.out,
-            MoveUp(lines + 1),
-            MoveToColumn(0),
-            Clear(ClearType::FromCursorDown)
-        )
-        .map_err(io_cancelled)?;
-        drop(_raw);
-        match outcome {
-            Ok(index) => {
+        let height = u16::try_from(height_for(choices.len(), false)).unwrap_or(u16::MAX);
+        let picked = self.drive(
+            |_| height,
+            &mut menu,
+            |menu, buf, area, styles| menu.render(question, buf, area, styles),
+            |menu, event| menu.step(&event),
+        )?;
+        match picked {
+            Some(index) => {
                 self.answered(question, &choices[index].label)
                     .map_err(io_cancelled)?;
                 Ok(index)
             }
-            Err(cancelled) => {
-                self.keep(&question_line).map_err(io_cancelled)?;
-                Err(cancelled)
+            None => {
+                self.keep(&self.question(question)).map_err(io_cancelled)?;
+                Err(Cancelled)
             }
         }
     }
 
     fn text(&mut self, question: &str, default: Option<&str>) -> Result<String, Cancelled> {
-        let question_line = self.question(question);
-        let hint = match default {
-            Some(default) => self.paint(&format!(" ({default})"), |s| s.dim().to_string()),
-            None => String::new(),
-        };
-        write!(self.out, "{question_line}{hint} ").map_err(io_cancelled)?;
-        self.out.flush().map_err(io_cancelled)?;
-        let raw = Raw::enter(&mut self.out).map_err(io_cancelled)?;
-        let typed = self.read_line(None).map_err(io_cancelled)?;
-        drop(raw);
-        queue!(self.out, MoveToColumn(0), Clear(ClearType::CurrentLine)).map_err(io_cancelled)?;
-        let Some(typed) = typed else {
-            self.keep(&question_line).map_err(io_cancelled)?;
+        let Some(typed) = self.read_line(question, None, default.unwrap_or(""))? else {
+            self.keep(&self.question(question)).map_err(io_cancelled)?;
             return Err(Cancelled);
         };
         let answer = if typed.trim().is_empty() {
@@ -414,15 +422,8 @@ impl Prompter for Terminal {
     }
 
     fn secret(&mut self, question: &str) -> Result<String, Cancelled> {
-        let question_line = self.question(question);
-        write!(self.out, "{question_line} ").map_err(io_cancelled)?;
-        self.out.flush().map_err(io_cancelled)?;
-        let raw = Raw::enter(&mut self.out).map_err(io_cancelled)?;
-        let typed = self.read_line(Some('•')).map_err(io_cancelled)?;
-        drop(raw);
-        queue!(self.out, MoveToColumn(0), Clear(ClearType::CurrentLine)).map_err(io_cancelled)?;
-        let Some(typed) = typed else {
-            self.keep(&question_line).map_err(io_cancelled)?;
+        let Some(typed) = self.read_line(question, Some('•'), "")? else {
+            self.keep(&self.question(question)).map_err(io_cancelled)?;
             return Err(Cancelled);
         };
         self.answered(question, "••••••••").map_err(io_cancelled)?;
@@ -430,26 +431,40 @@ impl Prompter for Terminal {
     }
 
     fn confirm(&mut self, question: &str, default: bool) -> Result<bool, Cancelled> {
-        let question_line = self.question(question);
-        let hint = self.paint(if default { " (Y/n)" } else { " (y/N)" }, |s| {
-            s.dim().to_string()
-        });
-        write!(self.out, "{question_line}{hint} ").map_err(io_cancelled)?;
-        self.out.flush().map_err(io_cancelled)?;
-        let raw = Raw::enter(&mut self.out).map_err(io_cancelled)?;
-        let answer = loop {
-            match Self::read_text_key().map_err(io_cancelled)? {
-                Key::Char('y' | 'Y') => break Some(true),
-                Key::Char('n' | 'N') => break Some(false),
-                Key::Enter => break Some(default),
-                Key::Cancel => break None,
-                _ => {}
-            }
+        let keys = if default {
+            "y yes · n no · enter yes · esc cancels"
+        } else {
+            "y yes · n no · enter no · esc cancels"
         };
-        drop(raw);
-        queue!(self.out, MoveToColumn(0), Clear(ClearType::CurrentLine)).map_err(io_cancelled)?;
+        let answer = self.drive(
+            |columns| inline_prompt::height(question, columns, false),
+            &mut (),
+            |(), buf, area, styles| {
+                let frame = PromptFrame {
+                    question,
+                    input: None,
+                    keys,
+                };
+                inline_prompt::render(&frame, buf, area, styles);
+            },
+            |(), event| {
+                let Event::Key(key) = event else {
+                    return Step::Continue;
+                };
+                if key.kind == KeyEventKind::Release {
+                    return Step::Continue;
+                }
+                match (cancelled_or_enter(key), key.code, key.modifiers.is_empty()) {
+                    (Some(Step::Cancel), ..) => Step::Cancel,
+                    (Some(_), ..) => Step::Done(default),
+                    (None, KeyCode::Char('y' | 'Y'), _) => Step::Done(true),
+                    (None, KeyCode::Char('n' | 'N'), _) => Step::Done(false),
+                    _ => Step::Continue,
+                }
+            },
+        )?;
         let Some(answer) = answer else {
-            self.keep(&question_line).map_err(io_cancelled)?;
+            self.keep(&self.question(question)).map_err(io_cancelled)?;
             return Err(Cancelled);
         };
         self.answered(question, if answer { "yes" } else { "no" })
@@ -492,26 +507,6 @@ fn hanging_indent(paragraph: &str) -> usize {
         0
     };
     lead + marker
-}
-
-/// Greedy word wrap at `width` columns; a word longer than the width stands
-/// alone on its line.
-fn wrap(text: &str, width: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    for word in text.split_whitespace() {
-        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
-            lines.push(std::mem::take(&mut line));
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line.push_str(word);
-    }
-    if !line.is_empty() || lines.is_empty() {
-        lines.push(line);
-    }
-    lines
 }
 
 #[cfg(test)]

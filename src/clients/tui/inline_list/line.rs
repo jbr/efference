@@ -30,6 +30,22 @@ impl Line {
         format!("{before}▏{after}")
     }
 
+    /// The text as one line `width` columns wide: each character shown as `mask`
+    /// when given, and a cursor mark at the caret. A line longer than `width`
+    /// is shown from its start, or from the column that keeps the caret on
+    /// screen once the caret is past `width`.
+    pub fn view(&self, mask: Option<char>, width: usize) -> String {
+        let text = self.0.text();
+        let (before, after) = text.split_at(self.0.cursor());
+        let shown = |part: &str| -> Vec<char> { part.chars().map(|c| mask.unwrap_or(c)).collect() };
+        let mut chars = shown(before);
+        let caret = chars.len();
+        chars.push('▏');
+        chars.extend(shown(after));
+        let start = (caret + 1).saturating_sub(width);
+        chars.into_iter().skip(start).take(width).collect()
+    }
+
     /// Feed an editing key. Enter, C-j, Alt-Enter and Tab are the caller's or
     /// nobody's; everything else is the composer's binding table.
     pub fn handle_key(&mut self, key: KeyEvent) {
@@ -67,3 +83,6 @@ impl PartialEq for Line {
 }
 
 impl Eq for Line {}
+
+#[cfg(test)]
+mod test;

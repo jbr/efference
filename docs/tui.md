@@ -662,10 +662,29 @@ highlight bar across it; columns are as wide as the widest entry in the window, 
 per-column cap, with `…` marking a cut; trailing columns are dim; when the width runs short
 whole droppable columns go (the later ones first) before the first column is cut. The keys
 every list handles are Up/Down, `C-p`/`C-n`, and query editing; what Enter, Tab and Esc do
-is the page's. `efference setup`'s prompts are a separate, hand-rolled crossterm prompter
-and do not use these yet. What differs between the form's own containers is the surface:
+is the page's. What differs between the form's own containers is the surface:
 inline paints nothing and the terminal's background shows through, while the embedded modal
 paints and borders because a transcript is underneath it.
+
+**`efference setup`'s prompts** are drawn by the same components (`setup/terminal.rs`, the
+`Prompter` for a terminal; docs/operating.md). A menu is an `inline_list.rs` frame with no
+input line, its detail column cut with `…` at the terminal's edge rather than dropped, and
+`C-n`/`C-p`, the arrows, `j`/`k` and a choice's number move the selection past what is
+unavailable. A typed prompt, a secret and a yes/no are `inline_prompt.rs` frames: the
+question (continuing on indented rows when it is longer than the terminal is wide), an
+optional input line, and the key hint. The input is the `Line` editor the model picker's
+query uses, so the composer's motion and kill keys apply; a secret is the same editor drawn
+as a `•` mask, and a text prompt's default shows as the placeholder while the line is empty.
+The styles are the `[tui]` theme's (the default when the file cannot be read or names no
+such theme; only emphasis under `NO_COLOR`). Each prompt opens and closes its own viewport,
+and an answered one leaves a single `✓` line.
+
+The prompts draw on stdout, or on `/dev/tty` when stdout is a pipe, as under `op run`
+(`Out` in `inline.rs`). ratatui's inline viewport reads the cursor
+position with a request written to stdout, which would put the request into the pipe, so on `/dev/tty` the
+viewport is placed by hand: `platform/cursor_report.rs` writes the request to the terminal
+and reads the reply from `/dev/tty`, the viewport scrolls the room it needs into view, and
+ratatui is given the resulting rectangle as a fixed viewport.
 
 An inline viewport's height is fixed at creation — ratatui's `resize` reads its argument as
 the *terminal* size for `Viewport::Inline` — so a prompt reports the tallest page it can

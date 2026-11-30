@@ -2,10 +2,11 @@
 //! secret store, the shared HTTP client, OAuth and `WWW-Authenticate` parsing, push sending,
 //! the update check, the TCP bind's credentials, enrolled devices and sign-ins, the
 //! third-party licenses built into the binary, and the helpers for spawning processes,
-//! watching files, terminal text and titles, home-relative paths and pretty-printing
+//! watching files, terminal text, titles and cursor reports, home-relative paths and pretty-printing
 //! (docs/README.md, *Dependency direction*).
 
 pub mod auth;
+pub mod cursor_report;
 pub mod devices;
 pub mod fswatch;
 pub mod home;

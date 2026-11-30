@@ -191,7 +191,7 @@ Read top-down; open the subsystem doc you need.
 | Fenced HTML artifacts — signed links, sandbox, runtime, theme, built-in libraries and files | [artifacts.md](artifacts.md) | `src/record/artifact.rs`, `src/session/artifact_links.rs`, `src/listeners/artifacts.rs` (+ `src/listeners/artifacts/`), `src/clients/tui/artifacts.rs`, `web/src/ui/Artifact.tsx`, `web/public/artifacts/`, `web/src/theme/`, `assets/artifact-libs/`, `assets/guide/artifacts.md` |
 | The update check — the signed `latest.json`, `efference update --check`, the host's daily check, and the `newer_version` topic | [update-check.md](update-check.md) | `src/platform/update_check.rs`, `src/config/user_config/updates.rs`, `src/host/update_check.rs`, `src/session/newer_version.rs`, `src/bin/efference/update.rs`, `src/setup/updates.rs` |
 | Web push — the daemon notifies a pocketed phone | [web-push.md](web-push.md) | `src/platform/push.rs` (+ `src/platform/push/`), `src/session/push.rs`, `src/session/attention.rs`, `src/host/attention_report.rs`, `src/session/delayed_push.rs` |
-| The TUI client | [tui.md](tui.md) | `src/clients/tui/`, `src/config/user_config/tui.rs`, `src/platform/terminal_title.rs` |
+| The TUI client | [tui.md](tui.md) | `src/clients/tui/`, `src/config/user_config/tui.rs`, `src/platform/terminal_title.rs`, `src/platform/cursor_report.rs` |
 | Third-party licenses — the licenses document, its generators, and where it ships | [README.md](#third-party-licenses) | `src/platform/licenses.rs`, `assets/licenses/`, `scripts/licenses.py`, `web/licenses.ts` |
 
 Where a module has grown a directory beside it (`src/inference/api/`, `src/config/`, `src/config/policy/`,
