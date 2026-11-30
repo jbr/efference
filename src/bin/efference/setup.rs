@@ -126,10 +126,13 @@ pub(crate) async fn run(config: Option<PathBuf>, bind: Option<&str>) -> CliResul
         Tone::Plain,
         &format!("efference setup · writing {}\n", path.display()),
     );
-    let draft = match efference::setup::run(&mut terminal, &probe, &existing).await {
+    // The store is written as the run goes, the file only at its end, so a cancelled
+    // run says what it left in the store.
+    let writes = efference::setup::SecretWrites::new(&probe);
+    let draft = match efference::setup::run(&mut terminal, &writes, &existing).await {
         Ok(draft) => draft,
-        Err(cancelled) => {
-            terminal.say(Tone::Note, &cancelled.to_string());
+        Err(_cancelled) => {
+            terminal.say(Tone::Note, &writes.cancelled());
             std::process::exit(1);
         }
     };

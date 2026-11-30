@@ -451,7 +451,7 @@ only the four `[host]` keys, in place, and says how to start the host and sign a
 with the manual's remote-access link. It does not issue or renew certificates, read the network,
 or write a proxy configuration ([web-bind.md](web-bind.md)). A listener already in the file
 is offered as "Keep current"; replacing it asks first, and so does choosing "No web
-listener", which removes the keys. Esc writes nothing.
+listener", which removes the keys. Esc leaves the file as it was.
 
 **The local file store** (`src/setup/file_store.rs`). Before the first question of either
 path, setup offers to keep secrets in a local file when it found no Secret Service at
@@ -565,8 +565,12 @@ naming a grant that is not there fails at host launch.
 
 The file is written `0600` under the owner; an existing
 file keeps its entries, comments, and standing `[defaults]`, and a name already
-in it is refused at the prompt. Esc or Ctrl-C at any prompt cancels with nothing
-written. `--config <path>` writes elsewhere.
+in it is refused at the prompt. Esc or Ctrl-C at any prompt cancels without
+writing the file. The secret store is written as the run goes — a pasted key when it is
+kept, a ChatGPT login when it finishes, a stored secret when its removal is confirmed —
+so those changes stay. `SecretWrites` (`src/setup/secret_writes.rs`) keeps the list,
+and the cancellation message names each item saved or removed, or is "nothing was
+written" when there are none. `--config <path>` writes elsewhere.
 
 **The connection rows** (`src/setup/manage.rs`). With a config file,
 setup opens on the top level rather than on the provider menu, and its

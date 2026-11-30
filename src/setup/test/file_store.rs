@@ -150,3 +150,103 @@ fn render_refuses_to_replace_a_secrets_table() {
             .contains("[secrets] is already")
     );
 }
+
+/// Run the flow against `probe` through [`SecretWrites`], as the verb does, and return
+/// the result and what the verb says on a cancellation.
+async fn run_counting(
+    answers: Vec<Answer>,
+    probe: &Table,
+    existing: &str,
+) -> (Result<Draft, Cancelled>, String) {
+    let mut script = Script::new(answers);
+    let existing = Existing::from_toml(existing).unwrap();
+    let writes = SecretWrites::new(probe);
+    let draft = run(&mut script, &writes, &existing).await;
+    assert!(
+        script.answers.is_empty(),
+        "unused answers: {:?}",
+        script.answers
+    );
+    (draft, writes.cancelled())
+}
+
+/// The store is written when a key is kept, the file only at the end: a run cancelled
+/// after the key was kept in the file store says the file was not changed and names the
+/// item that stays in the store, which is there. For one cancelled before any write, the
+/// message is that nothing was written.
+#[tokio::test]
+async fn a_run_cancelled_after_a_key_was_kept_says_what_stays_in_the_store() {
+    let home = temp_dir("setup-file-store-cancel");
+    let probe = Table {
+        accepted_keys: strings(&["sk-pasted"]),
+        platform: PlatformStore::Absent("no session bus".to_string()),
+        file_store: Some(Secrets::file(home.path().join(FILE_STORE_PATH))),
+        ..Default::default()
+    };
+    let (draft, said) = run_counting(
+        vec![
+            Answer::Yes,
+            Answer::Pick("Anthropic"),
+            Answer::Type(""),
+            Answer::Pick("Paste it now, kept in the OS keychain"),
+            Answer::Secret("sk-pasted"),
+            Answer::No,
+            Answer::Cancel,
+        ],
+        &probe,
+        "",
+    )
+    .await;
+    assert_eq!(draft, Err(Cancelled));
+    assert_eq!(
+        said,
+        "setup cancelled; the config file was not changed, but 1 credential was already \
+         saved to the local file store in ~/.efference/secrets (`inference:anthropic`)"
+    );
+    assert!(!said.contains("sk-pasted"));
+    assert_eq!(
+        Secrets::file(home.path().join(FILE_STORE_PATH))
+            .get("inference:anthropic")
+            .unwrap()
+            .as_deref(),
+        Some("sk-pasted")
+    );
+
+    let (draft, said) = run_counting(vec![Answer::Cancel], &probe, "").await;
+    assert_eq!(draft, Err(Cancelled));
+    assert_eq!(said, "setup cancelled; nothing was written");
+}
+
+/// A stored secret deleted before the cancellation is named as removed.
+#[tokio::test]
+async fn a_run_cancelled_after_a_secret_was_deleted_names_it() {
+    let secrets = Secrets::in_memory();
+    secrets.set("inference:work", "sk-1").unwrap();
+    let probe = Table {
+        secrets: Some(secrets),
+        ..Default::default()
+    };
+    let existing = "[connections.work]\nprovider = \"anthropic\"\nauth = { kind = \"keychain\" }\n";
+    let (draft, said) = run_counting(
+        vec![
+            Answer::Pick("Connections"),
+            Answer::Pick("work (anthropic)"),
+            Answer::Pick("Delete"),
+            Answer::Yes,
+            Answer::Yes,
+            Answer::Cancel,
+        ],
+        &probe,
+        existing,
+    )
+    .await;
+    assert_eq!(draft, Err(Cancelled));
+    assert!(
+        said.starts_with(
+            "setup cancelled; the config file was not changed, but 1 credential was already \
+             removed from "
+        ),
+        "{said}"
+    );
+    assert!(said.ends_with("(`inference:work`)"), "{said}");
+}

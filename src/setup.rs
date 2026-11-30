@@ -27,6 +27,7 @@ pub(super) mod listener;
 mod manage;
 mod probe;
 mod render;
+mod secret_writes;
 pub mod terminal;
 mod updates;
 
@@ -36,15 +37,18 @@ pub use probe::{
     ChatGptLogin, KeyReport, LiveProbe, ModelListing, ModelReport, PlatformStore, Probe, Target,
 };
 pub use render::{render, report_written, write};
+pub use secret_writes::SecretWrites;
 
-/// The person declined to continue: Esc or Ctrl-C at any prompt. Nothing has
-/// been written when this surfaces; the verb reports it and exits non-zero.
+/// The person declined to continue: Esc or Ctrl-C at any prompt. The configuration
+/// file has not been written when this surfaces, but the secret store may have been;
+/// [`SecretWrites::cancelled`] is the message that names what changed there. The verb
+/// reports it and exits non-zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cancelled;
 
 impl std::fmt::Display for Cancelled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("setup cancelled; nothing was written")
+        f.write_str("setup cancelled; the config file was not changed")
     }
 }
 
