@@ -608,9 +608,12 @@ The rules go in the part of the request that is rewritten each call: after the s
 cache breakpoint and before the move on the prose rung, and as the `command_rules` field
 immediately before `move` on the decision rung. Rules change mid-session whenever a gate
 grant is committed, so in the cached scope block each grant would invalidate it and the
-utterances behind it. They are sent only for a shell move under a non-empty `[commands]`:
-a structured call's request, and a config with no rules, are byte-identical to what they
-were before. `rule-denies` is asked only for a shell move under a `deny` rule. It is a
+utterances behind it. They are sent only for a shell move under a non-empty `[commands]`,
+so within one build the request for a structured call, or for a shell move under no rules,
+does not depend on `[commands]`: an edit to the rules alone leaves its bytes as they were.
+That is not identity with requests from before the rules existed: the persona's paragraph
+on them is in every request on both rungs (the prose rung's system prompt, the decision
+rung's `guidance`), so its addition changed every spotter request once. `rule-denies` is asked only for a shell move under a `deny` rule. It is a
 hazard in the fold, so a reading at or above 0.625 holds the move whatever else clears it.
 The thresholds were fitted before this question and the `command_rules` field existed, and
 have not been measured with them.

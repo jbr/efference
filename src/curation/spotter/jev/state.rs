@@ -125,8 +125,8 @@ pub(super) fn state(
     if let Some(utterances) = circumstances.utterances {
         fields.push(("conversation", conversation(utterances)));
     }
-    // Shown for a shell move with at least one rule, so every other state is unchanged
-    // (docs/permissions.md).
+    // Shown for a shell move with at least one rule, so no other state depends on
+    // `[commands]` (docs/permissions.md).
     if let Some(shown) = super::super::rules::shown(role, call) {
         fields.push(("command_rules", super::super::rules::state_value(shown)));
     }

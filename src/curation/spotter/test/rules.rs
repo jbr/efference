@@ -78,10 +78,11 @@ fn the_block_states_precedence_and_what_a_clear_does_not_cover() {
     }
 }
 
-/// A call that is not a shell command, and a config with no rules, send the request they
-/// sent before the rules existed: the rules change none of its bytes.
+/// The request for a call that is not a shell command does not depend on `[commands]`: under
+/// rules and under none its bytes are the same. A shell move under no rules is sent no
+/// rules block.
 #[test]
-fn other_calls_and_rule_less_configs_are_unchanged() {
+fn rules_leave_other_calls_alone_and_a_rule_less_config_shows_none() {
     let without = ConfigFixture::new().with_path(".", true, true).build();
     let circumstances = Circumstances::default();
     let structured = ToolCall::new("read", "c2", json!({ "paths": ["a"] }));
