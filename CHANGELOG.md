@@ -6,6 +6,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Added
 
+- On a Linux machine with no Secret Service, `efference setup` can keep keys and sign-ins in a local owner-only file (`[secrets] store = "file"`). It is opt-in, and the contents are obfuscated, not encrypted.
 - `efference setup` can turn on the web client: choose "Web listener" to serve it on this machine's loopback address, or over HTTPS with a certificate you already have, without editing `[host]` by hand.
 - Top-level `efference --help`, setup's closing message, a new user config's header, and the error for an unknown config key link to the manual at efference.net.
 - `efference control create`, `agents__create` and the MCP `create` tool can choose result triage for the new session: `--triage-shared` runs it on the main model's client, and `--triage-model <connection>/<model>` names a separate triage model.
