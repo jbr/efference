@@ -55,6 +55,10 @@ pub async fn run<P: Prompter, Q: Probe>(
         // A first run ends with no default model: the new-session form names
         // the current one, prefilled from past picks where they apply
         // (docs/operating.md).
+        // The web listener is asked before the update check, which stays last.
+        // The default is none; a listener the file already has is offered first
+        // as "Keep current" (`listener.rs`).
+        draft.listener = listener::ask(prompter, &existing.host)?;
         updates::ask_unless_answered(prompter, existing, &mut draft)?;
         Ok(draft)
     } else {

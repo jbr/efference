@@ -66,6 +66,9 @@ pub fn render(existing_text: &str, draft: &Draft) -> Result<String, String> {
         }
         connections.insert(name, Item::Table(table));
     }
+    if let Some(change) = &draft.listener {
+        apply_listener(&mut doc, change)?;
+    }
     if let Some(check) = draft.update_check {
         if doc.get("updates").is_none() {
             doc.insert("updates", Item::Table(Table::new()));
@@ -83,6 +86,64 @@ pub fn render(existing_text: &str, draft: &Draft) -> Result<String, String> {
     } else {
         body
     })
+}
+
+/// Set or clear the four listener keys of `[host]`, leaving every other key, the
+/// comments and the order of the file as they were. A key whose value is already the
+/// wanted one is not touched; a table the change empties is removed.
+fn apply_listener(doc: &mut DocumentMut, change: &ListenerChange) -> Result<(), String> {
+    let wanted = change.table();
+    let keys = [
+        ("bind", wanted.bind),
+        ("public-url", wanted.public_url),
+        (
+            "tls-cert",
+            wanted
+                .tls_cert
+                .map(|path| path.to_string_lossy().into_owned()),
+        ),
+        (
+            "tls-key",
+            wanted
+                .tls_key
+                .map(|path| path.to_string_lossy().into_owned()),
+        ),
+    ];
+    if doc.get("host").is_none() {
+        if keys.iter().all(|(_, wanted)| wanted.is_none()) {
+            return Ok(());
+        }
+        doc.insert("host", Item::Table(Table::new()));
+    }
+    let host = doc["host"]
+        .as_table_like_mut()
+        .ok_or("[host] is not a table")?;
+    for (key, wanted) in keys {
+        match wanted {
+            Some(text) => match host.get_mut(key) {
+                Some(item) if item.as_str() == Some(text.as_str()) => {}
+                // Replaced in place, so the key's comment and the value's trailing
+                // comment stay where they were.
+                Some(item) => {
+                    let mut replaced = value(text);
+                    if let (Some(old), Some(new)) = (item.as_value(), replaced.as_value_mut()) {
+                        *new.decor_mut() = old.decor().clone();
+                    }
+                    *item = replaced;
+                }
+                None => {
+                    host.insert(key, value(text));
+                }
+            },
+            None => {
+                host.remove(key);
+            }
+        }
+    }
+    if host.is_empty() {
+        doc.remove("host");
+    }
+    Ok(())
 }
 
 /// `auth = { kind = "…" }` as `src/config/user_config.rs` reads it.

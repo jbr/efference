@@ -19,6 +19,7 @@ pub(super) struct Working {
     pub(super) connections: BTreeMap<String, ExistingConnection>,
     pub(super) default_spotter: Option<String>,
     pub(super) update_check: Option<bool>,
+    pub(super) host: HostConfig,
 }
 
 impl Working {
@@ -27,6 +28,7 @@ impl Working {
             connections: existing.connections.clone(),
             default_spotter: existing.default_spotter.clone(),
             update_check: existing.update_check,
+            host: existing.host.clone(),
         }
     }
 
@@ -37,6 +39,7 @@ impl Working {
             connections: self.connections.clone(),
             default_spotter: self.default_spotter.clone(),
             update_check: self.update_check,
+            host: self.host.clone(),
         }
     }
 
@@ -63,6 +66,7 @@ pub async fn run<P: Prompter, Q: Probe>(
             Choice::new("Connections").detail(summarize_connections(&working)),
             Choice::new("Default spotter").detail(summarize_defaults(&working)),
             Choice::new("Update check").detail(updates::summary(working.update_check)),
+            Choice::new("Web listener").detail(listener::summary(&working.host)),
             Choice::new("Done"),
         ];
         match prompter.select("Setup", &choices)? {
@@ -84,6 +88,12 @@ pub async fn run<P: Prompter, Q: Probe>(
                 let check = updates::ask(prompter, working.update_check)?;
                 draft.update_check = Some(check);
                 working.update_check = Some(check);
+            }
+            3 => {
+                if let Some(change) = listener::ask(prompter, &working.host)? {
+                    working.host = change.table();
+                    draft.listener = Some(change);
+                }
             }
             // A file without an answer is asked on the way out, once whatever the
             // person came to change is done.

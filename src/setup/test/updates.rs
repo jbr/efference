@@ -24,6 +24,7 @@ async fn a_first_run_asks_and_writes_the_answer() {
                 Answer::Pick("An environment variable"),
                 Answer::Type(""),
                 Answer::No,
+                Answer::Pick("No web listener"),
                 answer,
             ],
             &probe,

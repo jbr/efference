@@ -15,7 +15,7 @@ use serde::Deserialize;
 use crate::record::log::{Provider, WireDialect};
 
 mod host;
-pub use host::HostConfig;
+pub use host::{CheckedBind, HostConfig, checked_public_url, loopback_addr};
 mod tui;
 pub use tui::{ImageMode, TuiConfig};
 mod updates;

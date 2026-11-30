@@ -443,13 +443,31 @@ fn a_half_tls_pair_and_an_open_without_a_bind_are_refused() {
 /// cannot widen exposure past the rule that cleartext binds are loopback-only.
 #[test]
 fn a_bare_port_binds_loopback() {
-    assert_eq!(serve::loopback_addr("8080"), "127.0.0.1:8080");
-    assert_eq!(serve::loopback_addr("0"), "127.0.0.1:0");
+    assert_eq!(
+        efference::config::user_config::loopback_addr("8080"),
+        "127.0.0.1:8080"
+    );
+    assert_eq!(
+        efference::config::user_config::loopback_addr("0"),
+        "127.0.0.1:0"
+    );
     // Anything already addressed is left for the resolver to read as written.
-    assert_eq!(serve::loopback_addr("127.0.0.1:8000"), "127.0.0.1:8000");
-    assert_eq!(serve::loopback_addr("[::1]:8000"), "[::1]:8000");
-    assert_eq!(serve::loopback_addr("localhost:8000"), "localhost:8000");
-    assert_eq!(serve::loopback_addr("0.0.0.0:0"), "0.0.0.0:0");
+    assert_eq!(
+        efference::config::user_config::loopback_addr("127.0.0.1:8000"),
+        "127.0.0.1:8000"
+    );
+    assert_eq!(
+        efference::config::user_config::loopback_addr("[::1]:8000"),
+        "[::1]:8000"
+    );
+    assert_eq!(
+        efference::config::user_config::loopback_addr("localhost:8000"),
+        "localhost:8000"
+    );
+    assert_eq!(
+        efference::config::user_config::loopback_addr("0.0.0.0:0"),
+        "0.0.0.0:0"
+    );
 }
 
 /// A cleartext bind on a routable interface is refused, and the message says why
@@ -464,7 +482,7 @@ fn a_routable_cleartext_bind_is_refused_with_the_reason() {
     let err = err.to_string();
     assert!(err.contains("not loopback"), "{err}");
     assert!(err.contains("replay a browser's device token"), "{err}");
-    assert!(err.contains("--tls-cert/--tls-key"), "{err}");
+    assert!(err.contains("tls-cert and tls-key"), "{err}");
 }
 
 /// A public URL is an origin, and one a TLS-terminating host prints is https; a
@@ -472,13 +490,25 @@ fn a_routable_cleartext_bind_is_refused_with_the_reason() {
 #[test]
 fn a_public_url_is_an_https_origin_when_the_host_terminates_tls() {
     assert_eq!(
-        serve::checked_public_url("https://Box.example.ts.net/", true).unwrap(),
+        efference::config::user_config::checked_public_url("https://Box.example.ts.net/", true)
+            .unwrap(),
         "https://box.example.ts.net"
     );
-    assert!(serve::checked_public_url("https://box.example.ts.net", false).is_ok());
-    assert!(serve::checked_public_url("http://box.example.ts.net:7878", true).is_err());
-    assert!(serve::checked_public_url("https://box.example.ts.net/app", false).is_err());
-    assert!(serve::checked_public_url("box.example.ts.net", false).is_err());
+    assert!(
+        efference::config::user_config::checked_public_url("https://box.example.ts.net", false)
+            .is_ok()
+    );
+    assert!(
+        efference::config::user_config::checked_public_url("http://box.example.ts.net:7878", true)
+            .is_err()
+    );
+    assert!(
+        efference::config::user_config::checked_public_url("https://box.example.ts.net/app", false)
+            .is_err()
+    );
+    assert!(
+        efference::config::user_config::checked_public_url("box.example.ts.net", false).is_err()
+    );
 }
 
 /// The rotate guard's probe: a live listener answers, an absent path and a

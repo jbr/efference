@@ -16,11 +16,13 @@
 
 use std::collections::BTreeMap;
 
+use crate::config::user_config::{CheckedBind, HostConfig, checked_public_url};
 use crate::record::log::{Provider, WireDialect};
 
 mod defaults;
 mod flow;
 mod handoff;
+pub(super) mod listener;
 mod manage;
 mod probe;
 mod render;
@@ -151,6 +153,28 @@ pub struct Draft {
     /// `[updates] check` as this run answered it (`updates.rs`), or `None` where the
     /// run left it alone.
     pub update_check: Option<bool>,
+    /// What this run decided about the `[host]` listener (`listener.rs`), or `None`
+    /// where the run left the table alone.
+    pub listener: Option<ListenerChange>,
+}
+
+/// A decision about the web listener, which `render` applies to `[host]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListenerChange {
+    /// Remove the listener's keys; the host serves its Unix socket only.
+    Off,
+    /// Make these the table's four keys, replacing whatever listener it held.
+    Set(HostConfig),
+}
+
+impl ListenerChange {
+    /// The listener keys the table has once this change is applied.
+    pub(crate) fn table(&self) -> HostConfig {
+        match self {
+            Self::Off => HostConfig::default(),
+            Self::Set(host) => host.clone(),
+        }
+    }
 }
 
 impl Draft {
@@ -380,6 +404,8 @@ pub struct Existing {
     pub default_spotter: Option<String>,
     /// `[updates] check`, or `None` where the file has no answer (docs/update-check.md).
     pub update_check: Option<bool>,
+    /// The `[host]` table as written, tilde and all.
+    pub host: HostConfig,
 }
 
 impl Existing {
@@ -473,10 +499,12 @@ impl Existing {
                     .ok_or("[updates] has a non-boolean `check`")?,
             ),
         };
+        let host = existing_host(&doc)?;
         Ok(Self {
             connections,
             default_spotter: default_of("spotter"),
             update_check,
+            host,
         })
     }
 
@@ -494,6 +522,29 @@ impl Existing {
                 (name == connection).then_some(role)
             })
     }
+}
+
+/// The four `[host]` keys that are there, read as text. A key of another type is
+/// reported like a connection this cannot read: a host refuses the same file.
+fn existing_host(doc: &toml_edit::DocumentMut) -> Result<HostConfig, String> {
+    let Some(table) = doc.get("host").and_then(|item| item.as_table_like()) else {
+        return Ok(HostConfig::default());
+    };
+    let string = |key: &str| -> Result<Option<String>, String> {
+        match table.get(key) {
+            None => Ok(None),
+            Some(value) => value
+                .as_str()
+                .map(|text| Some(text.to_string()))
+                .ok_or_else(|| format!("[host] has a non-string `{key}`")),
+        }
+    };
+    Ok(HostConfig {
+        bind: string("bind")?,
+        public_url: string("public-url")?,
+        tls_cert: string("tls-cert")?.map(Into::into),
+        tls_key: string("tls-key")?.map(Into::into),
+    })
 }
 
 /// `auth = { kind = "env", key = "X" }` and friends, as written by

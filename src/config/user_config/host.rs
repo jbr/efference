@@ -35,7 +35,71 @@ pub struct HostConfig {
     pub tls_key: Option<PathBuf>,
 }
 
+/// What a [`HostConfig`] listens as, once checked: the address, the origin browsers
+/// open, and whether the host terminates TLS itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckedBind {
+    /// The listen address, a bare port already read as loopback.
+    pub addr: String,
+    /// `scheme://name[:port]`, lowercased, with no path.
+    pub public_url: String,
+    pub tls: bool,
+}
+
 impl HostConfig {
+    /// The listener this table describes, checked the way a launch checks it
+    /// (docs/web-bind.md): `None` for an empty `bind`; otherwise the address must
+    /// resolve, `tls-cert` and `tls-key` go together, plaintext is accepted on
+    /// loopback only, a TLS bind names its public URL, and a public URL is an origin.
+    /// The files themselves are not read: a launch reads them, and the setup flow
+    /// checks them where it asks for them.
+    pub fn listener(&self) -> Result<Option<CheckedBind>, String> {
+        let Some(addr) = self.bind.as_deref().filter(|a| !a.trim().is_empty()) else {
+            return Ok(None);
+        };
+        let addr = loopback_addr(addr);
+        use std::net::ToSocketAddrs;
+        let resolved: Vec<_> = addr
+            .to_socket_addrs()
+            .map_err(|e| format!("bind {addr:?} did not resolve: {e}"))?
+            .collect();
+        let loopback = !resolved.is_empty() && resolved.iter().all(|a| a.ip().is_loopback());
+        let tls = match (&self.tls_cert, &self.tls_key) {
+            (Some(_), Some(_)) => true,
+            (None, None) => false,
+            // Checked after the merge of flags and table, not by clap: the pair
+            // may come half from each.
+            _ => return Err("tls-cert and tls-key go together: set both, or neither".into()),
+        };
+        if !tls && !loopback {
+            return Err(format!(
+                "bind {addr} is not loopback, and a cleartext bind is only accepted on \
+                 loopback: anyone who can reach this interface can replay a browser's device \
+                 token and drive the agent's tools. Serve it with TLS (tls-cert and tls-key, \
+                 or --tls-cert/--tls-key), or bind loopback (a bare port, or 127.0.0.1/::1)"
+            ));
+        }
+        let public_url = match (&self.public_url, tls) {
+            (Some(url), tls) => checked_public_url(url, tls)?,
+            (None, false) => format!(
+                "http://localhost:{}",
+                addr.rsplit(':').next().unwrap_or_default()
+            ),
+            (None, true) => {
+                return Err(
+                    "a TLS bind needs a public URL (--public-url, or public-url under [host]) \
+                     — https://<the certificate's name>:<port>, the address browsers open"
+                        .into(),
+                );
+            }
+        };
+        Ok(Some(CheckedBind {
+            addr,
+            public_url,
+            tls,
+        }))
+    }
+
     /// The table from the user configuration under `home`. A missing file is an
     /// empty table — the host's own launch reports the missing file — and a
     /// leading `~/` in a path is expanded against `home`, since these are
@@ -51,6 +115,44 @@ impl HostConfig {
         self.tls_key = self.tls_key.map(expand);
         self
     }
+}
+
+/// A bare port is the loopback address with that port: `--bind 8080` and
+/// `--bind 127.0.0.1:8080` are the same listener, so the short spelling never
+/// widens exposure past the loopback-only rule. Anything with a colon, or a name,
+/// is left for `to_socket_addrs` to resolve as written.
+pub fn loopback_addr(addr: &str) -> String {
+    match addr.trim().parse::<u16>() {
+        Ok(port) => format!("127.0.0.1:{port}"),
+        Err(_) => addr.trim().to_string(),
+    }
+}
+
+/// A public URL is an origin — `http(s)://name[:port]`, no path — and one the host
+/// serves over TLS itself is `https`. A plaintext listener may sit behind an `https`
+/// one (a proxy terminating TLS), so the reverse is allowed.
+pub fn checked_public_url(url: &str, terminates_tls: bool) -> Result<String, String> {
+    let url = url.trim().trim_end_matches('/');
+    let Some((scheme, authority)) = url.split_once("://") else {
+        return Err(format!(
+            "public-url {url:?} is not a URL: expected https://name[:port]"
+        ));
+    };
+    if scheme != "https" && scheme != "http" {
+        return Err(format!("public-url {url:?} must be http or https"));
+    }
+    if authority.is_empty() || authority.contains('/') {
+        return Err(format!(
+            "public-url {url:?} is an origin, scheme://name[:port], with no path"
+        ));
+    }
+    if terminates_tls && scheme != "https" {
+        return Err(format!(
+            "public-url {url:?} is http, but this host terminates TLS itself: browsers reach \
+             it at https"
+        ));
+    }
+    Ok(url.to_ascii_lowercase())
 }
 
 #[cfg(test)]

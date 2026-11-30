@@ -31,9 +31,10 @@ impl BindFlags {
 }
 
 /// Validate the bind flags into a [`TcpBind`] (docs/web-bind.md), enforcing the
-/// operator posture at the flag boundary: plaintext only on loopback, TLS wants an
-/// explicit public name, and a bind without the machine root, read from `secrets`,
-/// is refused rather than silently unauthenticated.
+/// operator posture at the flag boundary (`HostConfig::listener` holds the rules:
+/// plaintext only on loopback, TLS wants an explicit public name), and refusing a
+/// bind without the machine root, read from `secrets`, rather than serving it
+/// unauthenticated.
 ///
 /// [`TcpBind`]: efference::listeners::tcp::TcpBind
 pub(crate) fn resolve_bind(
@@ -48,50 +49,25 @@ pub(crate) fn resolve_bind(
         }
         return Ok(None);
     };
-    let addr = loopback_addr(&addr);
-    use std::net::ToSocketAddrs;
-    let resolved: Vec<_> = addr
-        .to_socket_addrs()
-        .map_err(|e| format!("--bind {addr:?} did not resolve: {e}"))?
-        .collect();
-    let loopback = !resolved.is_empty() && resolved.iter().all(|a| a.ip().is_loopback());
-    let tls = match (flags.tls_cert, flags.tls_key) {
+    let table = efference::config::user_config::HostConfig {
+        bind: Some(addr),
+        public_url: flags.public_url,
+        tls_cert: flags.tls_cert,
+        tls_key: flags.tls_key,
+    };
+    let checked = table
+        .listener()?
+        .expect("a non-empty bind describes a listener");
+    let tls = match (&table.tls_cert, &table.tls_key) {
         (Some(cert), Some(key)) => Some(efference::listeners::tcp::TlsPem {
-            cert: std::fs::read(&cert)
+            cert: std::fs::read(cert)
                 .map_err(|e| format!("could not read tls-cert {}: {e}", cert.display()))?,
-            key: std::fs::read(&key)
+            key: std::fs::read(key)
                 .map_err(|e| format!("could not read tls-key {}: {e}", key.display()))?,
         }),
-        (None, None) => None,
-        // Checked after the merge, not by clap: the pair may come half from a
-        // flag and half from the table.
-        _ => {
-            return Err("tls-cert and tls-key go together: set both, or neither".into());
-        }
+        _ => None,
     };
-    if tls.is_none() && !loopback {
-        return Err(format!(
-            "--bind {addr} is not loopback, and a cleartext bind is only accepted on \
-             loopback: anyone who can reach this interface can replay a browser's device \
-             token and drive the agent's tools. Serve it with --tls-cert/--tls-key, or \
-             bind loopback (a bare port, or 127.0.0.1/::1)"
-        )
-        .into());
-    }
-    let public_url = match (flags.public_url, &tls) {
-        (Some(url), tls) => checked_public_url(&url, tls.is_some())?,
-        (None, None) => format!(
-            "http://localhost:{}",
-            addr.rsplit(':').next().unwrap_or_default()
-        ),
-        (None, Some(_)) => {
-            return Err(
-                "a TLS bind needs a public URL (--public-url, or public-url under [host]) \
-                 — https://<the certificate's name>:<port>, the address browsers open"
-                    .into(),
-            );
-        }
-    };
+    let (addr, public_url) = (checked.addr, checked.public_url);
     // The bind's credentials all derive from the stored root (docs/web-bind.md):
     // read it, or mint it if this is the first bind on this machine and the store
     // is not the `[secrets]` commands.
@@ -104,45 +80,6 @@ pub(crate) fn resolve_bind(
         root,
         open: flags.open,
     }))
-}
-
-/// A bare port is the loopback address with that port: `--bind 8080` and
-/// `--bind 127.0.0.1:8080` are the same listener, so the short spelling never
-/// widens exposure past the loopback-only rule below. Anything with a colon,
-/// or a name, is left for `to_socket_addrs` to resolve as written.
-pub(crate) fn loopback_addr(addr: &str) -> String {
-    match addr.parse::<u16>() {
-        Ok(port) => format!("127.0.0.1:{port}"),
-        Err(_) => addr.to_string(),
-    }
-}
-
-/// A public URL is an origin — `http(s)://name[:port]`, no path — and one the host
-/// serves over TLS itself is `https`. A plaintext listener may sit behind an `https`
-/// one (a proxy terminating TLS), so the reverse is allowed.
-pub(crate) fn checked_public_url(url: &str, terminates_tls: bool) -> Result<String, CliError> {
-    let url = url.trim().trim_end_matches('/');
-    let Some((scheme, authority)) = url.split_once("://") else {
-        return Err(
-            format!("public-url {url:?} is not a URL: expected https://name[:port]").into(),
-        );
-    };
-    if scheme != "https" && scheme != "http" {
-        return Err(format!("public-url {url:?} must be http or https").into());
-    }
-    if authority.is_empty() || authority.contains('/') {
-        return Err(
-            format!("public-url {url:?} is an origin, scheme://name[:port], with no path").into(),
-        );
-    }
-    if terminates_tls && scheme != "https" {
-        return Err(format!(
-            "public-url {url:?} is http, but this host terminates TLS itself: browsers reach \
-             it at https"
-        )
-        .into());
-    }
-    Ok(url.to_ascii_lowercase())
 }
 
 /// Every mounted tool name, dotted — what the tester prints when `--tool` names

@@ -35,6 +35,9 @@ interactive environment, use the same bind. A leading `~/` in a certificate path
 expands against the home directory. A terminal-owned island ignores the table: it takes
 its address from `--bind` alone ([operating.md](operating.md)).
 
+`efference setup` writes the table through a menu ([operating.md](operating.md)), checking
+what it writes with `HostConfig::listener`, the same function the launch resolves its bind with.
+
 `--bind` is one flag with two homes, since both surfaces serve the same web client from
 the same credential. A port (`--bind 8080`) is the loopback address with that port, an
 address is read as written (`127.0.0.1:8000`, `0.0.0.0:0` for a port the kernel picks),

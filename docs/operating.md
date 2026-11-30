@@ -433,9 +433,24 @@ apply. The spotter and triage roles are not asked: each has a default that runs,
 new user cannot yet know what either is. The defaults editor on the management list
 sets `[defaults].spotter`. `TypeSafe` is on the provider menu as a decision-model
 provider backing the spotter; since it takes no turns, a first run that adds only it is
-asked for another provider. A first run ends by asking whether to check for a newer
-efference, yes preselected, and writes `[updates] check` either way
-([update-check.md](update-check.md)).
+asked for another provider. A first run then asks about the web listener, and ends by
+asking whether to check for a newer efference, yes preselected, and writes `[updates] check`
+either way ([update-check.md](update-check.md)).
+
+**The web listener** (`src/setup/listener.rs`). A menu of "No web listener" (first, and
+what a file without a listener gets), "Local browser" and "HTTPS with a certificate". The
+local path has one question, an address with `127.0.0.1:7878` suggested, and a bare port
+reads as loopback. The HTTPS path has four: the certificate chain and key files (each must
+read and look like PEM), the URL browsers open, and the address to listen on, which is
+suggested from that URL's name and port. Every address and URL is checked by
+`HostConfig::listener` (`src/config/user_config/host.rs`), the function `efference --host`
+resolves its bind with, so setup refuses plaintext off loopback, a TLS bind with no public
+URL and an `http` public URL on a TLS bind at the prompt, as a launch would. Setup writes
+only the four `[host]` keys, in place, and says how to start the host and sign a browser in,
+with the manual's remote-access link. It does not issue or renew certificates, read the network,
+or write a proxy configuration ([web-bind.md](web-bind.md)). A listener already in the file
+is offered as "Keep current"; replacing it asks first, and so does choosing "No web
+listener", which removes the keys. Esc writes nothing.
 The credential source is an environment variable (prefilled with the provider's
 conventional name), a key pasted now and kept in the OS credential store as
 `inference:<name>` ([secrets.md](secrets.md); the file then records only
@@ -519,8 +534,8 @@ Declining the whole visit is a complete answer and writes no `[defaults]` at
 all: `src/config/user_config.rs` treats the table as optional, and an omitted model
 with no past pick is a refusal naming the choice.
 
-**Managing what is already there** opens on a top level of three entries —
-Connections, Default spotter, and Update check — each summarizing itself, because they
+**Managing what is already there** opens on a top level of four entries —
+Connections, Default spotter, Update check, and Web listener — each summarizing itself, because they
 are separate concerns and a list that mixed them is what made the model questions land
 on every connection. Picking Connections gives the row list below. Update check asks the
 update question again, preselecting the file's answer; a file with no answer is asked it

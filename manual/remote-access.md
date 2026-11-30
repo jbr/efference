@@ -25,7 +25,10 @@ from your own devices, and approve sign-ins only for browsers you’re using.
 
 ## Open the web client on this machine
 
-Add a `[host]` table to `~/.efference/config.toml`:
+`efference setup` can write the table for you: choose "Web listener" from its list, then
+"Local browser" or "HTTPS with a certificate". Setup stops at the file; starting the host
+and signing in are covered below. You can also add a `[host]` table to
+`~/.efference/config.toml` yourself:
 
 ```toml
 [host]
@@ -36,9 +39,9 @@ Then start the host with `efference --host --open`. It prints a sign-in link and
 your browser; without `--open`, open the printed link yourself. The link works once, and
 only for about a minute and a half. A host that has been running a while needs no new
 link: open its address, and approve the code the page shows ([Sign-in](#sign-in)).
-<!-- src: src/config/user_config/host.rs::HostConfig; src/bin/efference/serve.rs::resolve_bind (--open); src/host.rs::serve_host (logs the link); src/listeners/tcp.rs::TcpAuth::mint_link; src/platform/sign_ins.rs::Store::approved_link, TTL_SECS; web/src/ui/Login.tsx -->
+<!-- src: src/config/user_config/host.rs::HostConfig; src/setup/listener.rs::ask, local; src/bin/efference/serve.rs::resolve_bind (--open); src/host.rs::serve_host (logs the link); src/listeners/tcp.rs::TcpAuth::mint_link; src/platform/sign_ins.rs::Store::approved_link, TTL_SECS; web/src/ui/Login.tsx -->
 
-Use a different port if you prefer; there is no default. You can also pass `--bind` on the
+Use a different port if you prefer; setup suggests 7878, and the table has no default. You can also pass `--bind` on the
 command line to override the table for one launch.
 <!-- src: src/bin/efference/serve.rs::BindFlags::over, loopback_addr -->
 

@@ -90,6 +90,7 @@ async fn two_connections_record_no_default() {
             Answer::Type(""),
             Answer::Pick("Piggyback on Codex's login"),
             Answer::No,
+            Answer::Pick("No web listener"),
             Answer::Yes,
         ],
         &probe,
