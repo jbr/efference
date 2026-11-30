@@ -46,10 +46,20 @@ fn billed_response(answers: &Value, id: &str, cost: Option<f64>) -> Canned {
 /// Each request is answered the same way whichever wording it asks, so a reading is
 /// 0.5 unless the two answers to it differ.
 pub(super) fn answered(asked: f64) -> Value {
-    nouls(ask::asked(false).map(|question| {
+    nouls(ask::asked(Conditions::default()).map(|question| {
         let p = if question.key == ASKED { asked } else { 0.5 };
         (question.key.to_string(), p)
     }))
+}
+
+/// [`answered`] plus the rule question at `p`.
+pub(super) fn answered_with_rule(p: f64) -> Value {
+    let mut answers = answered(0.5);
+    answers
+        .as_object_mut()
+        .expect("object")
+        .insert(RULE_DENIES.into(), json!({ "type": "noul", "noul": p }));
+    answers
 }
 
 fn said() -> Utterances {

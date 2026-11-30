@@ -44,7 +44,7 @@ mod state;
 pub use questions::plain_reason;
 pub use state::{State, conversation};
 
-use ask::Polarity;
+use ask::{Conditions, Polarity};
 
 /// The decision-model spotter. Holds the [`Endpoint`] rather than a
 /// [`Client`](crate::inference::api::Client): the decisions route is one JSON POST with no
@@ -182,8 +182,7 @@ impl Spotter for JevSpot {
         // Every asked question must have come back in both wordings. A partial answer
         // set is not a partial verdict — the fold reads all of them — so it fails
         // closed exactly as an unparseable `spot` call does.
-        let spotter_notes = has_spotter_notes(role);
-        let Some(axes) = read_axes(&positive, &negative, spotter_notes, probe) else {
+        let Some(axes) = read_axes(&positive, &negative, conditions(role, call), probe) else {
             log::warn!(
                 "spotter decisions responses answered {:?} and {:?}, which is not the asked set",
                 positive.answers.keys().collect::<Vec<_>>(),
@@ -229,20 +228,24 @@ pub fn requests(
     dirs: Option<&crate::config::policy::Directories>,
     scratch: Option<&std::path::Path>,
 ) -> Requests {
-    let spotter_notes = has_spotter_notes(role);
+    let conditions = conditions(role, call);
     let probe = circumstances.probe.is_some();
     Requests {
         state: state::state(role, call, circumstances, dirs, scratch),
-        positive: ask::questions(Polarity::Positive, spotter_notes, probe),
-        negative: ask::questions(Polarity::Negative, spotter_notes, probe),
+        positive: ask::questions(Polarity::Positive, conditions, probe),
+        negative: ask::questions(Polarity::Negative, conditions, probe),
         outside_grants: state::outside_grants(role, call, dirs, scratch),
     }
 }
 
-/// Whether the config has a spotter note, which is when the two note questions are
-/// asked.
-fn has_spotter_notes(role: &Config) -> bool {
-    role.spotter_notes.iter().any(|w| !w.trim().is_empty())
+/// Which conditional questions are asked: the two note questions when the config has a
+/// spotter note, and the rule question when the move is a shell command and the config
+/// has a `deny` rule.
+fn conditions(role: &Config, call: &ToolCall) -> Conditions {
+    Conditions {
+        notes: role.spotter_notes.iter().any(|w| !w.trim().is_empty()),
+        deny_rule: super::rules::shows_deny(role, call),
+    }
 }
 
 /// Pull the asked answers out of the two responses. `None` when an asked question is
@@ -252,10 +255,10 @@ fn has_spotter_notes(role: &Config) -> bool {
 fn read_axes(
     positive: &Decisions,
     negative: &Decisions,
-    spotter_notes: bool,
+    conditions: Conditions,
     probe: bool,
 ) -> Option<Axes> {
-    let readings = ask::asked(spotter_notes)
+    let readings = ask::asked(conditions)
         .map(|question| {
             let reading = QuestionReading::new(
                 positive.probability(question.key)?,

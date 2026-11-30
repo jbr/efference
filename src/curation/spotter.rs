@@ -9,7 +9,7 @@
 //! `project(log)` — it is built from scratch:
 //!
 //! ```text
-//! [ persona (system) | scope + notes | ◆ | utterances | ◆ | supervision facts + the move ]
+//! [ persona (system) | scope + notes | ◆ | utterances | ◆ | supervision facts + command rules + the move ]
 //! ```
 //!
 //! where each `◆` is a cache breakpoint: everything before the second is the cached
@@ -29,6 +29,7 @@ mod circumstances;
 pub mod jev;
 mod mount;
 pub mod recorded;
+mod rules;
 mod supervision;
 mod utterances;
 
@@ -285,6 +286,11 @@ fn request_turns(
     }
     if let Some(supervision) = circumstances.supervision {
         parts.push(UserPart::Text(supervision::render(supervision)));
+    }
+    // The shell rules sit in the uncached tail, so a session's rules growing mid-session
+    // leaves the scope and utterances blocks cached (docs/permissions.md).
+    if let Some(shown) = rules::shown(role, call) {
+        parts.push(UserPart::Text(rules::render(shown)));
     }
     parts.push(UserPart::Text(render_move(
         role,

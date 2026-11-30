@@ -119,8 +119,10 @@ adds later.
 the call. (An autonomous session, with no one to ask, declines it.) It matches a command
 that starts with exactly those words. It does not match the same action written another
 way — `git -C dir push`, `git add . && git push`, or a script that pushes — which the
-spotter judges instead.
-<!-- src: src/agent/step/judge.rs::judge (Verdict::Deny arm); src/config/policy/commands.rs::command_stance, classify_bash -->
+spotter judges instead. The spotter is shown your `[commands]` rules when it judges a shell
+call, and holds one that runs a `deny` command unless you or a supervising agent asked for
+that action. A `clear` rule counts for the command it matches, not for the rest of the call.
+<!-- src: src/agent/step/judge.rs::judge (Verdict::Deny arm); src/config/policy/commands.rs::command_stance, classify_bash; src/curation/spotter/rules.rs -->
 
 `false` in `[paths]` removes access under that path, so a call that needs it goes to the
 spotter. The spotter is shown the restriction and will normally hold the call, but it is a

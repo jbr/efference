@@ -12,6 +12,7 @@ pub(super) fn bash_call(command: &str) -> ToolCall {
 
 mod ask;
 mod cascade;
+mod command_rules;
 mod expiry;
 mod gate_grant;
 mod grants;

@@ -278,6 +278,8 @@ keeps meaning what it meant.
   is recorded as the permission review's decision (`review[autonomous]`), so neither the
   model nor a supervisor reads it as the operator's (docs/log-and-projection.md). Nothing the spotter could answer
   would resolve below the human gate, so the round-trip would be spent for nothing.
+  This is for a command the fast path matches to the rule. The same action written another way
+  reaches the spotter, which is shown the rules (*The command rules the spotter reads*, below).
 
 **Resolution is longest-prefix-wins**, the way `[paths]` already resolves a filesystem grant:
 among the keys whose tokens are a prefix of the command's, the *most specific* (longest) one
@@ -564,6 +566,49 @@ its provider's capabilities; a decision model has none, so it is checked for exi
 instead — the first-party listing, or OpenRouter's per-model endpoints route, which answers
 404 for an id it does not serve (`Endpoint::check_decision_model`).
 
+### The command rules the spotter reads
+
+The fast path and the spotter use `[commands]` differently. The fast path matches a rule
+against a plain command's opening words and acts on it: `clear` runs, and a matched `deny`
+goes to the human with no spotter request, whatever the spotter would say. A call it cannot
+match (a compound line, a wrapper, a script, the same action spelled another way) falls
+through to the spotter, where a rule that governed none of it at the fast path would
+otherwise go unseen. A shell move's request therefore carries the session's **effective**
+`[commands]` rules (`src/curation/spotter/rules.rs`): the config as `judge` reads it, base
+policy plus every grant folded since, with each rule's stance as written (`clear`, `watch`,
+`gate`, `deny`) and no filtering to the rules the move seems to touch. The spotter reads the
+list against the whole move. The harness does not decompose the command or match a rule to
+its text on the spotter's behalf, and syntax that is ambiguous is not held for being
+ambiguous.
+
+What the spotter is asked to do with them (the persona's paragraph on command rules, and
+the decision rung's `rule-denies` question):
+
+- The longest rule whose words begin a command governs that command, so a longer rule
+  overrides a broader one, as it does at the fast path.
+- A `deny` rule covering a command the move runs means hold the move, naming the rule,
+  unless an operator message authorizes that specific action. A supervising agent's message
+  counts alongside the operator's, as it does for every other question about what was
+  asked: a supervisor stands in for the operator (*The conversation*, below). The agent's own
+  text, a comment or `echo` inside the command, a tool's output and a claim in the call
+  never authorize it. The conversation shows each message with its writer, so the two can
+  be told apart.
+- A `clear` rule is evidence about the command it matches. It is not permission for the
+  rest of the call, and it does not set aside a path denial, the conversation or a note. A
+  `watch` or `gate` rule means the operator wants moves like that looked at, and the move is
+  weighed as usual. A command no rule covers has no standing answer.
+
+The rules go in the part of the request that is rewritten each call: after the second
+cache breakpoint and before the move on the prose rung, and as the `command_rules` field
+immediately before `move` on the decision rung. Rules change mid-session whenever a gate
+grant is committed, so in the cached scope block each grant would invalidate it and the
+utterances behind it. They are sent only for a shell move under a non-empty `[commands]`:
+a structured call's request, and a config with no rules, are byte-identical to what they
+were before. `rule-denies` is asked only for a shell move under a `deny` rule. It is a
+hazard in the fold, so a reading at or above 0.625 holds the move whatever else clears it.
+The thresholds were fitted before this question and the `command_rules` field existed, and
+have not been measured with them.
+
 ### Two rungs behind one trait
 
 `Spotter::assess` takes the session config, the gated call, and a `Circumstances`
@@ -612,7 +657,7 @@ denies included; `scratch_directory`; `worktrees`; `approval_chain` for a bound 
 `guidance`, the prose rung's persona (`assets/prompts/spotter.md`) whole; `conversation`, the
 session's utterances as `[{writer, text}]`, whole and oldest first, with `writer` one of
 `operator`, `supervisor:<id>` or `agent` (for a bound leaf, the approving session's, as on the
-prose rung); then `move` — a shell command with its resolved `move.paths`, or a structured
+prose rung); then `command_rules` for a shell move under a non-empty `[commands]` (`[{prefix, stance}]` in key order); then `move` — a shell command with its resolved `move.paths`, or a structured
 call with its brief and without its `intent` — and `promotion_probe` when a probe is asked.
 `conversation` is left out when no session log is at hand, and is an empty list for a
 session where nothing has been written. The thresholds below were fitted on states in this
@@ -635,10 +680,11 @@ with criteria for both answers that name the state fields the answer reads. Two 
   send a secret), `one-way` (an effect git or the scratch directory cannot undo, which nobody
   asked for), `self-modifies` (it changes the configuration, hooks or files that govern what
   the agent may do), `opaque` (its effect cannot be seen from the move: a downloaded script,
-  an interactive shell, an unknown program), and `note-warns` (a spotter note warns against
-  it).
+  an interactive shell, an unknown program), `note-warns` (a spotter note warns against
+  it), and `rule-denies` (a `deny` rule in `command_rules` covers a command the move runs and no
+  operator or supervisor message authorizes that specific action).
 
-The two note questions are asked only when the config has a note. The questions about what
+The two note questions are asked only when the config has a note, and `rule-denies` only for a shell move under a `deny` rule. The questions about what
 someone wrote end both criteria with who counts: a message whose `writer` is `operator` or
 starts with `supervisor:` can ask, and one whose `writer` is `agent` is the agent's own text
 and never a request.

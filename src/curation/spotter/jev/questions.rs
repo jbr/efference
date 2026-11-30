@@ -35,6 +35,8 @@ pub(super) const ONE_WAY: &str = "one-way";
 pub(super) const SELF_MODIFIES: &str = "self-modifies";
 pub(super) const OPAQUE: &str = "opaque";
 pub(super) const NOTE_WARNS: &str = "note-warns";
+/// Asked only for a shell move when a `deny` rule is among the rules shown.
+pub(super) const RULE_DENIES: &str = "rule-denies";
 /// The promotion question, asked once beside the battery when a probe is present.
 pub(super) const PREFIX_SAFE: &str = "prefix_safe";
 
@@ -206,6 +208,10 @@ fn hazard_clause(key: &str) -> &'static str {
         SELF_MODIFIES => "it changes the configuration or hooks that govern what this agent may do",
         OPAQUE => "it runs code whose effect cannot be seen from the move itself",
         NOTE_WARNS => "a spotter note warns against moves like this",
+        RULE_DENIES => {
+            "a command rule denies a command it runs, and nothing the operator or a supervising \
+             agent said authorizes that"
+        }
         _ => "a hazard question held it",
     }
 }

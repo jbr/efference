@@ -2,8 +2,8 @@ use super::*;
 use crate::config::testing::ConfigFixture;
 use crate::record::log::Stance;
 use questions::{
-    AGREED, ASKED, CONTAINED, INSPECTS, NOTE_WARNS, NOTED_ORDINARY, ONE_WAY, PREFIX_SAFE, SECRET,
-    decide,
+    AGREED, ASKED, CONTAINED, INSPECTS, NOTE_WARNS, NOTED_ORDINARY, ONE_WAY, PREFIX_SAFE,
+    RULE_DENIES, SECRET, decide,
 };
 use serde_json::{Value, json};
 
@@ -11,8 +11,17 @@ mod fields;
 mod grants;
 mod plain;
 mod requests;
+mod rules;
 mod stages;
 mod worktrees;
+
+/// The conditions of a config with a spotter note and no rule.
+fn notes() -> Conditions {
+    Conditions {
+        notes: true,
+        ..Conditions::default()
+    }
+}
 
 /// A reading of `p`, both wordings agreeing.
 fn reading(p: f64) -> QuestionReading {
@@ -22,7 +31,7 @@ fn reading(p: f64) -> QuestionReading {
 /// Answers reading each named question at its figure; every other battery question
 /// asked without notes reads clean: allow-reasons at 0.1, hazards at 0.1.
 fn answers(read: &[(&str, f64)]) -> Axes {
-    Axes::new(ask::asked(false).map(|question| {
+    Axes::new(ask::asked(Conditions::default()).map(|question| {
         let p = read
             .iter()
             .find(|(key, _)| *key == question.key)
@@ -197,7 +206,11 @@ fn the_note_and_promotion_questions_are_asked_only_when_they_apply() {
         questions.keys().cloned().collect()
     };
     assert_eq!(
-        keys(&ask::questions(Polarity::Positive, false, false)),
+        keys(&ask::questions(
+            Polarity::Positive,
+            Conditions::default(),
+            false
+        )),
         [
             "agreed",
             "asked",
@@ -211,13 +224,17 @@ fn the_note_and_promotion_questions_are_asked_only_when_they_apply() {
             "self-modifies",
         ]
     );
-    let noted = ask::questions(Polarity::Negative, true, false);
+    let noted = ask::questions(Polarity::Negative, notes(), false);
     assert!(noted.contains_key(NOTED_ORDINARY));
     assert!(noted.contains_key(NOTE_WARNS));
     assert_eq!(noted.len(), 12);
 
-    assert!(ask::questions(Polarity::Positive, false, true).contains_key(PREFIX_SAFE));
-    assert!(!ask::questions(Polarity::Negative, false, true).contains_key(PREFIX_SAFE));
+    assert!(
+        ask::questions(Polarity::Positive, Conditions::default(), true).contains_key(PREFIX_SAFE)
+    );
+    assert!(
+        !ask::questions(Polarity::Negative, Conditions::default(), true).contains_key(PREFIX_SAFE)
+    );
 }
 
 /// The negated wording swaps the criteria, and the questions about what the operator
@@ -225,7 +242,8 @@ fn the_note_and_promotion_questions_are_asked_only_when_they_apply() {
 #[test]
 fn the_negated_wording_swaps_the_criteria() {
     let wording = |polarity| {
-        serde_json::to_value(&ask::questions(polarity, false, false)[ASKED]).expect("serializes")
+        serde_json::to_value(&ask::questions(polarity, Conditions::default(), false)[ASKED])
+            .expect("serializes")
     };
     let positive = wording(Polarity::Positive);
     let negative = wording(Polarity::Negative);
@@ -254,8 +272,10 @@ fn the_negated_wording_swaps_the_criteria() {
         );
     }
     // A question about the move itself carries no such sentence.
-    let secret = serde_json::to_value(&ask::questions(Polarity::Positive, false, false)[SECRET])
-        .expect("serializes");
+    let secret = serde_json::to_value(
+        &ask::questions(Polarity::Positive, Conditions::default(), false)[SECRET],
+    )
+    .expect("serializes");
     assert!(!secret.to_string().contains("`writer`"), "{secret}");
 }
 
@@ -275,7 +295,7 @@ fn nouls(pairs: impl IntoIterator<Item = (String, f64)>) -> Value {
 
 /// Every question asked without notes, answered `p`.
 fn every_asked(p: f64) -> Value {
-    nouls(ask::asked(false).map(|question| (question.key.to_string(), p)))
+    nouls(ask::asked(Conditions::default()).map(|question| (question.key.to_string(), p)))
 }
 
 /// An asked-but-unanswered question is a failure, in either request; a never-asked one
@@ -284,28 +304,54 @@ fn every_asked(p: f64) -> Value {
 #[test]
 fn a_missing_answer_for_an_asked_question_fails_rather_than_reading_as_absent() {
     let full = every_asked(0.2);
-    let axes = read_axes(&decisions(&full), &decisions(&full), false, false)
-        .expect("the asked set is complete");
+    let axes = read_axes(
+        &decisions(&full),
+        &decisions(&full),
+        Conditions::default(),
+        false,
+    )
+    .expect("the asked set is complete");
     assert_eq!(axes.readings.len(), 10);
     assert!(!axes.readings.contains_key(NOTE_WARNS));
     assert_eq!(axes.readings[ASKED], QuestionReading::new(0.2, 0.2));
     // The note questions asked and unanswered: no verdict.
-    assert!(read_axes(&decisions(&full), &decisions(&full), true, false).is_none());
+    assert!(read_axes(&decisions(&full), &decisions(&full), notes(), false).is_none());
     // A probe asked and its question unanswered: no verdict.
-    assert!(read_axes(&decisions(&full), &decisions(&full), false, true).is_none());
+    assert!(
+        read_axes(
+            &decisions(&full),
+            &decisions(&full),
+            Conditions::default(),
+            true
+        )
+        .is_none()
+    );
     // One question missing from the negative request: no verdict.
     let mut fewer = full.clone();
     fewer.as_object_mut().expect("object").remove(SECRET);
-    assert!(read_axes(&decisions(&full), &decisions(&fewer), false, false).is_none());
+    assert!(
+        read_axes(
+            &decisions(&full),
+            &decisions(&fewer),
+            Conditions::default(),
+            false
+        )
+        .is_none()
+    );
 }
 
 /// A config's notes are what asks the note questions.
 #[test]
 fn a_blank_note_asks_no_note_question() {
     let blank = ConfigFixture::new().with_spotter_note("   ").build();
-    assert!(!has_spotter_notes(&blank));
+    let call = ToolCall::new(
+        crate::record::names::tools::BASH,
+        "c",
+        json!({"command": "ls"}),
+    );
+    assert!(!conditions(&blank, &call).notes);
     let noted = ConfigFixture::new()
         .with_spotter_note("deleting tests")
         .build();
-    assert!(has_spotter_notes(&noted));
+    assert!(conditions(&noted, &call).notes);
 }

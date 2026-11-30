@@ -6,6 +6,7 @@ use mcplease::types::Tool as ToolDefinition;
 use std::path::Path;
 
 mod preview;
+mod rules;
 mod worktrees;
 
 fn spot_completion(name: &str, input: Value) -> Completion {

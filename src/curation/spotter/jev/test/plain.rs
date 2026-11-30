@@ -46,12 +46,25 @@ fn the_plain_reason_names_no_figure_or_key() {
                 .into_iter()
                 .chain([(NOTE_WARNS.to_string(), reading(0.7))]),
         ),
+        Axes::new(
+            answers(&[(INSPECTS, 0.9)])
+                .readings
+                .into_iter()
+                .chain([(RULE_DENIES.to_string(), reading(0.7))]),
+        ),
         answers(&[(CONTAINED, 0.9)]).with_outside_grants(true),
         answers(&[(CONTAINED, 0.3)]),
     ];
     for axes in holds {
         let reason = plain_reason(&axes).expect("held");
-        for term in ["0.", "best", "one-way", "note-warns", "held:"] {
+        for term in [
+            "0.",
+            "best",
+            "one-way",
+            "note-warns",
+            "rule-denies",
+            "held:",
+        ] {
             assert!(!reason.contains(term), "{term:?} in {reason:?}");
         }
     }
