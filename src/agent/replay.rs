@@ -56,7 +56,7 @@ pub(super) async fn replay_batch<F: Frontend, S: Spotter>(
                 steps.push(Step::Ran {
                     call: call.clone(),
                     result_seq: *result_seq,
-                    result: raw,
+                    result: Box::new(raw),
                     handoff: None,
                 });
             }

@@ -77,6 +77,47 @@ fn a_gated_call_shows_its_decision_trail_and_raw_result() {
     );
 }
 
+/// A retained result's zoom has the retention audit line (docs/triage.md):
+/// the whole output's size, what the saved file could not hold, and where the
+/// rest is — with the outcome and `seen` lines stating preview, not the whole
+/// output. The pin above, exact as it is, is the ordinary result's unchanged
+/// zoom: no retained record, no audit line.
+#[test]
+fn a_retained_result_zooms_with_its_retention_line() {
+    use crate::record::log::{Retained, SaveOutcome};
+    let mut log = Fixture::new();
+    log.add(turn(
+        "",
+        vec![bash("toolu_1", "cargo test", "run the tests")],
+    ));
+    log.add(Payload::tool_result(
+        "toolu_1",
+        RawResult::text("line one\nline two").with_retained(Some(Retained {
+            original_bytes: 20_000,
+            omitted_bytes: 0,
+            save: SaveOutcome::Saved {
+                path: ".efference/s/results/1.txt".into(),
+            },
+        })),
+        WireState::Raw,
+    ));
+    let expected = "transcript of child, seq 0\n\
+         call 0: bash\n\
+         intent: run the tests\n\
+         input: {\n  \"command\": \"cargo test\"\n}\n\
+         reviewer: not asked\n\
+         decision: none; the gate did not hold it\n\
+         result: seq 1, ok, 2 lines, 17 B\n\
+         retained: the full output (20000 bytes) is saved at .efference/s/results/1.txt\n\
+         it saw: a preview of it\n\
+         raw:\n\
+         line one\nline two\n";
+    assert_eq!(
+        zoom(log.entries(), handle("0"), &child(None)).unwrap(),
+        expected
+    );
+}
+
 /// A body past the inline cap is cut on a char boundary, with how much was cut; the
 /// operator's reader (no `me`) is told the route that serves the rest and each image, a
 /// named reader (an agent, an MCP driver), which cannot call it, only the size and the

@@ -237,6 +237,7 @@ impl Session {
             id,
             storage_base: std::sync::OnceLock::new(),
             attachment_store: std::sync::OnceLock::new(),
+            retention_store: std::sync::OnceLock::new(),
             web_path: std::sync::OnceLock::new(),
             artifact_key: artifact_links::new_key(),
             cache_ttl: std::sync::OnceLock::new(),

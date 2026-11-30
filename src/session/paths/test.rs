@@ -30,6 +30,35 @@ fn attachment_labels_use_the_session_root() {
     assert_eq!(two.attachment_display(), one.attachments());
 }
 
+/// A retained result's notice names its saved file by the path the model can
+/// address: relative to the session's working directory when the store sits
+/// inside it, absolute when a worktree session's storage sits outside
+/// (docs/triage.md). The label follows the session root, like attachments.
+#[test]
+fn result_files_are_addressed_from_the_working_directory() {
+    let one = at("/projects/one", "/projects/one/.efference/run").unwrap();
+    assert_eq!(
+        one.results(),
+        Path::new("/projects/one/.efference/run/results")
+    );
+    assert_eq!(one.results_display(), Path::new(".efference/run/results"));
+    // A session whose working directory is elsewhere addresses the same
+    // store absolutely.
+    let two = at("/projects/two", "/projects/one/.efference/run").unwrap();
+    assert_eq!(two.results_display(), one.results());
+    // A worktree session's storage sits under the project, outside its
+    // working directory — the address is absolute there too.
+    let worktree = SessionPaths::new(
+        Directories::new(
+            "/projects/one".into(),
+            "/projects/one/.efference/worktrees/run".into(),
+        ),
+        "/projects/one/.efference/run".into(),
+    )
+    .unwrap();
+    assert_eq!(worktree.results_display(), worktree.results());
+}
+
 #[test]
 fn a_worktree_session_addresses_its_attachments_absolutely() {
     let paths = SessionPaths::new(

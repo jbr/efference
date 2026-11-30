@@ -456,6 +456,69 @@ fn a_window_cut_between_a_call_and_its_result() {
     );
 }
 
+/// A retained result's outcome lines state preview, and where the rest
+/// is (docs/triage.md) — the same remainder line every grain states, so no
+/// line misreads the preview as the whole output. The pins in
+/// `a_window_cut_between_a_call_and_its_result` are the ordinary results'
+/// unchanged lines: no retained record, no preview wording.
+#[test]
+fn a_retained_result_says_preview_in_every_grain() {
+    use crate::record::log::{Retained, SaveOutcome};
+
+    let mut log = Fixture::new();
+    log.add(turn(
+        "",
+        vec![
+            bash("toolu_1", "cargo test", "run the tests"),
+            bash("toolu_2", "ls", "look around"),
+        ],
+    ));
+    log.add(Payload::tool_result(
+        "toolu_1",
+        RawResult::text(lines(12)).with_retained(Some(Retained {
+            original_bytes: 20_000,
+            omitted_bytes: 0,
+            save: SaveOutcome::Saved {
+                path: ".efference/s/results/1.txt".into(),
+            },
+        })),
+        WireState::Raw,
+    ));
+    let result = log.add(Payload::tool_result(
+        "toolu_2",
+        RawResult::text(lines(12)).with_retained(Some(Retained {
+            original_bytes: 30_000,
+            omitted_bytes: 5_000,
+            save: SaveOutcome::Saved {
+                path: ".efference/s/results/2.txt".into(),
+            },
+        })),
+        WireState::Pending,
+    ));
+    log.add(Payload::result_verdict(
+        result,
+        Triaged::new(Keep::Ranges(vec![(1, 1)]))
+            .with_note("1 failure")
+            .into(),
+    ));
+    assert_eq!(
+        read(&log, 0, 1, &child(None)),
+        "transcript of child, seq 0–1\n\
+         0.1  bash `cargo test` — run the tests → ok, it saw a preview of it; \
+         the full output (20000 bytes) is saved at .efference/s/results/1.txt\n\
+         0.2  bash `ls` — look around → ok, it saw 1 preview line: 1 failure; \
+         the first 25000 bytes are saved at .efference/s/results/2.txt; \
+         5000 bytes past the retention ceiling are not\n"
+    );
+    assert_eq!(
+        read(&log, 3, 3, &child(None)),
+        "transcript of child, seq 3\n\
+         0.2  verdict: it saw 1 of 12 preview lines: 1 failure; \
+         the first 25000 bytes are saved at .efference/s/results/2.txt; \
+         5000 bytes past the retention ceiling are not\n"
+    );
+}
+
 /// Every source spelling as a plain name, and "you" for the reader by its label or by
 /// the id inside it.
 #[test]

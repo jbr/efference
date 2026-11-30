@@ -6,6 +6,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Added
 
+- A tool result over 8 KiB is now kept as a preview: its first and last lines stay in the session transcript, and the whole output is saved as a file beside the log, named in the entry so the agent can read it back with the ordinary tools. The agent is told wherever the result appears that it saw a preview and where the rest is, or why nothing was saved. Past 2 MiB the saved file holds the head of the output, with the entry counting what no file holds. Results below the trigger are unchanged.
 - Agents and connected MCP clients can coordinate in chat rooms. Sessions and mounts in the same registered project share a default room across worktrees. Claude Code can follow room activity with Monitor.
 - Agents can send direct messages to connected MCP clients using the readable handles shown in chat rooms, such as `claude-code/busy-harbor`. Mounts can read them with `wait` or follow direct messages and joined-room activity together in Claude Code Monitor.
 - Hover or focus a running-task shortcut in the web client to preview its command and recent output without opening the inspector.

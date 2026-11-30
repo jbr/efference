@@ -13,6 +13,33 @@ fn view_of(content: &str) -> String {
 /// lines carry the file's own line numbers.
 const READ_OUTPUT: &str = "286\tfn a() {\n287\t    b();\n288\t}";
 
+/// A retained result's view states the preview and where the rest went
+/// (docs/triage.md) in one line beside the header — so the verdict's reader
+/// knows the `keep` margin addresses the preview, not the output. The pins
+/// above, exact as they are, are the ordinary results' unchanged view: no
+/// retained record, no line.
+#[test]
+fn a_retained_result_states_the_preview_beside_the_header() {
+    use crate::record::log::{Retained, SaveOutcome};
+    let raw = RawResult::text("alpha\nbeta").with_retained(Some(Retained {
+        original_bytes: 200,
+        omitted_bytes: 0,
+        save: SaveOutcome::Saved {
+            path: ".efference/s/results/3.txt".into(),
+        },
+    }));
+    let v = result_view("r1", &ToolCall::new("read", "read_1", json!({})), &raw);
+    assert_eq!(
+        v,
+        "═══ result r1 · read ═══\n\
+         oversized: this is a preview — the full output (200 bytes) is saved at .efference/s/results/3.txt\n\
+         Each line starts with its line number and a │ margin (`12 │ text`); numbers after \
+         the margin are part of the text, and `keep` uses the margin's numbers.\n\
+         \x20  1 │ alpha\n\
+         \x20  2 │ beta"
+    );
+}
+
 #[test]
 fn view_numbers_lines_in_a_margin_and_names_it() {
     let v = view_of(READ_OUTPUT);

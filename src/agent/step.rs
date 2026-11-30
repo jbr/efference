@@ -71,7 +71,9 @@ pub(super) enum Step {
         result_seq: crate::record::log::Seq,
         /// What the log holds for that result — masked on the way in (docs/env.md),
         /// so triage reads the durable bytes rather than the tool's own output.
-        result: RawResult,
+        /// Boxed so a batch's steps — mostly `Direct` — do not each pay this
+        /// variant's size.
+        result: Box<RawResult>,
         handoff: Option<String>,
     },
 }
@@ -105,7 +107,9 @@ async fn run_ask(
     }
     let started = std::time::Instant::now();
     let (result, reply) = ask_result(shared, call, ask_at).await;
-    let result = cap_tool_result(shared, call, result);
+    // Measured on the reply as it arrived: the audit row describes the call,
+    // and the retention record describes what the entry holds
+    // (docs/triage.md).
     let telemetry = Box::new(telemetry::observe(
         call,
         &result,
@@ -113,7 +117,11 @@ async fn run_ask(
         result.is_error,
         None,
     ));
+    // The interrupt's *after* juncture, with the cap the captured path used
+    // to apply: the operator just discarded this reply, so the withheld entry
+    // holds a hard error rather than megabytes nobody asked for.
     if shared.take_interrupt() {
+        let result = cap_tool_result(shared, call, result);
         let interruption = shared.interruption_after(started.elapsed(), &result);
         return Decision::Withheld(withheld(call, result, interruption));
     }

@@ -170,7 +170,7 @@ pub fn render_result(
 /// the verdict applied to `raw` (docs/triage.md). The separate triage's text view shows
 /// recent results this way too.
 pub fn result_content(raw: &RawResult, wire: &WireState) -> (String, bool) {
-    match wire {
+    let (mut content, is_error) = match wire {
         // A structured ask answer renders from its document — the authoritative
         // body — wherever the raw content itself reaches the wire whole. Any
         // triaged view keeps rendering the readable form through its verdict,
@@ -190,7 +190,19 @@ pub fn result_content(raw: &RawResult, wire: &WireState) -> (String, bool) {
             interruption.killed,
         ),
         WireState::TriageFailed { why } => (render_triage_failure(why), true),
+    };
+    // A retained result states its partialness wherever its own text is sent
+    // to the model (docs/triage.md) — appended after the content, whatever the
+    // verdict kept, so the model is told the text is a preview and where the
+    // rest is even when a verdict kept nothing. The arms that hold no text
+    // of the result state nothing: there is no partial text to qualify.
+    if matches!(wire, WireState::Raw | WireState::Triaged(_))
+        && let Some(retained) = &raw.retained
+    {
+        content.push_str("\n⟢ this result is a preview; ");
+        content.push_str(&retained.remainder());
     }
+    (content, is_error)
 }
 
 /// What frames a result as the answer to an `ask`: the question, and who replied when

@@ -1162,6 +1162,25 @@ export type Payload =
       };
     };
 /**
+ * How a retained result's save came out. The reason a failed save holds is
+ * the write error's text — the log records why there rather than leaving the
+ * failure to be reconstructed from stderr.
+ *
+ * This interface was referenced by `ControlChannel`'s JSON-Schema
+ * via the `definition` "SaveOutcome".
+ */
+export type SaveOutcome =
+  | {
+      Saved: {
+        path: string;
+      };
+    }
+  | {
+      NotSaved: {
+        reason: string;
+      };
+    };
+/**
  * How a [`Payload::ToolResult`] should be projected. Flipping this (never
  * touching `raw`) is the one triage primitive — every projection experiment
  * is a change to how [`project`] reads these (docs/README.md, docs/log-and-projection.md).
@@ -3421,6 +3440,18 @@ export interface RawResult {
    */
   images?: ResultImage[];
   is_error: boolean;
+  /**
+   * Set at capture, only on a result whose text crossed the retention
+   * trigger (docs/triage.md): `content` beside it is then a preview, and
+   * this says how large the whole output was, where the rest is, and what
+   * the saved file could not hold. Every reader that states a retained
+   * result — the wire notice, the triage view's header, the transcript —
+   * renders [`Retained::remainder`], so the fact is stated one way. `None`
+   * on every ordinary result, so logged bytes are unchanged.
+   * Boxed like `document` above: a rare, bulky record that would otherwise
+   * swell every in-flight `RawResult` past the size lints.
+   */
+  retained?: Retained | null;
 }
 /**
  * One image in a [`RawResult`]: the exact bytes projected onto the wire, plus
@@ -3449,6 +3480,39 @@ export interface ResultImage {
    */
   media_type: string;
   width: number;
+}
+/**
+ * What capture recorded about a result it kept as a preview (docs/triage.md):
+ * how large the whole output was, and where the rest of it is. The entry is
+ * the audit trail — a result whose full output sits in no entry still states
+ * what became of it, and replay never reads the file back.
+ *
+ * Above the retention trigger, `content` is the preview the capture built and
+ * the rest of the output is an ordinary file beside the log; the entry does
+ * not hold the full text, and nothing projects it back from the file. The
+ * preview's omitted span is marked inside `content` itself, so the sizes here
+ * describe the *file*: `omitted_bytes` is what the output held past the
+ * retention ceiling, in no file — a size fact about the output, stated
+ * whatever the save's outcome.
+ *
+ * This interface was referenced by `ControlChannel`'s JSON-Schema
+ * via the `definition` "Retained".
+ */
+export interface Retained {
+  /**
+   * How many bytes of the output lay past the retention ceiling, held by
+   * no file. Zero whenever the whole output was small enough to save.
+   */
+  omitted_bytes: number;
+  /**
+   * The masked byte length of the whole output — what the log would have
+   * held under an unlimited cap.
+   */
+  original_bytes: number;
+  /**
+   * How the save came out.
+   */
+  save: SaveOutcome;
 }
 /**
  * A triage verdict on one result (docs/triage.md): which lines survive,

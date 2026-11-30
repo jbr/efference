@@ -3,7 +3,7 @@ use crate::record::log::Telemetry;
 use crate::record::log::context::Item;
 use crate::record::log::{
     AssistantOutput, CallId, ContentBlock, Disposition, Keep, LogEntry, Notification, Payload,
-    RawResult, Summary, Timestamp, ToolCall, Triage, Triaged, WireState,
+    RawResult, Retained, SaveOutcome, Summary, Timestamp, ToolCall, Triage, Triaged, WireState,
 };
 use serde_json::json;
 
@@ -293,6 +293,152 @@ fn triaged_tool_result_matches_expected_wire_bytes() {
     );
 }
 
+/// The log fixture behind the retained pins: the result at seq 2 has a
+/// preview as its content and a `Retained` record naming where the whole
+/// output went. The projection never reads that file — these fixtures build
+/// no file at all, so every pin below holds with nothing on disk.
+fn retained_log(retained: Retained, wire: WireState) -> Vec<LogEntry> {
+    let mut log = sample_log();
+    if let Payload::ToolResult {
+        raw,
+        wire: entry_wire,
+        ..
+    } = &mut log[2].payload
+    {
+        raw.content = "alpha\nbeta".into();
+        raw.retained = Some(Box::new(retained));
+        *entry_wire = wire;
+    }
+    log
+}
+
+/// Pins the exact wire bytes of a **retained** result (docs/triage.md): the
+/// preview stands in for the output, and a `⟢` line after it states that the
+/// text is a preview and where the whole output is saved — here uncut, so the
+/// line states the full output is saved at the path the model addresses. The
+/// same log re-projected yields the same bytes: nothing in the render reads
+/// the file the entry names, so replay reproduces the wire from the log
+/// alone.
+#[test]
+fn a_retained_result_announces_its_preview_and_the_saved_file() {
+    let log = retained_log(
+        Retained {
+            original_bytes: 200,
+            omitted_bytes: 0,
+            save: SaveOutcome::Saved {
+                path: ".efference/s/results/2.txt".into(),
+            },
+        },
+        WireState::Raw,
+    );
+    let a = serde_json::to_string(&project(&log)).unwrap();
+    let b = serde_json::to_string(&project(&log)).unwrap();
+    assert_eq!(a, b, "re-projecting a retained entry must not move a byte");
+    assert_eq!(
+        a,
+        r#"[{"role":"user","content":[{"type":"text","text":"hello"}]},{"role":"assistant","content":[{"type":"text","text":"let me check"},{"type":"tool_use","id":"toolu_1","name":"bash","input":{"command":"ls","timeout":5}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"[2] alpha\nbeta\n⟢ this result is a preview; the full output (200 bytes) is saved at .efference/s/results/2.txt"}]}]"#
+    );
+}
+
+/// The notice survives a verdict that kept nothing (docs/triage.md): the
+/// model is told the text was a preview and where the rest went even when it
+/// saw no line of it.
+#[test]
+fn a_retained_result_announces_the_preview_even_when_the_verdict_kept_nothing() {
+    let log = retained_log(
+        Retained {
+            original_bytes: 200,
+            omitted_bytes: 0,
+            save: SaveOutcome::Saved {
+                path: ".efference/s/results/2.txt".into(),
+            },
+        },
+        Triaged::new(Keep::None).with_note("no signal").into(),
+    );
+    let wire = serde_json::to_string(&project(&log)).unwrap();
+    assert_eq!(
+        wire,
+        r#"[{"role":"user","content":[{"type":"text","text":"hello"}]},{"role":"assistant","content":[{"type":"text","text":"let me check"},{"type":"tool_use","id":"toolu_1","name":"bash","input":{"command":"ls","timeout":5}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"[2] (output dropped by triage)\n⟢ no signal\n⟢ this result is a preview; the full output (200 bytes) is saved at .efference/s/results/2.txt"}]}]"#
+    );
+}
+
+/// The notice states a save failure as a fact of the entry, so the model
+/// knows the rest is gone, not merely unstated (docs/triage.md).
+#[test]
+fn a_retained_result_announces_when_the_output_was_not_saved() {
+    let log = retained_log(
+        Retained {
+            original_bytes: 200,
+            omitted_bytes: 0,
+            save: SaveOutcome::NotSaved {
+                reason: "no results directory for this session".into(),
+            },
+        },
+        WireState::Raw,
+    );
+    let wire = serde_json::to_string(&project(&log)).unwrap();
+    assert_eq!(
+        wire,
+        r#"[{"role":"user","content":[{"type":"text","text":"hello"}]},{"role":"assistant","content":[{"type":"text","text":"let me check"},{"type":"tool_use","id":"toolu_1","name":"bash","input":{"command":"ls","timeout":5}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"[2] alpha\nbeta\n⟢ this result is a preview; the full output (200 bytes) was not saved: no results directory for this session"}]}]"#
+    );
+}
+
+/// Past the retention ceiling the line states what the file holds — the first
+/// bytes — and what no file holds (docs/triage.md).
+#[test]
+fn a_truncated_retained_result_says_what_the_file_holds_and_what_no_file_holds() {
+    let log = retained_log(
+        Retained {
+            original_bytes: 300,
+            omitted_bytes: 100,
+            save: SaveOutcome::Saved {
+                path: ".efference/s/results/2.txt".into(),
+            },
+        },
+        WireState::Raw,
+    );
+    let wire = serde_json::to_string(&project(&log)).unwrap();
+    assert_eq!(
+        wire,
+        r#"[{"role":"user","content":[{"type":"text","text":"hello"}]},{"role":"assistant","content":[{"type":"text","text":"let me check"},{"type":"tool_use","id":"toolu_1","name":"bash","input":{"command":"ls","timeout":5}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"[2] alpha\nbeta\n⟢ this result is a preview; the first 200 bytes are saved at .efference/s/results/2.txt; 100 bytes past the retention ceiling are not"}]}]"#
+    );
+}
+
+/// The retention record is log metadata, not wire text: it serializes in a
+/// fixed shape a later version of the projection can still read, and
+/// round-trips exactly.
+#[test]
+fn retained_metadata_round_trips_through_the_log() {
+    let saved = Retained {
+        original_bytes: 10_000,
+        omitted_bytes: 2_000,
+        save: SaveOutcome::Saved {
+            path: ".efference/s/results/3.txt".into(),
+        },
+    };
+    let json = serde_json::to_string(&saved).unwrap();
+    assert_eq!(
+        json,
+        r#"{"original_bytes":10000,"omitted_bytes":2000,"save":{"Saved":{"path":".efference/s/results/3.txt"}}}"#
+    );
+    assert_eq!(serde_json::from_str::<Retained>(&json).unwrap(), saved);
+
+    let not_saved = Retained {
+        original_bytes: 1,
+        omitted_bytes: 0,
+        save: SaveOutcome::NotSaved {
+            reason: "the disk was full".into(),
+        },
+    };
+    let json = serde_json::to_string(&not_saved).unwrap();
+    assert_eq!(
+        json,
+        r#"{"original_bytes":1,"omitted_bytes":0,"save":{"NotSaved":{"reason":"the disk was full"}}}"#
+    );
+    assert_eq!(serde_json::from_str::<Retained>(&json).unwrap(), not_saved);
+}
+
+/// Pins the `FollowingUserBlock` placement's exact wire bytes: the
 /// Pins the `FollowingUserBlock` placement's exact wire bytes: the
 /// `tool_result` keeps the bare-string content form (byte-identical to a
 /// text-only result), and each image trails it as a top-level `image` block in

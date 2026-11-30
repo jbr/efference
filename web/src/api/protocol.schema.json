@@ -5817,6 +5817,17 @@
         },
         "is_error": {
           "type": "boolean"
+        },
+        "retained": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Retained"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set at capture, only on a result whose text crossed the retention\ntrigger (docs/triage.md): `content` beside it is then a preview, and\nthis says how large the whole output was, where the rest is, and what\nthe saved file could not hold. Every reader that states a retained\nresult — the wire notice, the triage view's header, the transcript —\nrenders [`Retained::remainder`], so the fact is stated one way. `None`\non every ordinary result, so logged bytes are unchanged.\nBoxed like `document` above: a rare, bulky record that would otherwise\nswell every in-flight `RawResult` past the size lints."
         }
       },
       "required": [
@@ -6541,6 +6552,37 @@
       ],
       "type": "object"
     },
+    "Retained": {
+      "description": "What capture recorded about a result it kept as a preview (docs/triage.md):\nhow large the whole output was, and where the rest of it is. The entry is\nthe audit trail — a result whose full output sits in no entry still states\nwhat became of it, and replay never reads the file back.\n\nAbove the retention trigger, `content` is the preview the capture built and\nthe rest of the output is an ordinary file beside the log; the entry does\nnot hold the full text, and nothing projects it back from the file. The\npreview's omitted span is marked inside `content` itself, so the sizes here\ndescribe the *file*: `omitted_bytes` is what the output held past the\nretention ceiling, in no file — a size fact about the output, stated\nwhatever the save's outcome.",
+      "properties": {
+        "omitted_bytes": {
+          "description": "How many bytes of the output lay past the retention ceiling, held by\nno file. Zero whenever the whole output was small enough to save.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "original_bytes": {
+          "description": "The masked byte length of the whole output — what the log would have\nheld under an unlimited cap.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "save": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SaveOutcome"
+            }
+          ],
+          "description": "How the save came out."
+        }
+      },
+      "required": [
+        "original_bytes",
+        "omitted_bytes",
+        "save"
+      ],
+      "type": "object"
+    },
     "Retention": {
       "description": "Lines kept vs. lines triage was shown, plus the count of results whose output was\nwithheld outright. Cumulative over some span of the log.",
       "properties": {
@@ -6802,6 +6844,53 @@
         "since"
       ],
       "type": "object"
+    },
+    "SaveOutcome": {
+      "description": "How a retained result's save came out. The reason a failed save holds is\nthe write error's text — the log records why there rather than leaving the\nfailure to be reconstructed from stderr.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The rest of the output is at this path, as the model addresses it —\nrelative to the session's working directory when the store sits inside\nit, absolute otherwise (a worktree session's storage sits under the\nproject, outside its working directory).",
+          "properties": {
+            "Saved": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Saved"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Nothing was written. The preview still triages; the failure's reason\nis the error's text.",
+          "properties": {
+            "NotSaved": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "NotSaved"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "SelectionLines": {
       "description": "The line arithmetic of a `Triaged` verdict against the whole `content`: how many\nlines the result has, and how many the model's view kept. Present only on a\ntriaged result, so a raw or elided one serializes as before.",

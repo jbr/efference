@@ -65,7 +65,7 @@ pub use reference::{
     SubmittedTarget,
 };
 pub use request::{RequestOrigin, RequestStage, RequestStageKind};
-pub use result::{ContentElision, RawResult, ResultImage};
+pub use result::{ContentElision, RawResult, ResultImage, Retained, SaveOutcome};
 pub use spot::{Axes, QuestionReading, Spot, Stance};
 pub use stops::Stop;
 pub use summary::{Audience, MadeBy, Summary};

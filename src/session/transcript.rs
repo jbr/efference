@@ -128,9 +128,17 @@ fn outcome(raw: &RawResult) -> String {
 /// wire (`None` while no verdict has decided it). `of_total` states the result's
 /// length beside a partial count, for a line that does not already say it.
 fn saw(raw: &RawResult, wire: Option<&WireState>, of_total: bool) -> String {
-    match wire {
+    // A retained result's entry holds a preview, so its outcome line must not
+    // read as the whole output (docs/triage.md): say preview where the model
+    // saw preview lines, and state after — the same line every grain states —
+    // where the rest is, the saved path or the reason nothing was saved.
+    let retained = raw.retained.as_ref();
+    let mut text = match wire {
         None | Some(WireState::Pending) => "it has not seen it yet".to_string(),
-        Some(WireState::Raw) => "it saw all of it".to_string(),
+        Some(WireState::Raw) => match retained {
+            Some(_) => "it saw a preview of it".to_string(),
+            None => "it saw all of it".to_string(),
+        },
         Some(WireState::Elided) => "it saw none of it".to_string(),
         Some(WireState::Interrupted(interruption)) => format!(
             "it saw none of it, but {}",
@@ -140,20 +148,37 @@ fn saw(raw: &RawResult, wire: Option<&WireState>, of_total: bool) -> String {
         Some(WireState::Triaged(verdict)) => {
             let (kept, total) = kept_of(raw, verdict);
             let mut text = if kept >= total {
-                "it saw all of it".to_string()
+                match retained {
+                    Some(_) => "it saw the whole preview".to_string(),
+                    None => "it saw all of it".to_string(),
+                }
             } else if kept == 0 {
                 "it saw none of it".to_string()
             } else if of_total {
-                format!("it saw {kept} of {}", count(total, "line"))
+                match retained {
+                    Some(_) => format!("it saw {kept} of {total} preview lines"),
+                    None => format!("it saw {kept} of {}", count(total, "line")),
+                }
             } else {
-                format!("it saw {}", count(kept, "line"))
+                match retained {
+                    Some(_) => format!("it saw {}", count(kept, "preview line")),
+                    None => format!("it saw {}", count(kept, "line")),
+                }
             };
             if let Some(note) = &verdict.note {
                 let _ = write!(text, ": {}", flat(note));
             }
             text
         }
+    };
+    // Stated only where the model saw some of the result: the arms that state
+    // "none of it" or "not yet" are already the whole fact.
+    if let Some(retained) = retained
+        && matches!(wire, Some(WireState::Raw) | Some(WireState::Triaged(_)))
+    {
+        let _ = write!(text, "; {}", retained.remainder());
     }
+    text
 }
 
 /// How many lines a verdict kept, of how many the result has (the arithmetic the

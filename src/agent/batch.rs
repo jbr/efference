@@ -175,7 +175,7 @@ async fn run_calls<F: Frontend, S: Spotter>(
                 steps.push(Step::Ran {
                     call: call.clone(),
                     result_seq,
-                    result: raw,
+                    result: Box::new(raw),
                     handoff,
                 });
             }
@@ -221,7 +221,12 @@ async fn run_calls<F: Frontend, S: Spotter>(
 /// `Pending` — on the wire it is nothing yet, so no request built before the triage's
 /// verdict can carry a partial batch. Returns the seq it was captured at and what the log
 /// holds for it.
-fn capture(
+///
+/// An oversized result is retained here (docs/triage.md): what the log holds is a preview,
+/// with the rest of the output saved as a file the entry names. Reading the entry back —
+/// rather than carrying `result` forward — is what makes triage, the wire, and this step
+/// all hold the same durable bytes, preview included.
+pub(super) fn capture(
     shared: &Session,
     turn: Turn,
     call: &ToolCall,
@@ -234,9 +239,9 @@ fn capture(
     // (docs/process-monitor.md).
     let result_seq = match reply {
         Some(reply) => {
-            shared.append_submission(turn, payload, reply.submission_id, reply.source)?
+            shared.append_tool_result(turn, payload, Some(reply.submission_id), reply.source)?
         }
-        None => shared.append(turn, payload)?,
+        None => shared.append_tool_result(turn, payload, None, None)?,
     };
     // Triage reads what the log holds, which is the masked form of the
     // output (docs/env.md) — the same bytes any later reader of the entry

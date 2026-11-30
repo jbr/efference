@@ -329,6 +329,13 @@ impl<'a> Zoom<'a, '_> {
             outcome(raw),
             size(raw.content.len())
         ));
+        // A retained result's audit line (docs/triage.md): the output's whole
+        // size, what the saved file could not hold, and where the rest is —
+        // the same remainder line every grain states.
+        if let Some(retained) = &raw.retained {
+            self.lines
+                .push(format!("retained: {}", retained.remainder()));
+        }
         let seen = self.seen(result, raw);
         self.lines.push(seen);
         if raw.content.is_empty() {
@@ -370,7 +377,14 @@ impl<'a> Zoom<'a, '_> {
     fn seen(&self, result: &'a LogEntry, raw: &RawResult) -> String {
         let verdict = match self.index.wire(result) {
             Some(WireState::Triaged(verdict)) => verdict,
-            Some(WireState::Raw) => return "it saw: all of it".to_string(),
+            Some(WireState::Raw) => {
+                return match raw.retained.as_ref() {
+                    // A retained result's content is a preview (docs/triage.md);
+                    // the retained line above states where the rest is.
+                    Some(_) => "it saw: a preview of it".to_string(),
+                    None => "it saw: all of it".to_string(),
+                };
+            }
             Some(WireState::Elided) => return "it saw: none of it".to_string(),
             Some(WireState::Interrupted(interruption)) => {
                 return format!(

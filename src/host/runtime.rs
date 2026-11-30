@@ -384,6 +384,15 @@ fn spawn_file_watchers(swansong: &Swansong, session: &Arc<Session>, paths: &Sess
         paths.attachments(),
         paths.attachment_display(),
     )));
+
+    // The retention store (docs/triage.md): where an oversized result's full
+    // output is saved beside the log. No watch loop — the store is written by
+    // the session itself, and the entry that names a file already says it is
+    // there.
+    session.set_retention_store(crate::session::retention::Store::new(
+        paths.results(),
+        paths.results_display(),
+    ));
 }
 
 /// The tasks that keep the session's prompt caches: the cold-state watcher, the

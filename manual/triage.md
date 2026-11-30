@@ -96,8 +96,11 @@ agent with whatever text is kept. Triage reads the output after secret values ar
 
 - Triage reads the first 2,000 lines of a result. The agent is told how many lines past that
   were not read.
-- A result over 256 KiB is not kept: efference replaces it, in the log too, with an error
-  carrying its first kilobyte and telling the agent to narrow the call.
+- A result over 8 KiB is kept as a preview: its first and last lines stay in the log, and
+  the whole output is saved as a file beside the log, named in the entry — the agent reads
+  it back with the ordinary tools. A save that fails still triages as a preview, with the
+  entry saying the output was not saved and why. Past 2 MiB the saved file holds only the
+  head of the output, and the entry counts what no file holds.
 - The terminal interface shows the first 16 KiB of a result; the web client can load the
   rest.
 - Some results are sent to the agent without triage: a reply to a question the agent asked, and a
@@ -105,8 +108,7 @@ agent with whatever text is kept. Triage reads the output after secret values ar
   or an unknown tool — has nothing to triage. A call you interrupt while it runs is
   recorded, and the agent is told it was interrupted instead of seeing its output.
 - A separate triage model's answers are capped at 16,384 tokens.
-<!-- src: src/record/project.rs::TRIAGE_LINE_CAP; src/agent/results.rs::cap_tool_result; src/agent.rs::MAX_TOOL_RESULT_BYTES; src/session/transcript.rs::MAX_INLINE_RESULT_BYTES; web/src/ui/ToolBlocks.tsx (fetchWhole); src/curation/triage/handles.rs::bypassed, SHAPES; src/agent/step.rs::run_call (Decision::Withheld); src/curation/triage.rs::TRIAGE_MAX_OUTPUT -->
-<!-- TODO: the 256 KiB replacement means "raw is never overwritten" holds only below the cap; raised with jbr 2026-10-19. -->
+<!-- src: src/record/project.rs::TRIAGE_LINE_CAP; src/session/retention.rs::RETAINED_TRIGGER_BYTES, PREVIEW_LINES, PREVIEW_BYTES, RETAINED_FILE_LIMIT; src/record/log/result.rs::Retained; src/agent.rs::MAX_TOOL_RESULT_BYTES (interrupt arms only); src/session/transcript.rs::MAX_INLINE_RESULT_BYTES; web/src/ui/ToolBlocks.tsx (fetchWhole); src/curation/triage/handles.rs::bypassed, SHAPES; src/agent/step.rs::run_call (Decision::Withheld); src/curation/triage.rs::TRIAGE_MAX_OUTPUT -->
 
 ### Requests you may notice between turns
 

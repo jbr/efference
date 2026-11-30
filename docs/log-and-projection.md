@@ -386,11 +386,15 @@ struct Triaged { keep: Keep, note: Option<String>, intent_feedback: Option<Strin
 enum Keep { All, None, Ranges(Vec<(usize, usize)>) }
 ```
 
-`WireState` is the one curation primitive. It lives next to an immutable
+`WireState` is the one curation primitive. It lives next to a
 `raw: RawResult` on every `ToolResult` entry. **Curation only ever flips
-`wire`; `raw` is never overwritten.** That is what makes every verdict
-reversible: the full result survives in the log regardless of what the wire
-shows.
+`wire`; once an entry has landed, `raw` is never amended.** That is what makes
+every verdict reversible: what an entry holds, it holds for good, and curation
+changes only the wire's view of it. One form is settled at capture rather than
+by a verdict: above the retention trigger, an entry holds a preview of the
+output, and the whole output is saved as a file beside the log and named by the
+entry (`retained`, [triage.md](triage.md)). The entry stores the preview; the
+body lives in the file the entry names.
 
 A result the loop captured before its triage carries `Pending`, and its decision
 arrives later as a separate `ResultVerdict` entry naming the result's `seq`.
@@ -416,6 +420,12 @@ and stream views truncated, carried on the shared type so a Rust client parses a
 view with the log's own types (the mirror of `ResultImage::data`, which those
 same views omit). Defaulted and skipped, so every logged line and every existing
 log is unchanged.
+
+`retained: Option<Retained>` is written by capture alone: above the retention
+trigger it records that this entry's `content` is a preview — the whole output's
+byte length, how many bytes no file holds, and where the rest is saved or why
+nothing was ([triage.md](triage.md)). Defaulted and skipped, so results below
+the trigger and every existing log serialize unchanged.
 On the wire, image placement is provider- and model-conditional
 (`ImagePlacement`, chosen from the provider and the model slug once at boot and
 fixed for the session — `project_with` takes it as its second input, so

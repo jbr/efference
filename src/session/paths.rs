@@ -72,11 +72,29 @@ impl SessionPaths {
         crate::session::attachments::dir_for_session(&self.storage)
     }
 
+    /// The retention store's directory (docs/triage.md): where a result whose
+    /// entry holds a preview saves the rest of its output.
+    pub(crate) fn results(&self) -> PathBuf {
+        crate::session::retention::dir_for_session(&self.storage)
+    }
+
     /// The attachments directory as the model addresses it: relative to the working
     /// directory when inside it, absolute otherwise (a worktree session's attachments
     /// sit under the project, outside its working directory).
     pub(crate) fn attachment_display(&self) -> PathBuf {
         let dir = self.attachments();
+        dir.strip_prefix(self.working())
+            .unwrap_or(&dir)
+            .to_path_buf()
+    }
+
+    /// The results directory as the model addresses it, spelled the way
+    /// [`attachment_display`](Self::attachment_display) spells the attachments
+    /// directory: relative to the working directory when inside it, absolute
+    /// otherwise, so a retained result's saved path is usable from wherever
+    /// the session runs.
+    pub(crate) fn results_display(&self) -> PathBuf {
+        let dir = self.results();
         dir.strip_prefix(self.working())
             .unwrap_or(&dir)
             .to_path_buf()

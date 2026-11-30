@@ -106,8 +106,10 @@ Violating any one silently breaks caching or correctness:
    tail past the last cache breakpoint.** Triage is fixed *at append*, so no cached
    prefix entry is ever mutated. The one operation that rewrites prefix — a consolidation
    fold — is exactly one deliberate cache write.
-3. **raw is never overwritten; only `wire` flips.** This is what makes every verdict
-   reversible and the log a complete audit record.
+3. **raw is never amended after its entry lands; only `wire` flips.** This is what
+   makes every verdict reversible and the log a complete audit record. Above the
+   retention trigger an entry lands as a preview, with the whole output saved as a
+   file beside the log that the entry names ([triage.md](triage.md)).
 4. **A completion may make several tool calls.** A turn under `auto` tool choice is
    free to call tools in parallel: the request does not set `disable_parallel_tool_use`
    (Messages) and sends `parallel_tool_calls: true` (Responses). The loop runs every call

@@ -271,6 +271,60 @@ pub(super) fn cap_head_is_char_boundary_safe() {
     assert!(capped.content.contains('🦀'));
 }
 
+/// A noisy foreground bash run above the retention trigger: what `capture`
+/// appends is the preview, the whole output is saved beside the log, and the
+/// file is named by the seq the entry landed at (docs/triage.md).
+#[tokio::test]
+async fn a_noisy_bash_run_is_captured_as_a_retained_preview() {
+    use crate::record::log::SaveOutcome;
+    use crate::session::retention::Store;
+
+    let dir = std::env::temp_dir().join(format!("eff-ret-bash-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (shared, _rx) = Session::in_memory();
+    shared.set_retention_store(Store::new(dir.clone(), ".efference/s/results"));
+
+    // A real foreground run — 200 lines, well past the trigger.
+    let toolbox = Toolbox::bash_only();
+    let call = bash_call(
+        r#"for i in $(seq 1 200); do echo "noisy line $i xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"; done"#,
+    );
+    let outcome = toolbox
+        .run(
+            &call,
+            std::future::pending::<crate::tools::Interrupt>(),
+            |_| {},
+            |_| {},
+            |_| {},
+        )
+        .await;
+    let bash::Outcome::Done(result) = outcome else {
+        panic!("the noisy run completed in the foreground");
+    };
+
+    let (seq, raw) = capture(&shared, 1, &call, result, None).expect("the capture lands");
+
+    let retained = raw.retained.as_ref().expect("the entry records retention");
+    let SaveOutcome::Saved { path } = &retained.save else {
+        panic!("the save succeeded: {:?}", retained.save)
+    };
+    assert_eq!(path, &format!(".efference/s/results/{seq}.txt"));
+    assert!(raw.content.contains("noisy line 1"), "the head is kept");
+    assert!(raw.content.contains("noisy line 200"), "the tail is kept");
+    assert!(raw.content.contains("omitted]"), "the middle is counted");
+    assert!(
+        raw.content.lines().count() <= 21,
+        "the preview holds two ends and a marker: {}",
+        raw.content
+    );
+    let saved = std::fs::read_to_string(dir.join(format!("{seq}.txt"))).unwrap();
+    assert!(saved.contains("noisy line 1"), "the head is on disk");
+    assert!(saved.contains("noisy line 100"), "the middle is on disk");
+    assert!(saved.contains("noisy line 200"), "the end is on disk");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The callable set is read off the turn's own `tools[]`, minus the triage tools — which
 /// stand in every array for cache-lineage reasons but are never asked for on an agent
 /// turn (docs/triage.md). Reading the same array is what keeps the check from

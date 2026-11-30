@@ -42,10 +42,6 @@ pub(super) async fn run_approved<F: Frontend>(
         harness_error,
     } = acquire_result(frontend, shared, toolbox, call).await;
     let elapsed = started.elapsed();
-    // Bound the result before it touches anything (defense in depth): the fork
-    // triage, the wire, and the logged `raw`. An over-cap result becomes a hard error
-    // so the model narrows the call.
-    let result = cap_tool_result(shared, call, result);
     // A config write is the one call whose *effect* is decided after it runs
     // (docs/permissions.md): the file must always parse, so we re-read it here —
     // synchronously, before the result is logged — and either adopt the edit or
@@ -58,9 +54,10 @@ pub(super) async fn run_approved<F: Frontend>(
     } else {
         result
     };
-    // Measured after the cap and the config-write re-read, so
-    // `result_bytes` and the outcome class describe the result that is
-    // actually logged rather than an intermediate one.
+    // Measured on the call's full output, after the config-write re-read: the
+    // audit row describes the call, and the retention record describes what
+    // the entry holds — an oversized result is captured as a preview of the
+    // whole (docs/triage.md).
     let telemetry = Box::new(telemetry::observe(
         call,
         &result,
@@ -68,8 +65,12 @@ pub(super) async fn run_approved<F: Frontend>(
         harness_error,
         process_handle,
     ));
-    // The interrupt's *after* juncture (docs/control-channel.md).
+    // The interrupt's *after* juncture (docs/control-channel.md). The
+    // operator just discarded this output, so the cap applies here: the
+    // withheld entry holds a hard error rather than megabytes nobody asked
+    // for, exactly as it did before retention took over the captured path.
     if shared.take_interrupt() {
+        let result = cap_tool_result(shared, call, result);
         let interruption = shared.interruption_after(elapsed, &result);
         return Ok(Decision::Withheld(withheld(call, result, interruption)));
     }

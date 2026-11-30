@@ -224,10 +224,13 @@ and the rendered system prompt, and the choke point's re-scan is then a no-op.
 ### It is not a `WireState`
 
 `WireState` ([log-and-projection.md](log-and-projection.md)) is **reversible
-curation over immutable raw**: a verdict is flipped, `raw` is never overwritten,
-and any redaction can be undone. Masking is the inversion — **irreversible
-filtering before the log**. The secret never becomes `raw`, because a raw copy
-on disk is half of what masking exists to prevent. A future change that
+curation over immutable raw**: a verdict is flipped, `raw` is never amended
+after its entry lands, and any redaction can be undone. Masking is the
+inversion — **irreversible filtering before the log**. The secret never becomes
+`raw`, because a raw copy on disk is half of what masking exists to prevent.
+This is why retention saves the masked text ([triage.md](triage.md)): the file
+beside the log holds what the log would have held, and no unmasked copy of the
+output is ever written. A future change that
 "simplifies" masking into a `WireState` variant would reintroduce exactly the
 artifact this avoids.
 

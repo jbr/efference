@@ -441,9 +441,12 @@ async fn concurrent_creations_of_one_name_yield_one_session() {
     drop_boot(winner);
 }
 
-/// The self-surface stack (docs/permissions.md, docs/inbox.md): under an operator's `.` grant the
-/// session's own log stays unreadable and unwritable, while its attachment store is readable —
-/// the notice tells the model to pull from there — and still not writable.
+/// The self-surface stack (docs/permissions.md, docs/inbox.md, docs/triage.md): under an
+/// operator's `.` grant the session's own log stays unreadable and unwritable, while its
+/// attachment store is readable — the notice tells the model to pull from there — and its
+/// results directory is readable without being writable: a retained result's entry
+/// names a file there, and the ordinary tools read it back. Another session's
+/// results directory stays denied with the base.
 #[test]
 fn the_attachment_store_is_readable_through_the_self_surface_deny() {
     let mut role = ConfigFixture::new()
@@ -470,6 +473,12 @@ fn the_attachment_store_is_readable_through_the_self_surface_deny() {
     assert_eq!(call("write", attached), Gate);
     assert_eq!(call("read", session_dir.join(LOG_NAME)), Gate);
     assert_eq!(call("read", session_dir.join(CONFIG_NAME)), Clear);
+    let retained = session_dir.join("results/3.txt");
+    assert_eq!(call("read", retained.clone()), Clear);
+    assert_eq!(call("read_image", retained.clone()), Clear);
+    assert_eq!(call("write", retained), Gate);
+    let sibling = Path::new(SESSION_BASE).join("s2/results/3.txt");
+    assert_eq!(call("read", sibling), Gate);
 }
 
 #[test]

@@ -314,6 +314,17 @@ pub(super) fn result_view(label: &str, call: &ToolCall, raw: &RawResult) -> Stri
             "images: {n} {noun} — not shown here; the agent receives it as it is\n"
         ));
     }
+    // An oversized result arrives here already previewed (docs/triage.md): the
+    // lines below are the entry's content, and the rest of the output is a
+    // file the entry names. Saying so beside the images line keeps the verdict
+    // grounded in what is shown — the marker inside the content counts the
+    // lines left out, and `keep` addresses the shown lines.
+    if let Some(retained) = &raw.retained {
+        view.push_str(&format!(
+            "oversized: this is a preview — {}\n",
+            retained.remainder()
+        ));
+    }
     view.push_str(HEADER_MARGIN);
     view.push('\n');
     view.push_str(&margin_lines(lines));

@@ -187,6 +187,84 @@ async fn a_clean_log_resumes_with_its_state() {
     assert_eq!(frozen_preamble(&reread).unwrap(), preamble_before);
 }
 
+/// A retained entry survives resume (docs/triage.md): its metadata round-trips
+/// through the log on disk, its saved file is still where the entry names it,
+/// and the resumed store's paths are the ones the entry's addresses already
+/// use — the same `results()` the runtime installs on every start, so a
+/// capture after resume saves beside what the last run saved.
+#[tokio::test]
+async fn a_retained_entry_survives_resume_with_its_file_and_store() {
+    use std::path::Path;
+
+    use crate::record::log::{Retained, SaveOutcome};
+
+    let root = Root::new("resume-retained");
+    let mut seq = 0u64;
+    left_behind(&root, "kept", |log| {
+        log.append(1, Payload::user("hi")).unwrap();
+        log.append(1, call_assistant("call_1")).unwrap();
+        seq = log.entries().len() as u64;
+        let display = format!(".efference/kept/results/{seq}.txt");
+        log.append(
+            1,
+            Payload::tool_result(
+                "call_1",
+                RawResult::text("alpha\nbeta").with_retained(Some(Retained {
+                    original_bytes: 20_000,
+                    omitted_bytes: 0,
+                    save: SaveOutcome::Saved { path: display },
+                })),
+                WireState::Raw,
+            ),
+        )
+        .unwrap();
+        // The file the entry names, as the capture's save would have left it.
+        let dir = root.session_dir("kept").join("results");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{seq}.txt")), "the whole output").unwrap();
+    })
+    .await;
+
+    let registry = codex_registry(root.path(), "kept");
+    let (boot, _) = resume(resume_request(&root, "kept", &registry))
+        .await
+        .expect("a log with a retained entry resumes");
+
+    // The metadata round-tripped through the log on disk: the entry read back
+    // names the same file, and the projection needs nothing else to say it.
+    let entries = boot.log.entries();
+    let Payload::ToolResult { raw, .. } = &entries[seq as usize].payload else {
+        panic!("the retained entry is where it landed");
+    };
+    let retained = raw.retained.as_ref().expect("retention survived the disk");
+    assert_eq!(
+        retained.save,
+        SaveOutcome::Saved {
+            path: format!(".efference/kept/results/{seq}.txt")
+        }
+    );
+    assert_eq!(retained.original_bytes, 20_000);
+    // The file is still where the entry names it, kept for the session's life.
+    let saved = std::fs::read_to_string(
+        root.session_dir("kept")
+            .join("results")
+            .join(format!("{seq}.txt")),
+    )
+    .unwrap();
+    assert_eq!(saved, "the whole output");
+    // The resumed store sits at the same place its addresses point to,
+    // where the runtime's shared create/resume path installs it.
+    assert_eq!(
+        boot.paths.results(),
+        root.session_dir("kept").join("results")
+    );
+    assert_eq!(
+        boot.paths.results_display(),
+        Path::new(".efference/kept/results")
+    );
+    drop_boot(boot);
+}
+
 /// A log ending mid-batch resumes from just before the unfinished completion: the
 /// `Resumed` entry names that point, the skipped entries stay on disk, and nothing but
 /// the appended entry changes.

@@ -67,7 +67,7 @@ A result is on the log before anything judges it. The loop appends each call's
 `ToolResult` the moment the call returns (`agent/batch.rs`), with
 `WireState::Pending`, and after the triage decides, appends a
 `Payload::ResultVerdict { for_result, wire }` naming that result's `seq`
-(`agent/landing.rs`). The raw output is written once; the verdict contains only the
+(`agent/landing.rs`). The result is written once; the verdict contains only the
 decision. Projection resolves each result through its verdict
 (`log::result_verdicts`: the first non-pending verdict for a pending result wins, and
 a verdict naming a result that already has a final wire is ignored) and skips a
@@ -93,6 +93,37 @@ Capture adds one entry per result, so results in a batch sit at higher `seq`s th
 they did when the result and its verdict were one entry. The `[seq]` label a result's
 wire text starts with is its own address, so the label moves with it; the bytes of a
 completed batch's wire are otherwise unchanged.
+
+### Oversized results: a preview in the entry, the output beside the log
+
+Above `RETAINED_TRIGGER_BYTES` (8 KiB) of masked text, capture does not put the
+whole output in the entry. It stores a preview — the first and last
+`PREVIEW_LINES` (10) lines within `PREVIEW_BYTES` (4 KiB), with a marker line
+counting the lines left out — and saves the whole output as a file in the
+session's results directory (`.efference/<id>/results/`), named by the result's
+`seq` (`session/retention.rs`). The entry's `retained` record states the whole
+output's size, what no file holds, and where the rest is or why nothing was
+saved; every grain that shows the result — the wire, the triage view, the
+transcript — states the same line, so no reader mistakes the preview for the
+whole output. A verdict addresses the preview's own numbering: the marker counts
+lines and includes no original numbering, so `keep` has one coordinate system.
+
+The file is written before the entry that names it, under the log lock, so the
+`seq` a file is named by is the `seq` its entry lands at. A failed append after a
+save leaves an unreferenced file that the next capture at that `seq` overwrites;
+a failed save still triages the preview, with the entry recording the error's
+text. Past `RETAINED_FILE_LIMIT` (2 MiB) the file itself holds only the head of
+the output, the entry counts the bytes no file holds, and the preview's tail
+comes from the portion the file holds — every line the model sees is a line the
+file has.
+
+Masking runs before the save (`Log::mask_payload`), so the file holds what the
+log would have held under an unlimited cap — the same bytes shown to every other
+reader of the entry ([env.md](env.md)). Reads of the session's own results
+directory clear the self-surface deny ([permissions.md](permissions.md)); writes
+and every other session's directory stay gated. The file is kept for the
+session's life, through resume and archive: the metadata lives in the entry, so
+replay projects from the log alone and never rereads the file.
 
 ## Universal, with no small-result exemption
 

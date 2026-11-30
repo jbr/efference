@@ -75,6 +75,10 @@ pub struct Session {
     /// its watcher. Unset in tests and offline sessions, where the upload
     /// routes answer that there is nowhere to put a file.
     attachment_store: std::sync::OnceLock<attachments::Store>,
+    /// The retention store (docs/triage.md), set once by the runtime. Unset in
+    /// tests and offline sessions, where an oversized result is still captured
+    /// as a preview and the entry records the save as not-saved.
+    retention_store: std::sync::OnceLock<retention::Store>,
     /// The path the web client addresses this session by (docs/web-bind.md):
     /// `/` on the session's own bind, `/sessions/<id>/` under a host. Set once
     /// by whoever adopts the session — the bind's shape belongs to whoever
@@ -593,6 +597,7 @@ mod paths;
 mod person;
 mod phase;
 pub(crate) mod push;
+pub(crate) mod retention;
 pub(crate) mod review;
 mod session_log;
 mod settle;

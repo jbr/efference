@@ -14,13 +14,16 @@ use crate::record::session_dir::SESSION_BASE;
 /// base — every *other* session's dir; all of it sits inside the operator's `.` grant, so nothing
 /// stops the session from writing its own log (corrupting the log) or POSTing to its own control
 /// socket (approving its own gates, injecting a user turn) without this. Deny the whole base dir,
-/// then re-allow read-only on two things of *this* session's:
+/// then re-allow read-only on three things of *this* session's:
 ///
 /// - its `config.toml` — the sanctioned scope-expansion path: the session reads its own perimeter
 ///   and *edits* the file, which is a write the fast-path won't clear, so it gates for the
 ///   operator;
 /// - its attachment store — the files the operator attached, which the notice tells the model to
-///   pull with `read` / `read_image` (docs/inbox.md). Without the re-allow, every pull gates.
+///   pull with `read` / `read_image` (docs/inbox.md). Without the re-allow, every pull gates;
+/// - its results directory — the retained output of its own oversized calls, which a result's
+///   notice names and the model reads back with the ordinary tools (docs/triage.md). Reads clear;
+///   writes still gate, and every other session's dir stays denied under the base.
 ///
 /// Inserted after the operator config so an equal-specificity operator key is overridden;
 /// `policy::path_granted`'s longest-prefix rule still lets a strictly deeper operator grant win.
@@ -36,6 +39,7 @@ pub(super) fn self_surface_grants(
     for path in [
         session_dir.join(CONFIG_NAME),
         crate::session::attachments::dir_for_session(session_dir),
+        crate::session::retention::dir_for_session(session_dir),
     ] {
         paths.insert(path.to_string_lossy().into_owned(), read_only);
     }

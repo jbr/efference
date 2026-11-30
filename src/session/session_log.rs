@@ -84,6 +84,18 @@ impl Session {
         }
     }
 
+    /// The test seam every append path reads: fail the next append with the
+    /// marked message, a stand-in for a disk the log cannot write to
+    /// (`fail_log_append`, drained once per mark). Retention reads it too, so
+    /// a test can fail the append *after* a successful save — the orphan case.
+    #[cfg(test)]
+    pub(super) fn fail_if_marked(&self) -> io::Result<()> {
+        if let Some(message) = self.fail_log_append.lock().unwrap().take() {
+            return Err(io::Error::other(message));
+        }
+        Ok(())
+    }
+
     /// The log append itself, under the log lock, with no policy work of any kind. Every
     /// entry — a user turn, a config edit, an ambient notification — lands through here.
     pub(super) fn append_log(
@@ -94,9 +106,7 @@ impl Session {
         source: Option<String>,
     ) -> io::Result<Seq> {
         #[cfg(test)]
-        if let Some(message) = self.fail_log_append.lock().unwrap().take() {
-            return Err(io::Error::other(message));
-        }
+        self.fail_if_marked()?;
         let seq = {
             let mut log = self.log.lock().unwrap();
             let seq = log.append_submission(turn, payload, submission_id, source)?;
