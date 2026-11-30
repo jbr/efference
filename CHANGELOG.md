@@ -6,6 +6,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Added
 
+- `efference control create`, `agents__create` and the MCP `create` tool can choose result triage for the new session: `--triage-shared` runs it on the main model's client, and `--triage-model <connection>/<model>` names a separate triage model.
 - A tool result over 8 KiB is now kept as a preview: its first and last lines stay in the session transcript, and the whole output is saved as a file beside the log, named in the entry so the agent can read it back with the ordinary tools. The agent is told wherever the result appears that it saw a preview and where the rest is, or why nothing was saved. Past 2 MiB the saved file holds the head of the output, with the entry counting what no file holds. Results below the trigger are unchanged, as are the two results that must arrive whole: a reply carrying attached references, which stays under the single-result cap instead, and a result containing a retry token.
 - Agents and connected MCP clients can coordinate in chat rooms. Sessions and mounts in the same registered project share a default room across worktrees. Claude Code can follow room activity with Monitor.
 - Agents can send direct messages to connected MCP clients using the readable handles shown in chat rooms, such as `claude-code/busy-harbor`. Mounts can read them with `wait` or follow direct messages and joined-room activity together in Claude Code Monitor.
