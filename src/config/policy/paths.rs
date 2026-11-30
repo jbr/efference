@@ -50,7 +50,7 @@ pub(super) fn input_targets<'a>(
 /// Whether `name` is a language-server tool that starts from a location and only reads
 /// there: `lsp__definition` and `lsp__references` (docs/tools.md). `lsp__rename` is not one;
 /// it writes every file the rename touches and clears on its name grant alone.
-pub(super) fn is_lsp_query(name: &str) -> bool {
+pub(crate) fn is_lsp_query(name: &str) -> bool {
     use crate::record::names::tools::{LSP_NAMESPACE, NAMESPACE_SEPARATOR};
     name.strip_prefix(LSP_NAMESPACE)
         .and_then(|rest| rest.strip_prefix(NAMESPACE_SEPARATOR))
@@ -64,10 +64,12 @@ pub(super) fn is_lsp_query(name: &str) -> bool {
 /// workspace it ended up in, so an absolute `path` stands alone and a relative one follows
 /// the override. With neither argument the start is the working directory. The workspace
 /// directory is a start in its own right, so a granted `path` under an ungranted `workspace`
-/// does not clear. A blank `workspace` is none, as the tool reads it. `None` for a `path` or
-/// `workspace` that is not a string, or has no UTF-8 spelling: a malformed call never clears.
-/// Only the start is named here; `within` narrows a listing and is not one.
-pub(super) fn lsp_starts(input: &Value, dirs: &Directories) -> Option<Vec<String>> {
+/// does not clear. A blank `workspace` is none, as the tool reads it. `None` for an input that
+/// is not a JSON object, for a `path` or `workspace` that is not a string, and for a start with
+/// no UTF-8 spelling: a malformed call never clears. Only the start is named here; `within`
+/// narrows a listing and is not one.
+pub(crate) fn lsp_starts(input: &Value, dirs: &Directories) -> Option<Vec<String>> {
+    let input = input.as_object()?;
     let argument = |key: &str| match input.get(key) {
         None | Some(Value::Null) => Some(None),
         Some(Value::String(s)) => Some(Some(s.as_str())),

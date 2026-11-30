@@ -375,7 +375,9 @@ pub use directories::Directories;
 pub use effective::{apply_config_change, effective_config};
 pub use gate_grant::{GateGrant, gate_grant};
 pub(crate) use path_words::{Decided, decide, from_home, path_words};
-pub(crate) use paths::{absolutize, governing_grant, lexical_normalize, path_spec};
+pub(crate) use paths::{
+    absolutize, governing_grant, is_lsp_query, lexical_normalize, lsp_starts, path_spec,
+};
 pub use probe::{ProbeLedger, probe_ledger};
 pub(crate) use reference::{filesystem_grants, has_filesystem_references};
 

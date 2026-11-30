@@ -161,6 +161,61 @@ fn a_structured_call_is_judged_by_its_path_arguments() {
     }
 }
 
+/// A language-server query is judged by where it starts, with the fast path's starts: its
+/// `workspace`, its `path` joined onto that, or the working directory. Under a grant on
+/// the working directory alone, a query into `/etc` is outside; one into a granted
+/// workspace, or with no workspace, is not.
+#[test]
+fn a_language_server_query_is_judged_by_its_workspace() {
+    let working_only = ConfigFixture::new().with_path(".", true, true).build();
+    let dirs = Directories::at(std::path::Path::new("/work/proj"));
+    let judge = |role: &Config, name: &str, input: Value| {
+        state::outside_grants(role, &ToolCall::new(name, "c1", input), Some(&dirs), None)
+    };
+    for name in ["lsp__definition", "lsp__references"] {
+        let cases = [
+            (json!({ "symbol": "x", "workspace": "/etc" }), true),
+            (
+                json!({ "symbol": "x", "workspace": "/work/proj/crates/a" }),
+                false,
+            ),
+            (json!({ "symbol": "x", "workspace": "crates/a" }), false),
+            (json!({ "symbol": "x" }), false),
+            (json!({ "symbol": "x", "path": "src/lib.rs" }), false),
+            // The path follows the workspace, so a relative one is under `/etc`.
+            (
+                json!({ "symbol": "x", "workspace": "/etc", "path": "src" }),
+                true,
+            ),
+            // A granted path does not make an ungranted workspace inside.
+            (
+                json!({ "symbol": "x", "workspace": "/etc", "path": "/work/proj/src" }),
+                true,
+            ),
+            (json!({ "symbol": "x", "workspace": "~/other" }), true),
+            // Input the fast path cannot read is outside.
+            (json!({ "symbol": "x", "workspace": 3 }), true),
+            (Value::Null, true),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(
+                judge(&working_only, name, input.clone()),
+                expected,
+                "{name} {input}"
+            );
+        }
+    }
+    let granted = ConfigFixture::new()
+        .with_path(".", true, true)
+        .with_path("/etc", true, false)
+        .build();
+    assert!(!judge(
+        &granted,
+        "lsp__definition",
+        json!({ "symbol": "x", "workspace": "/etc" })
+    ));
+}
+
 /// With no directories at hand nothing resolves, so only a path written from the home
 /// directory is outside.
 #[test]

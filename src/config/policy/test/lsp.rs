@@ -195,6 +195,29 @@ fn the_name_grant_is_required_and_malformed_starts_gate() {
     }
 }
 
+/// An input that is not a JSON object names no arguments, which is not the same as naming
+/// none: it is malformed, so it gates rather than reading as a query from the working
+/// directory.
+#[test]
+fn a_non_object_input_gates() {
+    let role = lsp_role();
+    let dirs = Directories::at(Path::new(CWD));
+    for input in [
+        Value::Null,
+        serde_json::json!([]),
+        serde_json::json!(["x"]),
+        serde_json::json!("x"),
+        serde_json::json!(3),
+    ] {
+        assert_eq!(lsp_starts(&input, &dirs), None, "{input}");
+        assert_eq!(
+            query(&role, DEFINITION, input.clone()),
+            Verdict::Gate,
+            "{input}"
+        );
+    }
+}
+
 #[test]
 fn results_are_not_filtered_so_within_is_not_a_start() {
     let role = lsp_role();

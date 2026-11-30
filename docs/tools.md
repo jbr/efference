@@ -876,9 +876,11 @@ project root, with its own servers, as it has its own build directory.
   directory when the call supplies neither argument; otherwise the `workspace` directory
   (relative to the working directory) and, when given, the `path` inside it (relative to
   the workspace, as the tool resolves it). The `workspace` directory is a start in its
-  own right, so a granted `path` under an ungranted `workspace` does not clear. A `path` or
-  `workspace` that is not a string never clears. Any other call goes through the spotter
-  and the permission gate like an uncleared call to any tool. Results are not filtered:
+  own right, so a granted `path` under an ungranted `workspace` does not clear. An input
+  that is not a JSON object, and a `path` or `workspace` that is not a string, never clear.
+  Any other call goes through the spotter and the permission gate like an uncleared call to
+  any tool; the decision rung reads the same starts when it judges whether the query is
+  outside the grants ([permissions.md](permissions.md)). Results are not filtered:
   references and definitions can lie outside the start, and `references`' `within` only
   narrows the listing, so it is not checked. Matching is lexical, as for every path grant,
   while the tool canonicalizes, so a symlink inside a granted tree that points outside is

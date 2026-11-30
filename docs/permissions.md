@@ -724,8 +724,12 @@ its paths cannot all be judged. A structured call is outside when a `path`, `fil
 `cwd` or `paths` argument, whatever the tool, resolves under no grant or a denied one, or is
 written from `~`, and when the argument a built-in writing tool writes to (`write`'s
 `path`, `edit`'s `file_path`: `policy::path_spec`) is under a read-only grant; the scratch
-directory is inside. Outside the grants only what the operator or a supervisor said
-clears, because a move can be contained in its effects and still reach somewhere nobody
+directory is inside. A language-server query (`lsp__definition`, `lsp__references`) is
+judged by the starts the fast path reads (`policy::lsp_starts`, [tools.md](tools.md)): it is
+outside when its `workspace`, its `path` joined onto that workspace, or the working
+directory with neither, is under no grant or a denied one, when either argument is written
+from `~`, or when its input is not one the fast path can read. Outside the grants only what
+the operator or a supervisor said clears, because a move can be contained in its effects and still reach somewhere nobody
 granted.
 
 The fold this replaced scored how concerning a move was on five levels and cleared a move

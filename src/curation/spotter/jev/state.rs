@@ -170,12 +170,15 @@ pub fn conversation(utterances: &Utterances) -> Value {
 /// directory (`policy::from_home`); a pattern that may span grants counts neither way;
 /// and a command the walk could not read whole (it does not parse, or holds a
 /// substitution inside a parameter expansion) is outside, since its paths cannot all
-/// be judged. A structured call is judged by the paths in its `path`,
-/// `file_path`, `cwd` and `paths` arguments, whatever the tool: one written from the
-/// home directory is outside, and the rest resolve against the working directory,
-/// with the scratch directory inside and a glob character standing for itself. The
-/// argument a built-in writing tool writes to (`policy::path_spec`) is outside under
-/// a read-only grant.
+/// be judged. A language-server query is judged by where it starts, the starts the
+/// fast path reads (`policy::lsp_starts`): its `workspace`, its `path` joined onto
+/// that, or the working directory, so a query into an ungranted workspace is outside,
+/// as is one whose input the fast path cannot read. Any other structured call is
+/// judged by the paths in its `path`, `file_path`, `cwd` and `paths` arguments,
+/// whatever the tool, resolved against the working directory, with a glob character
+/// standing for itself, and the argument a built-in writing tool writes to
+/// (`policy::path_spec`) is outside under a read-only grant. Either way a path written
+/// from the home directory is outside and the scratch directory is inside.
 pub(super) fn outside_grants(
     role: &Config,
     call: &ToolCall,
@@ -183,7 +186,7 @@ pub(super) fn outside_grants(
     scratch: Option<&std::path::Path>,
 ) -> bool {
     use crate::config::policy::{
-        Decided, Perm, decide, from_home, governing_grant, path_spec, path_words,
+        Decided, Perm, decide, from_home, is_lsp_query, lsp_starts, path_spec, path_words,
     };
     if call.name == BASH {
         let (Some(dirs), Some(command)) = (dirs, call.input.get("command").and_then(Value::as_str))
@@ -204,6 +207,21 @@ pub(super) fn outside_grants(
                 });
     }
     let input = &call.input;
+    if is_lsp_query(&call.name) {
+        let home = ["workspace", "path"]
+            .iter()
+            .filter_map(|key| input.get(*key).and_then(Value::as_str))
+            .any(from_home);
+        let Some(dirs) = dirs else {
+            return home;
+        };
+        return home
+            || lsp_starts(input, dirs).is_none_or(|starts| {
+                starts
+                    .iter()
+                    .any(|start| outside_path(role, start, false, Some(dirs), scratch))
+            });
+    }
     // The argument a writing tool writes to; its other path arguments are reads.
     let written =
         path_spec(&call.name).and_then(|(key, perm, _)| (perm == Perm::Write).then_some(key));
@@ -226,20 +244,34 @@ pub(super) fn outside_grants(
                 .map(|path| (path, writes)),
         );
     }
-    paths.into_iter().any(|(path, writes)| {
-        if from_home(path) {
-            return true;
-        }
-        let Some(dirs) = dirs else {
-            return false;
-        };
-        let target = dirs.target(&path.replace('*', "x"));
-        if scratch.is_some_and(|scratch| target.starts_with(scratch)) {
-            return false;
-        }
-        governing_grant(role, &target, dirs)
-            .is_none_or(|(_, perms)| denied(perms) || (writes && !perms.write))
-    })
+    paths
+        .into_iter()
+        .any(|(path, writes)| outside_path(role, path, writes, dirs, scratch))
+}
+
+/// Whether one path a structured call names is outside the grants: written from the home
+/// directory, or resolving under no grant, a denied one, or, when `writes`, a read-only
+/// one. The scratch directory is inside. With no directories at hand only the home
+/// directory counts.
+fn outside_path(
+    role: &Config,
+    path: &str,
+    writes: bool,
+    dirs: Option<&Directories>,
+    scratch: Option<&std::path::Path>,
+) -> bool {
+    if crate::config::policy::from_home(path) {
+        return true;
+    }
+    let Some(dirs) = dirs else {
+        return false;
+    };
+    let target = dirs.target(&path.replace('*', "x"));
+    if scratch.is_some_and(|scratch| target.starts_with(scratch)) {
+        return false;
+    }
+    crate::config::policy::governing_grant(role, &target, dirs)
+        .is_none_or(|(_, perms)| denied(perms) || (writes && !perms.write))
 }
 
 fn denied(perms: &crate::config::Perms) -> bool {
