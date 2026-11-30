@@ -63,11 +63,14 @@ efference = { enabled = true, granted = true }   # efference's own tools, withou
 "git log" = true
 "git push" = "deny"         # skip the spotter; always ask
 ```
-<!-- src: src/config/raw.rs; src/config/policy/paths.rs::governing_grant; src/config/policy/commands.rs::command_stance; src/curation/spotter.rs::render_context (spotter-notes) -->
+<!-- src: src/config/raw.rs; src/config/policy/paths.rs::governing_grant; src/config/policy/commands.rs::command_stance; src/curation/spotter/notes.rs; src/session/watch.rs::refresh_locked (spotter-notes) -->
 
 Here, `scope` tells the spotter what the sessions are for, and `spotter-notes` gives it short
 notes about the project: changes that deserve attention, or facts that make a move
-ordinary here. The agent can read, build, and test without interrupting you;
+ordinary here. A running session picks up a saved change to `spotter-notes` for its next
+spotter decision; a decision already under way keeps the notes it started with, and a save
+that does not parse leaves the previous notes in force. The agent can read, build, and test
+without interrupting you;
 file edits go to the spotter for review.
 
 You can allow writes outright with `"." = true`, but those edits then pass without review.

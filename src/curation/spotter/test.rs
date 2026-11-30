@@ -5,6 +5,7 @@ use crate::inference::api::Completion;
 use mcplease::types::Tool as ToolDefinition;
 use std::path::Path;
 
+mod notes;
 mod preview;
 mod rules;
 mod worktrees;
@@ -342,7 +343,7 @@ fn a_long_description_and_schema_render_whole() {
 }
 
 #[test]
-fn render_context_includes_scope_and_notes() {
+fn render_context_includes_scope_and_grants_but_not_notes() {
     let role = ConfigFixture::new()
         .with_scope("Fix the build.")
         .with_spotter_note("Don't touch the deploy keys.")
@@ -366,10 +367,8 @@ fn render_context_includes_scope_and_notes() {
     );
     assert!(ctx.contains("  - /refs (read only)\n"), "{ctx}");
     assert!(!ctx.contains("granted as `/refs`"), "{ctx}");
-    assert!(
-        ctx.contains("\nNotes for this mission:\n- Don't touch the deploy keys.\n"),
-        "{ctx}"
-    );
+    // The notes are in the request's tail, not in this cached block (`test/notes.rs`).
+    assert!(!ctx.contains("deploy keys"), "{ctx}");
     assert!(
         !ctx.contains("$TMPDIR"),
         "no scratch → no alias line: {ctx}"

@@ -51,8 +51,11 @@ pub struct ConfigFile {
 #[derive(Debug)]
 pub enum Refreshed {
     /// The file parsed; the held document now matches disk. Carries the newly-effective config
-    /// for the caller to diff against the policy in force.
-    Adopted(Config),
+    /// for the caller to diff against the policy in force, and whether it holds a different
+    /// policy from the document held before ([`Config::same_policy`]). A repeated
+    /// notification, a save that only moves comments or whitespace, a revert's own write
+    /// and the harness's write-back echo all leave `changed` false.
+    Adopted { config: Config, changed: bool },
     /// The file did not parse; the last-good document was written back over it, so disk is valid
     /// again and the effective policy is unchanged. `error` is the parse failure, verbatim, to be
     /// delivered to whoever authored the edit.
@@ -160,9 +163,10 @@ impl ConfigFile {
             Ok(doc) => doc,
             Err(e) => return reverted(self, e.to_string()),
         };
+        let changed = !self.config.same_policy(&config);
         self.doc = doc;
         self.config = config.clone();
-        Refreshed::Adopted(config)
+        Refreshed::Adopted { config, changed }
     }
 }
 /// The counter [`write_atomically`] names its temp files with. Not state: it exists only so two

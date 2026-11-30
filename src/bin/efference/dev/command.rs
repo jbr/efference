@@ -582,4 +582,10 @@ pub(crate) struct SpotterEvalArgs {
     /// is readable is replayed with what the log held before its verdict.
     #[arg(long = "no-session-log")]
     pub(crate) no_session_log: bool,
+    /// Keep cases from sessions whose config file changed while they ran. Those are left
+    /// out by default: a replay starts from the session's config file as it is now, and
+    /// cannot undo an edit the log does not hold, including for the cases before it.
+    // docs/permissions.md
+    #[arg(long = "include-edited")]
+    pub(crate) include_edited: bool,
 }

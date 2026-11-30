@@ -128,7 +128,7 @@ pub(super) fn config_write_outcome(shared: &Session, result: RawResult) -> RawRe
              here.\n\nParse error: {error}\nRestore error: {io}"
         )),
         // Adopted, or no config file at all — the write stands as reported.
-        Some(Refreshed::Adopted(_)) | None => result,
+        Some(Refreshed::Adopted { .. }) | None => result,
     }
 }
 

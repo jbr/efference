@@ -92,6 +92,7 @@ enum Telemetry {
     Escalation(Escalation),                       // a held call passed up undecided: the call, who escalated, to whom, the note (see permissions.md)
     Consolidation { from: Seq, upto: Seq, context: Seq, tool_bytes: usize, outcome: String, account_bytes: usize },
     Tools { tools: Vec<Value> },                  // the tools[] the session advertises, as sent (below)
+    ConfigFileChanged {},                         // the watcher adopted a config file with a different policy; no content (see permissions.md)
 }
 ```
 

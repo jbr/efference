@@ -9,7 +9,7 @@
 //! `project(log)` — it is built from scratch:
 //!
 //! ```text
-//! [ persona (system) | scope + notes | ◆ | utterances | ◆ | supervision facts + command rules + the move ]
+//! [ persona (system) | scope | ◆ | utterances | ◆ | supervision facts + notes + command rules + the move ]
 //! ```
 //!
 //! where each `◆` is a cache breakpoint: everything before the second is the cached
@@ -28,6 +28,7 @@ mod brief;
 mod circumstances;
 pub mod jev;
 mod mount;
+mod notes;
 pub mod recorded;
 mod rules;
 mod supervision;
@@ -258,13 +259,13 @@ impl Spotter for ForkSpot {
     }
 }
 
-/// The prose rung's request (docs/permissions.md). The scope block (scope + notes) is
+/// The prose rung's request (docs/permissions.md). The scope block is
 /// stable for the session and ends at the first breakpoint. The utterances block, when
 /// they are known, follows it and ends at the second: it changes only by appending, so a
 /// later call reads an earlier call's prefix from the cache.
 /// After it is the fresh part, rewritten each call: the supervision facts when they are
-/// passed — statuses move between calls — and then the move, with the optional
-/// promotion probe (docs/log-and-projection.md).
+/// passed — statuses move between calls — then the notes and, for a shell move, the
+/// command rules, and then the move, with the optional promotion probe (docs/log-and-projection.md).
 fn request_turns(
     role: &Config,
     call: &ToolCall,
@@ -286,6 +287,12 @@ fn request_turns(
     }
     if let Some(supervision) = circumstances.supervision {
         parts.push(UserPart::Text(supervision::render(supervision)));
+    }
+    // The notes are the live `spotter-notes` list, which an operator can edit mid-session,
+    // so they sit in the uncached tail and an edit leaves the scope and utterances blocks
+    // cached (docs/permissions.md).
+    if let Some(shown) = notes::shown(role) {
+        parts.push(UserPart::Text(notes::render(&shown)));
     }
     // The shell rules sit in the uncached tail, so a session's rules growing mid-session
     // leaves the scope and utterances blocks cached (docs/permissions.md).
@@ -407,18 +414,6 @@ fn render_context(
         ));
     }
 
-    let notes: Vec<&str> = role
-        .spotter_notes
-        .iter()
-        .map(|w| w.trim())
-        .filter(|w| !w.is_empty())
-        .collect();
-    if !notes.is_empty() {
-        s.push_str("\nNotes for this mission:\n");
-        for item in notes {
-            s.push_str(&format!("- {item}\n"));
-        }
-    }
     s
 }
 

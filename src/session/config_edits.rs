@@ -153,6 +153,23 @@ impl Session {
         }
     }
 
+    /// Replace the effective `spotter-notes` list with the adopted file's, when it differs
+    /// (docs/permissions.md). The list is not a [`ConfigChange`](crate::record::log::ConfigChange):
+    /// the log holds no earlier lists, so a resumed session reads the file as it is now.
+    /// The effective config is swapped for a new `Arc`, so a decision that already cloned
+    /// the old one keeps the list it started with. The caller holds
+    /// [`policy_section`](Self::policy_section). Returns whether the list changed.
+    pub(crate) fn adopt_spotter_notes(&self, notes: &[String]) -> bool {
+        let mut effective = self.effective.lock().unwrap();
+        if effective.spotter_notes == notes {
+            return false;
+        }
+        let mut config = (**effective).clone();
+        config.spotter_notes = notes.to_vec();
+        *effective = Arc::new(config);
+        true
+    }
+
     /// Re-read the config file, adopting it if it parses and reverting it if it does not
     /// (docs/permissions.md). `None` when there's no file. Both callers
     /// — the fs-watch task and the loop, right after an approved config write — go through here,

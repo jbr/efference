@@ -398,6 +398,42 @@ impl Config {
         parse(Path::new("<inline>"), text)
     }
 
+    /// Whether `other` holds the same policy as `self`: every field that
+    /// [`policy::classify`], the structured-tool classification or either spotter rung's
+    /// request reads (docs/permissions.md). The config watcher marks the session's log
+    /// when a refresh changes this, because a replay starts from the file as it is now,
+    /// which can differ from the file an earlier decision ran under. A change to a field outside
+    /// this set (`[env]`, `[transport]`, `first-turn`, the MCP stanzas, which are read at
+    /// boot or not by a decision) is not a policy change.
+    ///
+    /// The destructuring names every field, so a field added to [`Config`] fails to
+    /// compile here until it is listed as read or not read by a decision.
+    pub fn same_policy(&self, other: &Config) -> bool {
+        let Config {
+            scope,
+            spotter_notes,
+            commands,
+            tools,
+            paths,
+            context,
+            // Read at boot, or by no decision.
+            trust_threshold: _,
+            first_turn: _,
+            consolidation_bytes: _,
+            extends: _,
+            env: _,
+            bash: _,
+            transport: _,
+            mcp_servers: _,
+        } = self;
+        scope == &other.scope
+            && spotter_notes == &other.spotter_notes
+            && commands == &other.commands
+            && tools == &other.tools
+            && paths == &other.paths
+            && context == &other.context
+    }
+
     /// Render the scope into the byte-stable preamble section appended to the system prompt
     /// (docs/permissions.md), or `None` if there is no scope. The header is fixed
     /// and the body is the scope verbatim (trimmed), so the output is a pure, deterministic

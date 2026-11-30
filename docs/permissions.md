@@ -111,7 +111,13 @@ the config holds:
   Kept off the session's preamble for **attention-division** (not anti-gaming — the threat
   model is error, not deception, so there's no test to game): the focused session shouldn't
   carry low-probability peripheral hazards in working memory; the spotter holds them. Consumed
-  by the spotter rung.
+  by the spotter rung, which reads the **effective** list: when the config watcher adopts an
+  edited file (below), the list in the file replaces the list in force as a whole, a removal or
+  a clear included, and the next decision uses it. A decision already in flight keeps the list
+  it began with (it holds the effective config it cloned at the start of its judgment), an
+  edit that does not parse leaves the last good list in force, and a resumed session reads the
+  list from the file as it is. The log holds no earlier lists. The older `watch-for` key is
+  read with it, its entries first.
 - **`[commands]`** — the bash prefix policy, a **map** from command-prefix key to stance (below).
 - **`[tools]`** and **`[paths]`** — which tools the session mounts and which it may call
   without review, and the filesystem-grant map the fast-path reads (below).
@@ -890,7 +896,7 @@ overwriting, not publishing. The jev spotter's state includes the same guarantee
 **The request layout** is
 
 ```
-[persona (system) | scope + notes | ◆ | utterances | ◆ | supervision facts + the move]
+[persona (system) | scope | ◆ | utterances | ◆ | supervision facts + notes + command rules + the move]
 ```
 
 (`request_turns`), each `◆` a cache breakpoint (`UserPart::Breakpoint`). On the Messages
@@ -912,7 +918,10 @@ a case replayed from another checkout still resolves the way its session did. Th
 config caches; within a session the scope is fixed, so every spotter call after the first
 reads at least the persona and the scope block from the cache, and the utterances block up
 to where the previous call's ended (*The conversation*, below; the supervision facts and
-the move are the fresh tail). The verdict is forced through a `spot` tool:
+the move are the fresh tail). The `spotter-notes` list is a block of the fresh tail too, after
+the supervision facts, one `- note` line each under `Notes for this mission:`, so an operator's
+edit of the list leaves every byte through the second breakpoint as it was. The decision rung
+sends the same effective list as its state's `spotter_notes`. The verdict is forced through a `spot` tool:
 a graded [`Stance`] (`clear` / `clear_always` / `watch` / `gate`) plus a one-line `reason`
 addressed to the agent as a teammate. `Clear` (and `ClearAlways`) auto-approve; `Watch` and
 `Gate` both route to the human gate today (the watch-window that gives `Watch` its own
@@ -1356,6 +1365,21 @@ bypassing fast-path and spotter), and on approval the loop refreshes the file an
 the operator's decision the way its policy is ([tools.md](tools.md)); the **autonomous flip**
 (`--autonomous`), below; and **prefix-promotion** (the spotter files a `Proposed(Command)`),
 below — the last `Proposed`-lifecycle user.
+
+**A refresh that adopts a different policy leaves a marker.** `ConfigFile::refresh` compares
+the document it held with the one it adopts (`Config::same_policy`: scope, notes, commands,
+tools, paths and `[context]`, the fields classification and the spotter requests read), and
+the watcher appends `Telemetry::ConfigFileChanged` after the pass's `ConfigEdit`s when they
+differ. The entry has no content and projects to nothing. A repeated notification, a save that
+only moves comments or whitespace, an invalid save and the revert that follows it, and the
+harness's own write-back of a grant leave no marker, because each adopts a file with the
+policy already held. An approved write by the session to its own config marks the session the
+same way, since it refreshes through the same path. `efference dev spotter-eval` leaves the
+cases of a marked session out of its default pool, those before the edit as well as after,
+because a replay starts from the config file as it is now and the log keeps neither the earlier
+file nor an earlier notes list; `--include-edited` keeps them, and `dev spotter-request` states
+the change on stderr. A session whose file was edited while the host was down, or whose log
+predates the entry, has no marker, so its absence does not show that a replay is faithful.
 
 **A config edit has two outcomes, never three (`src/config.rs`).** The file is the session's policy
 interface — the operator reads it to see the perimeter the session ran under — so it must never sit

@@ -287,6 +287,10 @@ fn log_kinds() -> Vec<(Payload, &'static str)> {
             telemetry(Telemetry::Tools { tools: Vec::new() }),
             "telemetry.tools",
         ),
+        (
+            telemetry(Telemetry::ConfigFileChanged {}),
+            "telemetry.config_file_changed",
+        ),
     ]
 }
 

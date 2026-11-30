@@ -493,6 +493,8 @@ impl Masker {
             // A room name, recorded from a tool argument; nothing read from the
             // environment.
             Payload::Telemetry(Telemetry::RoomJoined { .. } | Telemetry::RoomLeft { .. }) => {}
+            // The marker has no content.
+            Payload::Telemetry(Telemetry::ConfigFileChanged { .. }) => {}
             Payload::Telemetry(Telemetry::Consolidation { outcome, .. }) => {
                 self.mask_in_place(outcome);
             }

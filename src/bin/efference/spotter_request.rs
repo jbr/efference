@@ -100,6 +100,13 @@ pub(crate) fn rebuild(
             write: true,
         },
     );
+    if efference::record::log::config_file_changed(&recording.entries) {
+        notes.push(
+            "the session's config file changed while it ran, so the rebuilt request may differ \
+             from the one the spotter was sent"
+                .to_string(),
+        );
+    }
     notes.push(format!(
         "the session's scratch dir is not recorded; `{}` stands in for it",
         scratch.display()

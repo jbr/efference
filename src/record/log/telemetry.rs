@@ -109,6 +109,14 @@ pub enum Telemetry {
     /// equal values. Offline readers (`dev wire`, the triage replay) rebuild the request
     /// from it instead of from current code.
     Tools { tools: Vec<serde_json::Value> },
+    /// The config watcher adopted a change to the policy in the session's config file. It
+    /// has no content. A replay starts from today's config file, which can differ from the
+    /// file the earlier decisions ran under; this entry records that the file changed during
+    /// the session. An edit made while the host was down, or in a log that predates this entry,
+    /// has none.
+    // docs/permissions.md. The variant has no fields and is written as `{}`, so a client
+    // reads every telemetry entry as an object.
+    ConfigFileChanged {},
 }
 
 /// Where an interrupt came from. Both fields are client-asserted and unverified,

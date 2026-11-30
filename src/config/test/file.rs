@@ -152,7 +152,7 @@ fn refresh_adopts_what_parses_and_reverts_what_does_not() {
     let edited = "# keep me\nscope = \"second\"\n[commands]\ncargo = true\n";
     std::fs::write(&path, edited).unwrap();
     match file.refresh() {
-        Refreshed::Adopted(config) => assert_eq!(config.scope.as_deref(), Some("second")),
+        Refreshed::Adopted { config, .. } => assert_eq!(config.scope.as_deref(), Some("second")),
         other => panic!("expected Adopted, got {other:?}"),
     }
     assert_eq!(file.config().scope.as_deref(), Some("second"));
@@ -591,4 +591,42 @@ fn a_failed_atomic_write_adopts_nothing_and_leaves_no_temporary() {
         0,
         "the temporary was removed: {names:?}"
     );
+}
+
+/// `refresh` reports whether the adopted file holds a different policy from the one held:
+/// a save that only moves comments or whitespace, and a repeat, do not; a change to any
+/// field a decision reads does.
+#[test]
+fn refresh_reports_whether_the_policy_changed() {
+    let dir = crate::platform::testing::temp_dir("refresh-changed");
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "scope = \"a\"\n[commands]\ncargo = true\n").unwrap();
+    let mut file = ConfigFile::load(&path).unwrap();
+    let changed = |file: &mut ConfigFile| match file.refresh() {
+        Refreshed::Adopted { changed, .. } => changed,
+        other => panic!("expected Adopted, got {other:?}"),
+    };
+    assert!(!changed(&mut file), "a repeat");
+    std::fs::write(&path, "# note\nscope = \"a\"\n\n[commands]\ncargo = true\n").unwrap();
+    assert!(!changed(&mut file), "comments and whitespace");
+    for edited in [
+        "scope = \"b\"\n[commands]\ncargo = true\n",
+        "scope = \"b\"\nspotter-notes = [\"n\"]\n[commands]\ncargo = true\n",
+        "scope = \"b\"\nwatch-for = [\"older\"]\n[commands]\ncargo = true\n",
+        "scope = \"b\"\nwatch-for = [\"n\"]\n[commands]\ncargo = \"deny\"\n",
+        "scope = \"b\"\nwatch-for = [\"n\"]\n[commands]\ncargo = \"deny\"\n[paths]\n\".\" = true\n",
+    ] {
+        std::fs::write(&path, edited).unwrap();
+        assert!(changed(&mut file), "{edited}");
+    }
+}
+
+/// A field outside what a decision reads is not a policy change.
+#[test]
+fn a_field_no_decision_reads_is_not_a_policy_change() {
+    let base = Config::from_toml("scope = \"a\"\n").unwrap();
+    let other =
+        Config::from_toml("scope = \"a\"\nfirst-turn = \"go\"\n[env]\nHOME = { strip = true }\n")
+            .unwrap();
+    assert!(base.same_policy(&other));
 }

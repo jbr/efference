@@ -416,6 +416,18 @@ pub fn room_memberships(entries: &[LogEntry]) -> std::collections::BTreeSet<Stri
     rooms
 }
 
+/// Whether the watcher adopted a change to the session's config file at any point in
+/// `entries` ([`Telemetry::ConfigFileChanged`], docs/log-and-projection.md). A log without
+/// the entry may still have had its file edited offline, or before the entry existed.
+pub fn config_file_changed(entries: &[LogEntry]) -> bool {
+    entries.iter().any(|entry| {
+        matches!(
+            entry.payload,
+            Payload::Telemetry(Telemetry::ConfigFileChanged { .. })
+        )
+    })
+}
+
 /// The current title: the text of the last [`Payload::Title`] in `entries`, or
 /// `None` before any was written (docs/session-title.md).
 pub fn latest_title(entries: &[LogEntry]) -> Option<&str> {

@@ -151,9 +151,11 @@ mod test;
 
 mod attempts;
 mod dump;
+mod pool;
 mod records;
 use attempts::Eval;
 pub(crate) use dump::dump_states;
+use pool::Pool;
 
 fn binary(stance: Stance) -> &'static str {
     match stance {
@@ -266,22 +268,19 @@ pub(crate) async fn spotter_eval(args: SpotterEvalArgs) -> CliResult {
         against_recorded,
         dump_states: _,
         no_session_log,
+        include_edited,
     } = args;
     let runs = runs.max(1);
     let labels = load_labels(labels_file.as_deref())?;
-    let (mut cases, unlabeled) = load_cases(&cases_files, &labels, against_recorded)?;
-    if let Some(f) = &filter {
-        cases.retain(|(c, ..)| c.id.contains(f.as_str()));
-    }
-    if let Some(n) = limit {
-        cases.truncate(n);
-    }
-    if cases.is_empty() {
-        return Err(match against_recorded {
-            true => "no cases matched (need a label or a recorded stance)".into(),
-            false => "no labeled cases matched".into(),
-        });
-    }
+    let (cases, unlabeled) = load_cases(&cases_files, &labels, against_recorded)?;
+    let pool = Pool {
+        filter,
+        limit,
+        include_edited,
+        no_session_log,
+        against_recorded,
+    };
+    let cases = pool.select(cases)?;
 
     let persona = match persona {
         Some(path) => Some(std::fs::read_to_string(&path)?),

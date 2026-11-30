@@ -152,3 +152,25 @@ fn the_call_id_names_the_verdict_and_the_jev_view_shows_its_requests() {
         "{rendered}"
     );
 }
+
+/// A log that holds the marker for a changed config file gets a caution among the stderr
+/// notes, since the rebuild reads the config file as it is now; a log without it has none.
+#[test]
+fn a_log_with_the_config_file_marker_carries_a_caution() {
+    let (_project, log) = recorded_project();
+    let caution = |rebuilt: &Rebuilt| {
+        rebuilt
+            .notes
+            .iter()
+            .any(|note| note.contains("config file changed while it ran"))
+    };
+    let handle = || Some(Handle::parse("2").unwrap());
+    assert!(!caution(&rebuild(&log, handle(), None).unwrap()));
+
+    let text = std::fs::read_to_string(&log).unwrap();
+    let mut last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    last["seq"] = json!(last["seq"].as_u64().unwrap() + 1);
+    last["payload"] = json!({ "Telemetry": { "ConfigFileChanged": {} } });
+    std::fs::write(&log, format!("{text}{last}\n")).unwrap();
+    assert!(caution(&rebuild(&log, handle(), None).unwrap()));
+}

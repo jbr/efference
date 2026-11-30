@@ -118,6 +118,8 @@ enum FileState {
     // nothing the pass would not cost anyway.
     Adopted {
         config: Box<crate::config::Config>,
+        /// Whether the file holds a different policy from the one held before the pass.
+        changed: bool,
         notices: Vec<(String, String)>,
     },
     /// The file did not parse and the last-good document was written back over it.
@@ -147,7 +149,14 @@ pub(crate) fn refresh_locked(shared: &Session) -> Pass {
         };
     };
     match outcome {
-        Refreshed::Adopted(file_config) => {
+        Refreshed::Adopted {
+            config: file_config,
+            changed,
+        } => {
+            // The notes replace the effective list as a whole, including a removal or a
+            // clear, which the additive `diff_changes` cannot express. Nothing is logged
+            // for them beyond the marker below, and nothing is shown to the session.
+            shared.adopt_spotter_notes(&file_config.spotter_notes);
             let changes = crate::config::diff_changes(&shared.effective_config(), &file_config);
             let notices = if changes.is_empty() {
                 Vec::new()
@@ -177,9 +186,14 @@ pub(crate) fn refresh_locked(shared: &Session) -> Pass {
                 }
                 batch.notices
             };
+            // After the deltas of the same pass, so the marker follows what it summarizes.
+            if changed {
+                mark_config_file_changed(shared);
+            }
             Pass {
                 file: FileState::Adopted {
                     config: Box::new(file_config),
+                    changed,
                     notices,
                 },
                 notices: Vec::new(),
@@ -242,6 +256,24 @@ pub(crate) fn refresh_locked(shared: &Session) -> Pass {
     }
 }
 
+/// Append the marker for a pass that adopted a different policy (docs/log-and-projection.md).
+/// It has no content and projects to nothing; a replay that starts from the config file as it
+/// is now reads it as "the file differed earlier in this session". Called with the policy
+/// section held, and appended without re-entering it.
+fn mark_config_file_changed(shared: &Session) {
+    let turn = shared.latest_turn();
+    if let Err(e) = shared.append_log(
+        turn,
+        Payload::Telemetry(crate::record::log::Telemetry::ConfigFileChanged {}),
+        None,
+        None,
+    ) {
+        shared.warn(format_args!(
+            "config-watch: could not record the config file change: {e}"
+        ));
+    }
+}
+
 /// Raise what a [`Pass`] owes and report its outcome, with the policy section released
 /// (docs/permissions.md).
 pub(crate) fn raise_pass(shared: &Session, pass: Pass) -> Option<Refreshed> {
@@ -265,7 +297,11 @@ pub(crate) fn raise_pass(shared: &Session, pass: Pass) -> Option<Refreshed> {
             }
             Some(Refreshed::RevertFailed { error, io })
         }
-        FileState::Adopted { config, notices } => {
+        FileState::Adopted {
+            config,
+            changed,
+            notices,
+        } => {
             // Adopted: the file parses, so a park on it is over and the loop wakes
             // (docs/permissions.md). This is the human-repair path — they fix the file,
             // fs-watch lands here, the gate clears.
@@ -303,7 +339,13 @@ pub(crate) fn raise_pass(shared: &Session, pass: Pass) -> Option<Refreshed> {
                 ));
             }
             shared.raise_config_notices(notices);
-            Some(Refreshed::Adopted(*config))
+            Some(Refreshed::Adopted {
+                config: *config,
+                changed,
+            })
         }
     }
 }
+
+#[cfg(test)]
+mod test;
