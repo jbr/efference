@@ -18,6 +18,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Changed
 
+- A running session picks up edits to `spotter-notes` in its config file for the spotter's next decision, including removing notes and clearing the list.
 - The permission spotter is shown your `[commands]` rules when it judges a shell call. It holds a call that runs a command a `deny` rule covers unless you or a supervising agent asked for that action, and a `clear` rule counts only for the command it matches.
 - The `write` tool accepts `content` as another spelling of `contents`, so a model that uses it no longer has to send the file again.
 - `search` treats a pattern that is not valid regex, such as `fn new(`, as literal text instead of rejecting the request, and says which patterns it searched that way.
