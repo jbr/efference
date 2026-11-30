@@ -27,13 +27,14 @@ impl Endpoint {
         // Every header is set before the request is sent: a header added to an
         // in-flight connection is not part of the request that went out.
         let mut conn = self.authorize(http.get(url), auth);
-        // OpenRouter answers a read carrying `anthropic-version` in Anthropic's
-        // paginated listing shape (20 rows, ids re-prefixed `anthropic/…[1m]`)
-        // rather than its own catalog, so its reads go without it.
-        if self.provider.inference_dialect() == Some(WireDialect::Messages)
+        // The provider's own `anthropic-version`, as its turns are sent. OpenRouter
+        // answers a read carrying the header in Anthropic's paginated listing shape
+        // (20 rows, ids re-prefixed `anthropic/…[1m]`) rather than its own catalog,
+        // so its reads go without it.
+        if let Some(version) = self.provider.anthropic_version()
             && self.provider != Provider::OpenRouter
         {
-            conn = conn.with_request_header("anthropic-version", ANTHROPIC_VERSION);
+            conn = conn.with_request_header("anthropic-version", version);
         }
         let conn = self
             .endpoint_extra_headers()

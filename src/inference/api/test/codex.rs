@@ -220,8 +220,8 @@ async fn plan_windows_are_ignored_off_the_codex_backend() {
 
 /// The Responses HTTP boundary (docs/transport.md): a Codex request carries the bearer
 /// token, the account header the endpoint resolved, and the originator attribution, and
-/// no `anthropic-version` — that header belongs to the Messages dialect, not to a
-/// provider.
+/// no `anthropic-version`, which only a Messages endpoint is sent
+/// ([`Provider::anthropic_version`]).
 #[tokio::test]
 async fn a_codex_request_carries_its_headers_and_no_anthropic_version() {
     let upstream = ScriptedUpstream::answering([Canned::stream(COMPLETED).without_content_type()]);

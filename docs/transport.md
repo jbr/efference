@@ -454,6 +454,39 @@ The app is created public on the first attributed request. OpenRouter's
 afterward, so that choice was one-way and was made deliberately: attribution here
 is a public record of a harness that already announces itself in its `User-Agent`.
 
+### The Messages API version (`Provider::anthropic_version`)
+
+Every Messages request carries `anthropic-version`, and its value depends on the provider,
+not the dialect. The direct Anthropic connection is sent `2026-10-21`. OpenRouter's skin
+and a custom Messages endpoint are sent `2023-06-01`: a version's contract is Anthropic's,
+and a router or proxy that speaks the dialect has not been shown to follow the newer one.
+The Models API reads (`Endpoint::probe`) are sent the same value as the provider's turns,
+except OpenRouter's, which are sent none (**The listing route**, below). The value is a
+per-provider constant, so two requests from one process never differ in it; a session
+crosses from one version to the other only at the host restart that installs the change.
+
+Of the three Messages changes in `2026-10-21`, one applies to a request efference sends. A
+`document` block directly in an assistant message and a non-empty `citations` array on a
+user `text` block are 400s from that version on, and the projection emits neither block
+([log-and-projection.md](log-and-projection.md)). `temperature`, `top_p` and `top_k` are
+removed: a request carrying any of them is a 400 on every model. efference sends only
+`temperature`, and only for a session that set one. On the direct connection
+(`Provider::refuses_sampling_parameters`) the client leaves it out of every Messages body
+it builds — turns, their retries, triage and keepalive pings alike, so a ping's envelope
+stays the turn's — and the model samples at its default. The session still launches and
+resumes with the value in its header, and `resolve_capabilities`
+(`src/host/boot/model.rs`) logs a one-line stderr notice that the temperature is not sent;
+no client displays that notice. OpenRouter and custom Messages endpoints are sent the temperature as
+before. Anthropic's migration guide lists no change to the SSE events, error shapes or response
+fields this client reads; an unknown event type is refused like any other
+([Upstream SSE](#upstream-sse)).
+
+A replayed thinking block is unaffected by the version: the provider's prefix check on
+signed thinking compares only `system`, `tools` and `messages`, not headers or sampling
+parameters. Whether the version or the dropped temperature is part of the prompt-cache key
+is not documented, so a direct session's first request after the upgrade may write its
+cache cold.
+
 ## Transient upstream failures
 
 `Client` installs `trillium-client-retry`'s `RetryHandler` around every upstream
@@ -1546,7 +1579,7 @@ value it accepts — is the check (`ModelCapabilities::validates_efforts`, and
 **The listing route** (`Provider::models_url`, read by `Endpoint::probe`) is a
 GET whose status, `ETag`, and body survive to the caller whatever the status,
 carrying the identity a turn carries — auth, the provider's extra headers, its
-attribution, and `anthropic-version` where the dialect is Messages — because a
+attribution, and the provider's `anthropic-version` except on OpenRouter — because a
 catalog scoped to an account answers only to that account's headers, and a
 header added to an in-flight request is not part of the request that went out.
 `efference dev models {connection}` is its reader; on the Codex arm it is also
@@ -1851,9 +1884,9 @@ Messages wire: it honors per-block `cache_control` breakpoints (across all
 Anthropic-compatible providers), emits Anthropic-shaped SSE `error` events, and
 its `: OPENROUTER PROCESSING` keepalive comments are skipped by the SSE decoder
 (leading-colon lines are comments). The one Anthropic-dialect header efference
-sends besides auth, `anthropic-version`, is part of the *wire dialect*, not a
-provider identity — OpenRouter tolerates it (on the metadata GET too) — so it
-stays a constant.
+sends besides auth, `anthropic-version`, is sent to OpenRouter's turns as
+`2023-06-01` and left off its metadata reads ([The Messages API
+version](#the-messages-api-version-provideranthropic_version)).
 
 **Caching portability.** Only Anthropic's *explicit* `cache_control` breakpoints
 are Anthropic-specific; every other major model does **automatic prefix

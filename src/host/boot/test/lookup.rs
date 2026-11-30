@@ -1,5 +1,6 @@
 //! The boot-time model metadata lookup: what a refused one reports, and what a
-//! served one leaves alone (docs/transport.md).
+//! served one leaves alone, and the temperature a provider is not sent
+//! (docs/transport.md).
 
 use super::{Root, drop_boot, failure, listing_endpoint, prepare, request_for};
 use crate::inference::testing::upstream::{Canned, ScriptedUpstream};
@@ -77,4 +78,29 @@ async fn a_served_lookup_boots_with_the_listed_ceilings() {
         "so does the output cap"
     );
     drop_boot(boot);
+}
+
+/// A temperature on the direct Anthropic connection, whose API refuses sampling
+/// parameters, is reported once at boot rather than refused, so a session that recorded
+/// one still launches and resumes; every other provider is sent its temperature, and
+/// a session that set none has nothing to report (docs/transport.md).
+#[test]
+fn an_unsent_temperature_is_reported_not_refused() {
+    use crate::host::boot::model::unsent_temperature;
+    use crate::record::log::{Provider, WireDialect};
+
+    let notice = unsent_temperature(Provider::Anthropic, Some(30))
+        .expect("the direct connection sends no temperature");
+    assert!(
+        notice.contains("30") && notice.contains("not sent") && notice.contains("2026-10-21"),
+        "names the value, that it is not sent, and the version: {notice}"
+    );
+    assert_eq!(unsent_temperature(Provider::Anthropic, None), None);
+    for provider in [
+        Provider::OpenRouter,
+        Provider::Custom(WireDialect::Messages),
+        Provider::OpenAI,
+    ] {
+        assert_eq!(unsent_temperature(provider, Some(30)), None, "{provider:?}");
+    }
 }

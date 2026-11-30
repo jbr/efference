@@ -35,6 +35,7 @@ fn live(events: &[(&str, &str)]) -> Vec<Streamed> {
     out
 }
 
+mod api_version;
 mod assembly;
 mod blocks;
 mod cache_chain;

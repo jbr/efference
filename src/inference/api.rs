@@ -20,12 +20,6 @@ use crate::record::log::{
 };
 use crate::record::project::ApiMessage;
 
-/// The `anthropic-version` header value. This is part of the Anthropic Messages
-/// *wire dialect*, not a provider identity — OpenRouter's `/api/v1/messages` skin
-/// uses the same dialect and accepts the header — so it is sent with every request
-/// regardless of which `Endpoint` is targeted (docs/transport.md).
-const ANTHROPIC_VERSION: &str = "2023-06-01";
-
 /// Default response-token ceiling, standing only where the boot capability
 /// lookup reports no cap of its own ([`Client::with_max_output`]). A 1024
 /// ceiling cuts a real final answer mid-sentence; 4096 leaves room to conclude
@@ -131,11 +125,12 @@ struct Request<'a> {
     /// flipped, so a session that does set one still never moves its own prefix.
     #[serde(skip_serializing_if = "Option::is_none")]
     output_config: Option<OutputConfig>,
-    /// Sampling temperature, in the provider's native float range. Omits when
-    /// `None` (the session didn't set `--temperature`), letting the API default
-    /// (1.0). When set, the value is the provider's mapped float — a per-session
-    /// constant, like `model`, so it never toggles in-flight and stays out of the
-    /// cached prefix's way.
+    /// Sampling temperature, in the provider's native float range. Omitted when
+    /// `None` — the session set no `--temperature`, or the provider refuses
+    /// sampling parameters (the direct Anthropic connection, docs/transport.md) —
+    /// so the API's default (1.0) applies. When set, the value is the provider's
+    /// mapped float — a per-session constant, like `model`, so it never toggles
+    /// in-flight and stays out of the cached prefix's way.
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f64>,
     /// Which upstream serves the model (docs/transport.md). Serialized as

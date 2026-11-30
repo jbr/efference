@@ -3,6 +3,14 @@
 
 use super::*;
 
+/// The Messages API version the direct Anthropic connection is sent
+/// ([`Provider::anthropic_version`], docs/transport.md).
+const ANTHROPIC_DIRECT_VERSION: &str = "2026-10-21";
+
+/// The Messages API version every other Messages endpoint is sent
+/// ([`Provider::anthropic_version`], docs/transport.md).
+const MESSAGES_COMPAT_VERSION: &str = "2023-06-01";
+
 impl Provider {
     /// The endpoint this provider serves *turns* on, or `None` for one that
     /// serves no inference ([`Self::inference_dialect`]). A decision-model
@@ -83,6 +91,36 @@ impl Provider {
             Self::TypeSafe => Some(("TypeSafe-Danger-Zone-Long-Context", "true")),
             _ => None,
         }
+    }
+
+    /// The `anthropic-version` header this provider's requests carry, or `None` for a
+    /// provider that does not speak the Messages dialect (docs/transport.md).
+    ///
+    /// Chosen per provider, not per dialect. The direct Anthropic connection is sent
+    /// `2026-10-21`. OpenRouter's skin and a custom Messages endpoint keep `2023-06-01`:
+    /// a version's contract is Anthropic's, and a router or proxy that speaks the
+    /// dialect has not been shown to follow the newer one. A per-provider constant, so
+    /// no two requests of one process differ in it.
+    pub fn anthropic_version(&self) -> Option<&'static str> {
+        match self {
+            Self::Anthropic => Some(ANTHROPIC_DIRECT_VERSION),
+            Self::OpenRouter | Self::Custom(WireDialect::Messages) => Some(MESSAGES_COMPAT_VERSION),
+            Self::OpenAI
+            | Self::OpenAICodex
+            | Self::TypeSafe
+            | Self::Custom(
+                WireDialect::Responses | WireDialect::Completions | WireDialect::SystemOne,
+            ) => None,
+        }
+    }
+
+    /// Whether this provider's API refuses a request carrying a sampling parameter
+    /// (`temperature`, `top_p`, `top_k`) on every model (docs/transport.md). True for
+    /// the direct Anthropic connection, whose API version `2026-10-21` removed all
+    /// three: its requests leave the session's temperature out, and boot reports that
+    /// once rather than refusing the session.
+    pub fn refuses_sampling_parameters(&self) -> bool {
+        matches!(self, Self::Anthropic)
     }
 
     /// The auth header **name** this provider reads.

@@ -520,21 +520,17 @@ impl Client {
     }
 
     /// The authenticated POST every request starts from. The `anthropic-version`
-    /// header is part of the Messages dialect, not a provider identity, so it is sent with
-    /// only that dialect (docs/transport.md).
+    /// header is the provider's ([`Provider::anthropic_version`]): each Messages
+    /// endpoint is sent the version it is built against, and the other dialects none
+    /// (docs/transport.md).
     fn post(&self) -> Conn {
         let conn = self
             .endpoint
             .authorize(self.http.post(self.url()), self.endpoint.auth_value.get())
             .with_request_header("content-type", "application/json");
-        let conn = match self.dialect() {
-            WireDialect::Messages => {
-                conn.with_request_header("anthropic-version", ANTHROPIC_VERSION)
-            }
-            WireDialect::Responses | WireDialect::Completions => conn,
-            WireDialect::SystemOne => {
-                unreachable!("a client is only built on a provider that serves turns")
-            }
+        let conn = match self.endpoint.provider.anthropic_version() {
+            Some(version) => conn.with_request_header("anthropic-version", version),
+            None => conn,
         };
         let conn = self
             .endpoint
@@ -564,10 +560,14 @@ impl Client {
     }
 
     /// The session's `--temperature` in the provider's native float range, as in a
-    /// request body; `None` when the session set none.
+    /// request body; `None` when the session set none, or where the provider refuses
+    /// sampling parameters ([`Provider::refuses_sampling_parameters`], the direct
+    /// Anthropic connection, docs/transport.md).
     fn wire_temperature(&self) -> Option<f64> {
+        let provider = &self.endpoint.provider;
         self.temperature
-            .map(|t| self.endpoint.provider.map_temperature(t))
+            .filter(|_| !provider.refuses_sampling_parameters())
+            .map(|t| provider.map_temperature(t))
     }
 
     /// Pin which upstream serves this session (docs/transport.md). Applies to
@@ -610,7 +610,7 @@ impl Client {
 
     /// Set the session's sampling temperature (`--temperature`, in whole hundredths;
     /// docs/transport.md). `None` leaves it out of the request, so the API's default
-    /// applies.
+    /// applies; a provider that refuses sampling parameters is sent none either way.
     pub fn with_temperature(mut self, temperature: Option<u8>) -> Self {
         self.temperature = temperature;
         self
