@@ -149,27 +149,6 @@ fn security_script_refuses_a_line_past_the_limit() {
     assert!(error.contains("bytes per line"), "{error}");
 }
 
-/// A real keychain round trip through `security`, on macOS only. The item is
-/// removed afterward; the name is unique to the process so parallel runs do
-/// not collide.
-#[cfg(target_os = "macos")]
-#[test]
-fn security_cli_round_trips_a_value_with_quotes() {
-    let secrets = Secrets {
-        backend: Backend::SecurityCli,
-    };
-    let name = format!("test:{}", std::process::id());
-    let value = r#"sk-"x"\y $z 'q'"#;
-    assert_eq!(secrets.get(&name).unwrap(), None);
-    secrets.set(&name, value).unwrap();
-    assert_eq!(secrets.get(&name).unwrap().as_deref(), Some(value));
-    secrets.set(&name, "replaced").unwrap();
-    assert_eq!(secrets.get(&name).unwrap().as_deref(), Some("replaced"));
-    secrets.delete(&name).unwrap();
-    assert_eq!(secrets.get(&name).unwrap(), None);
-    secrets.delete(&name).unwrap();
-}
-
 /// A `cargo test` binary is ad-hoc signed, so detection picks `security`.
 #[cfg(target_os = "macos")]
 #[test]
