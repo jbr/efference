@@ -75,4 +75,5 @@ mod replay;
 mod retry;
 mod robustness;
 mod sidebar;
+mod theme_picker;
 mod transcript;

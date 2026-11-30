@@ -65,6 +65,74 @@ impl TuiConfig {
         Ok(config.tui.expand_home(home))
     }
 
+    /// Set `[tui] theme` in the user configuration under `home` and leave the rest of the file
+    /// as it was: comments, key order, the `#:schema` line and every other setting. A missing
+    /// file is created holding only the schema line and the `[tui]` table.
+    ///
+    /// Nothing is written unless the file parses as a user configuration both before and after
+    /// the edit, so a file that is already invalid is never replaced and the edit cannot produce
+    /// one. The write goes through a temp file and a rename, so a failure leaves the file with
+    /// the bytes it had. The error names the file.
+    pub fn save_theme(
+        home: &Path,
+        theme: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        use crate::config::config_schemas;
+        use toml_edit::{DocumentMut, Item, Table, Value};
+
+        let path = home.join(super::CONFIG_RELATIVE_PATH);
+        let existing = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(format!("could not read {}: {error}", path.display()).into()),
+        };
+        let fresh = existing.trim().is_empty();
+        let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
+        if !fresh {
+            super::InferenceConfig::from_toml(&existing).map_err(|e| failed(&e))?;
+        }
+        let mut doc: DocumentMut = existing.parse().map_err(|e| failed(&e))?;
+        if doc.get("tui").is_none() {
+            let mut table = Table::new();
+            if doc.is_empty() {
+                // A file of only comments keeps them as the document's trailing text, which
+                // renders after every table; moving it onto the table keeps it first.
+                table.decor_mut().set_prefix(doc.trailing().clone());
+                doc.set_trailing("");
+            }
+            doc.insert("tui", Item::Table(table));
+        }
+        let tui = doc["tui"]
+            .as_table_like_mut()
+            .ok_or_else(|| failed(&"[tui] is not a table"))?;
+        match tui.get_mut("theme") {
+            // Replacing the value in place keeps the comment written after it.
+            Some(Item::Value(old)) => {
+                let mut new = Value::from(theme);
+                *new.decor_mut() = old.decor().clone();
+                *old = new;
+            }
+            _ => {
+                tui.insert("theme", toml_edit::value(theme));
+            }
+        }
+        let body = config_schemas::keep_directives_first(&existing, doc.to_string());
+        let text = if fresh {
+            let directive = config_schemas::directive(config_schemas::USER);
+            format!("{directive}\n{body}")
+        } else {
+            body
+        };
+        super::InferenceConfig::from_toml(&text).map_err(|e| failed(&e))?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+        }
+        crate::config::write_atomically(&path, &text)
+            .map_err(|e| format!("could not write {}: {e}", path.display()))?;
+        Ok(())
+    }
+
     fn expand_home(mut self, home: &Path) -> Self {
         self.theme = self.theme.map(|theme| match theme.strip_prefix("~/") {
             Some(rest) => home.join(rest).display().to_string(),

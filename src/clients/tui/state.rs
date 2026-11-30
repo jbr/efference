@@ -636,6 +636,9 @@ pub(super) struct InteractiveState<'a> {
     pub render_context: RenderContext,
     pub theme: InteractiveTheme,
     pub current_theme_name: Option<String>,
+    /// The home directory whose user configuration the theme picker saves `[tui] theme` into
+    /// (docs/tui.md). `None` — no home directory — leaves the picker's choice for this window.
+    pub user_home: Option<std::path::PathBuf>,
 }
 
 impl<'a> InteractiveState<'a> {}

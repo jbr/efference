@@ -8,7 +8,12 @@ name or a `.tmTheme` path, `~/` expanded; "Catppuccin Frappe" when omitted), `im
 (below), and `frame-cost` (below). A TUI is drawn by more than one surface — the picker's
 attach, `--name`, a terminal island, setup's offer — and each reads the same table once at
 launch; a switch or a hand-off to another session keeps what was read. The host never
-reads it. `dev view` and `dev gallery` take
+reads it. The theme picker is the one
+writer: `Enter` sets `[tui] theme` through `TuiConfig::save_theme`, a format-preserving edit that
+keeps comments, the schema line and every other key, refuses a file that does not parse before
+and after the edit, and replaces the file atomically; `Esc` restores the previous theme and
+writes nothing. A failed save leaves the chosen theme active in that window and the
+status line shows that it was not saved. `dev view` and `dev gallery` take
 `--theme` and `--images` (and `gallery` `--frame-cost`), each overriding its key for one run.
 
 **Built-in themes** are baked into the binary by `build.rs` from the `.tmTheme` files under

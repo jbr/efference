@@ -154,6 +154,7 @@ impl<'a> InteractiveState<'a> {
             render_context,
             theme,
             current_theme_name,
+            user_home: None,
         }
     }
 

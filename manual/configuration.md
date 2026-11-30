@@ -237,13 +237,19 @@ images = "kitty"
 
 - **`theme`**: a built-in theme's name, or the path to a `.tmTheme` file. An unknown name
   lists the built-in ones when the terminal interface opens. The theme picker in the
-  terminal interface changes the theme until you quit; to keep one, set it here. The
-  default is `"Catppuccin Frappe"`.
+  terminal interface (`t`, or `theme` in the control strip) previews each theme as you move
+  through the list. `Enter` keeps the one you chose and writes it to `theme` here, leaving the
+  rest of the file as it was — comments, the `#:schema` line, and every other setting — and the
+  next terminal interface you open uses it. `Esc` puts back the theme you had and writes
+  nothing. If the file cannot be saved — it does not parse, it cannot be written, or there is no
+  home directory — the chosen theme stays in effect in that window, the status line shows that it was
+  not saved, and the file is not touched. A theme written as a path to a `.tmTheme` file is
+  replaced by the chosen name. The default is `"Catppuccin Frappe"`.
 - **`images`**: how images in tool results are drawn. With `"auto"`, the default, the terminal interface asks the
   terminal. Inside tmux, which hides the terminal from that question, `"kitty"` or
   `"iterm2"` names the terminal's image protocol. `"off"` shows each image as a one-line
   reference.
-<!-- src: src/config/user_config/tui.rs::TuiConfig (theme, expand_home); src/clients/tui/keyboard.rs (ThemePicker: Enter closes the picker, writes nothing); src/config/user_config/tui.rs::ImageMode -->
+<!-- src: src/config/user_config/tui.rs::TuiConfig (theme, expand_home); src/clients/tui/keyboard/composing.rs::handle_theme_picker_key (Enter saves); src/config/user_config/tui.rs::TuiConfig::save_theme; src/config/user_config/tui.rs::ImageMode -->
 
 ## Editor support
 

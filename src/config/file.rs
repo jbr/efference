@@ -185,7 +185,7 @@ static NEXT_TEMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 /// permission bits are preserved, which a plain create does not do (the umask would apply). A
 /// hardlinked config keeps its other links on the old bytes, because the rename replaces one
 /// directory entry; a config file with other hardlinks is not a shape the session supports.
-fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 

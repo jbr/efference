@@ -9,10 +9,31 @@ use ratatui::{Terminal, prelude::Backend};
 use super::{InteractiveState, UiMode};
 use crate::clients::tui::composer::ComposerAction;
 use crate::clients::tui::render_context::RenderContext;
+use crate::config::user_config::TuiConfig;
 
 impl<'a> InteractiveState<'a> {
+    /// Write `theme_name` as `[tui] theme` in the user configuration, the file a fresh terminal
+    /// interface reads it from. Nothing else in the file changes (docs/tui.md).
+    fn save_theme(&self, theme_name: &str) -> Result<(), String> {
+        let home = self
+            .user_home
+            .as_deref()
+            .ok_or("there is no home directory to hold the user configuration")?;
+        TuiConfig::save_theme(home, theme_name).map_err(|error| {
+            // A parse error spans several lines of excerpt; the status line takes the first
+            // (where) and the last (what).
+            let text = error.to_string();
+            let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+            let first = lines.next().unwrap_or_default();
+            match lines.next_back() {
+                Some(last) => format!("{first} — {last}"),
+                None => first.to_string(),
+            }
+        })
+    }
+
     /// Keys in the theme picker: `↑`/`↓` (and `k`/`j`) step through the themes and apply the one
-    /// landed on, `⏎` keeps it.
+    /// landed on, `⏎` saves it to the user configuration.
     pub(super) fn handle_theme_picker_key(&mut self, key: KeyEvent) {
         let UiMode::ThemePicker {
             ref mut selected_index,
@@ -42,7 +63,13 @@ impl<'a> InteractiveState<'a> {
                     .clone()
                     .unwrap_or_else(|| "default".into());
                 self.ui_mode = UiMode::Normal;
-                self.ui.debug_message = format!("Theme saved: {theme_name}").into();
+                self.ui.debug_message = match self.save_theme(&theme_name) {
+                    Ok(()) => format!("Theme saved: {theme_name}"),
+                    Err(error) => format!(
+                        "Theme {theme_name} is active in this window but was not saved: {error}"
+                    ),
+                }
+                .into();
             }
             _ => {}
         }

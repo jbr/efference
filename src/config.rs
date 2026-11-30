@@ -450,6 +450,7 @@ mod raw;
 mod tools;
 
 pub use edit::diff_changes;
+pub(crate) use file::write_atomically;
 pub use file::{ConfigFile, Refreshed};
 pub use load::{ConfigSource, LoadError, LoadedConfig, load, load_in};
 pub(crate) use raw::RawConfig;
