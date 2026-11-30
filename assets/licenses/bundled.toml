@@ -171,3 +171,1366 @@ path = "licenses/sublime-packages.txt"
 license = "Sublime Text Packages, MIT"
 license-file = "licenses/sublime-packages.txt"
 source = "https://github.com/sublimehq/Packages/tree/fa6b8629c95041bf262d4c1dab95c456a0530122"
+
+# --- bundled inside the vendored builds: written by scripts/bundled-licenses.py ---
+# Do not edit between the markers: `scripts/bundled-licenses.py` rewrites this region
+# from each release's own source map, and `assets/artifact-libs/README.md` records how.
+# Each `license-file` names the text that release ships, copied verbatim.
+
+# The packages Chart.js's published build bundles:
+
+[[bundle]]
+library = "Chart.js"
+package = "@kurkle/color"
+version = "0.3.2"
+license = "MIT"
+license-file = "licenses/bundles/@kurkle+color@0.3.2.txt"
+source = "https://github.com/kurkle/color"
+
+
+# The packages D3's published build bundles:
+
+[[bundle]]
+library = "D3"
+package = "d3-array"
+version = "3.2.4"
+license = "ISC"
+license-file = "licenses/bundles/d3-array@3.2.4.txt"
+source = "https://github.com/d3/d3-array"
+
+[[bundle]]
+library = "D3"
+package = "d3-axis"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-axis@3.0.0.txt"
+source = "https://github.com/d3/d3-axis"
+
+[[bundle]]
+library = "D3"
+package = "d3-brush"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-brush@3.0.0.txt"
+source = "https://github.com/d3/d3-brush"
+
+[[bundle]]
+library = "D3"
+package = "d3-chord"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-chord@3.0.1.txt"
+source = "https://github.com/d3/d3-chord"
+
+[[bundle]]
+library = "D3"
+package = "d3-color"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-color@3.1.0.txt"
+source = "https://github.com/d3/d3-color"
+
+[[bundle]]
+library = "D3"
+package = "d3-contour"
+version = "4.0.2"
+license = "ISC"
+license-file = "licenses/bundles/d3-contour@4.0.2.txt"
+source = "https://github.com/d3/d3-contour"
+
+[[bundle]]
+library = "D3"
+package = "d3-delaunay"
+version = "6.0.4"
+license = "ISC"
+license-file = "licenses/bundles/d3-delaunay@6.0.4.txt"
+source = "https://github.com/d3/d3-delaunay"
+
+[[bundle]]
+library = "D3"
+package = "d3-dispatch"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-dispatch@3.0.1.txt"
+source = "https://github.com/d3/d3-dispatch"
+
+[[bundle]]
+library = "D3"
+package = "d3-drag"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-drag@3.0.0.txt"
+source = "https://github.com/d3/d3-drag"
+
+[[bundle]]
+library = "D3"
+package = "d3-dsv"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-dsv@3.0.1.txt"
+source = "https://github.com/d3/d3-dsv"
+
+[[bundle]]
+library = "D3"
+package = "d3-ease"
+version = "3.0.1"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/d3-ease@3.0.1.txt"
+source = "https://github.com/d3/d3-ease"
+
+[[bundle]]
+library = "D3"
+package = "d3-fetch"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-fetch@3.0.1.txt"
+source = "https://github.com/d3/d3-fetch"
+
+[[bundle]]
+library = "D3"
+package = "d3-force"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-force@3.0.0.txt"
+source = "https://github.com/d3/d3-force"
+
+[[bundle]]
+library = "D3"
+package = "d3-format"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-format@3.1.0.txt"
+source = "https://github.com/d3/d3-format"
+
+[[bundle]]
+library = "D3"
+package = "d3-geo"
+version = "3.1.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-geo@3.1.1.txt"
+source = "https://github.com/d3/d3-geo"
+
+[[bundle]]
+library = "D3"
+package = "d3-hierarchy"
+version = "3.1.2"
+license = "ISC"
+license-file = "licenses/bundles/d3-hierarchy@3.1.2.txt"
+source = "https://github.com/d3/d3-hierarchy"
+
+[[bundle]]
+library = "D3"
+package = "d3-interpolate"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-interpolate@3.0.1.txt"
+source = "https://github.com/d3/d3-interpolate"
+
+[[bundle]]
+library = "D3"
+package = "d3-path"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-path@3.1.0.txt"
+source = "https://github.com/d3/d3-path"
+
+[[bundle]]
+library = "D3"
+package = "d3-polygon"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-polygon@3.0.1.txt"
+source = "https://github.com/d3/d3-polygon"
+
+[[bundle]]
+library = "D3"
+package = "d3-quadtree"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-quadtree@3.0.1.txt"
+source = "https://github.com/d3/d3-quadtree"
+
+[[bundle]]
+library = "D3"
+package = "d3-random"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-random@3.0.1.txt"
+source = "https://github.com/d3/d3-random"
+
+[[bundle]]
+library = "D3"
+package = "d3-scale"
+version = "4.0.2"
+license = "ISC"
+license-file = "licenses/bundles/d3-scale@4.0.2.txt"
+source = "https://github.com/d3/d3-scale"
+
+[[bundle]]
+library = "D3"
+package = "d3-scale-chromatic"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-scale-chromatic@3.1.0.txt"
+source = "https://github.com/d3/d3-scale-chromatic"
+
+[[bundle]]
+library = "D3"
+package = "d3-selection"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-selection@3.0.0.txt"
+source = "https://github.com/d3/d3-selection"
+
+[[bundle]]
+library = "D3"
+package = "d3-shape"
+version = "3.2.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-shape@3.2.0.txt"
+source = "https://github.com/d3/d3-shape"
+
+[[bundle]]
+library = "D3"
+package = "d3-time"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-time@3.1.0.txt"
+source = "https://github.com/d3/d3-time"
+
+[[bundle]]
+library = "D3"
+package = "d3-time-format"
+version = "4.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-time-format@4.1.0.txt"
+source = "https://github.com/d3/d3-time-format"
+
+[[bundle]]
+library = "D3"
+package = "d3-timer"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-timer@3.0.1.txt"
+source = "https://github.com/d3/d3-timer"
+
+[[bundle]]
+library = "D3"
+package = "d3-transition"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-transition@3.0.1.txt"
+source = "https://github.com/d3/d3-transition"
+
+[[bundle]]
+library = "D3"
+package = "d3-zoom"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-zoom@3.0.0.txt"
+source = "https://github.com/d3/d3-zoom"
+
+[[bundle]]
+library = "D3"
+package = "delaunator"
+version = "5.0.1"
+license = "ISC"
+license-file = "licenses/bundles/delaunator@5.0.1.txt"
+source = "https://github.com/mapbox/delaunator"
+
+[[bundle]]
+library = "D3"
+package = "internmap"
+version = "2.0.3"
+license = "ISC"
+license-file = "licenses/bundles/internmap@2.0.3.txt"
+source = "https://github.com/mbostock/internmap"
+
+[[bundle]]
+library = "D3"
+package = "robust-predicates"
+version = "3.0.2"
+license = "Unlicense"
+license-file = "licenses/bundles/robust-predicates@3.0.2.txt"
+source = "https://github.com/mourner/robust-predicates"
+
+
+# The packages Mermaid's published build bundles:
+
+[[bundle]]
+library = "Mermaid"
+package = "@braintree/sanitize-url"
+version = "7.1.0"
+license = "MIT"
+license-file = "licenses/bundles/@braintree+sanitize-url@7.1.0.txt"
+source = "https://github.com/braintree/sanitize-url"
+
+[[bundle]]
+library = "Mermaid"
+package = "@chevrotain/cst-dts-gen"
+version = "11.0.3"
+license = "Apache-2.0"
+license-file = "licenses/bundles/@chevrotain+cst-dts-gen@11.0.3.txt"
+source = "git://github.com/Chevrotain/chevrotain"
+
+[[bundle]]
+library = "Mermaid"
+package = "@chevrotain/gast"
+version = "11.0.3"
+license = "Apache-2.0"
+license-file = "licenses/bundles/@chevrotain+gast@11.0.3.txt"
+source = "git://github.com/Chevrotain/chevrotain"
+
+[[bundle]]
+library = "Mermaid"
+package = "@chevrotain/regexp-to-ast"
+version = "11.0.3"
+license = "Apache-2.0"
+license-file = "licenses/bundles/@chevrotain+regexp-to-ast@11.0.3.txt"
+source = "git://github.com/Chevrotain/chevrotain"
+
+[[bundle]]
+library = "Mermaid"
+package = "@chevrotain/utils"
+version = "11.0.3"
+license = "Apache-2.0"
+license-file = "licenses/bundles/@chevrotain+utils@11.0.3.txt"
+source = "git://github.com/Chevrotain/chevrotain"
+
+[[bundle]]
+library = "Mermaid"
+package = "@iconify/utils"
+version = "2.1.33"
+license = "MIT"
+license-file = "licenses/bundles/@iconify+utils@2.1.33.txt"
+source = "https://github.com/iconify/iconify"
+
+[[bundle]]
+library = "Mermaid"
+package = "chevrotain"
+version = "11.0.3"
+license = "Apache-2.0"
+license-file = "licenses/bundles/chevrotain@11.0.3.txt"
+source = "git://github.com/Chevrotain/chevrotain"
+
+[[bundle]]
+library = "Mermaid"
+package = "chevrotain-allstar"
+version = "0.3.1"
+license = "MIT"
+license-file = "licenses/bundles/chevrotain-allstar@0.3.1.txt"
+source = "https://github.com/langium/chevrotain-allstar"
+
+[[bundle]]
+library = "Mermaid"
+package = "cose-base"
+version = "1.0.3"
+license = "MIT"
+license-file = "licenses/bundles/cose-base@1.0.3.txt"
+source = "https://github.com/iVis-at-Bilkent/cose-base"
+
+[[bundle]]
+library = "Mermaid"
+package = "cose-base"
+version = "2.2.0"
+license = "MIT"
+license-file = "licenses/bundles/cose-base@2.2.0.txt"
+source = "https://github.com/iVis-at-Bilkent/cose-base"
+
+[[bundle]]
+library = "Mermaid"
+package = "cytoscape"
+version = "3.30.2"
+license = "MIT"
+license-file = "licenses/bundles/cytoscape@3.30.2.txt"
+source = "https://github.com/cytoscape/cytoscape.js"
+
+[[bundle]]
+library = "Mermaid"
+package = "cytoscape-cose-bilkent"
+version = "4.1.0"
+license = "MIT"
+license-file = "licenses/bundles/cytoscape-cose-bilkent@4.1.0.txt"
+source = "https://github.com/cytoscape/cytoscape.js-cose-bilkent"
+
+[[bundle]]
+library = "Mermaid"
+package = "cytoscape-fcose"
+version = "2.2.0"
+license = "MIT"
+license-file = "licenses/bundles/cytoscape-fcose@2.2.0.txt"
+source = "https://github.com/iVis-at-Bilkent/cytoscape.js-fcose"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3"
+version = "7.9.0"
+license = "ISC"
+license-file = "licenses/bundles/d3@7.9.0.txt"
+source = "https://github.com/d3/d3"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-array"
+version = "2.12.1"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/d3-array@2.12.1.txt"
+source = "https://github.com/d3/d3-array"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-array"
+version = "3.2.4"
+license = "ISC"
+license-file = "licenses/bundles/d3-array@3.2.4.txt"
+source = "https://github.com/d3/d3-array"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-axis"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-axis@3.0.0.txt"
+source = "https://github.com/d3/d3-axis"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-brush"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-brush@3.0.0.txt"
+source = "https://github.com/d3/d3-brush"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-chord"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-chord@3.0.1.txt"
+source = "https://github.com/d3/d3-chord"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-color"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-color@3.1.0.txt"
+source = "https://github.com/d3/d3-color"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-contour"
+version = "4.0.2"
+license = "ISC"
+license-file = "licenses/bundles/d3-contour@4.0.2.txt"
+source = "https://github.com/d3/d3-contour"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-delaunay"
+version = "6.0.4"
+license = "ISC"
+license-file = "licenses/bundles/d3-delaunay@6.0.4.txt"
+source = "https://github.com/d3/d3-delaunay"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-dispatch"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-dispatch@3.0.1.txt"
+source = "https://github.com/d3/d3-dispatch"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-drag"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-drag@3.0.0.txt"
+source = "https://github.com/d3/d3-drag"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-dsv"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-dsv@3.0.1.txt"
+source = "https://github.com/d3/d3-dsv"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-ease"
+version = "3.0.1"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/d3-ease@3.0.1.txt"
+source = "https://github.com/d3/d3-ease"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-fetch"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-fetch@3.0.1.txt"
+source = "https://github.com/d3/d3-fetch"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-force"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-force@3.0.0.txt"
+source = "https://github.com/d3/d3-force"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-format"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-format@3.1.0.txt"
+source = "https://github.com/d3/d3-format"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-geo"
+version = "3.1.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-geo@3.1.1.txt"
+source = "https://github.com/d3/d3-geo"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-hierarchy"
+version = "3.1.2"
+license = "ISC"
+license-file = "licenses/bundles/d3-hierarchy@3.1.2.txt"
+source = "https://github.com/d3/d3-hierarchy"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-interpolate"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-interpolate@3.0.1.txt"
+source = "https://github.com/d3/d3-interpolate"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-path"
+version = "1.0.9"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/d3-path@1.0.9.txt"
+source = "https://github.com/d3/d3-path"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-path"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-path@3.1.0.txt"
+source = "https://github.com/d3/d3-path"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-polygon"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-polygon@3.0.1.txt"
+source = "https://github.com/d3/d3-polygon"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-quadtree"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-quadtree@3.0.1.txt"
+source = "https://github.com/d3/d3-quadtree"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-random"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-random@3.0.1.txt"
+source = "https://github.com/d3/d3-random"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-sankey"
+version = "0.12.3"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/d3-sankey@0.12.3.txt"
+source = "https://github.com/d3/d3-sankey"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-scale"
+version = "4.0.2"
+license = "ISC"
+license-file = "licenses/bundles/d3-scale@4.0.2.txt"
+source = "https://github.com/d3/d3-scale"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-scale-chromatic"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-scale-chromatic@3.1.0.txt"
+source = "https://github.com/d3/d3-scale-chromatic"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-selection"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-selection@3.0.0.txt"
+source = "https://github.com/d3/d3-selection"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-shape"
+version = "1.3.7"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/d3-shape@1.3.7.txt"
+source = "https://github.com/d3/d3-shape"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-shape"
+version = "3.2.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-shape@3.2.0.txt"
+source = "https://github.com/d3/d3-shape"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-time"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-time@3.1.0.txt"
+source = "https://github.com/d3/d3-time"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-time-format"
+version = "4.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-time-format@4.1.0.txt"
+source = "https://github.com/d3/d3-time-format"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-timer"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-timer@3.0.1.txt"
+source = "https://github.com/d3/d3-timer"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-transition"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-transition@3.0.1.txt"
+source = "https://github.com/d3/d3-transition"
+
+[[bundle]]
+library = "Mermaid"
+package = "d3-zoom"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-zoom@3.0.0.txt"
+source = "https://github.com/d3/d3-zoom"
+
+[[bundle]]
+library = "Mermaid"
+package = "dagre-d3-es"
+version = "7.0.11"
+license = "MIT"
+license-file = "licenses/bundles/dagre-d3-es@7.0.11.txt"
+source = "https://github.com/tbo47/dagre-es"
+
+[[bundle]]
+library = "Mermaid"
+package = "dayjs"
+version = "1.11.13"
+license = "MIT"
+license-file = "licenses/bundles/dayjs@1.11.13.txt"
+source = "https://github.com/iamkun/dayjs"
+
+[[bundle]]
+library = "Mermaid"
+package = "debug"
+version = "4.3.7"
+license = "MIT"
+license-file = "licenses/bundles/debug@4.3.7.txt"
+source = "git://github.com/debug-js/debug"
+
+[[bundle]]
+library = "Mermaid"
+package = "dompurify"
+version = "3.2.1"
+license = "Apache-2.0 (selected from (MPL-2.0 OR Apache-2.0))"
+license-file = "licenses/bundles/dompurify@3.2.1.txt"
+source = "git://github.com/cure53/DOMPurify"
+
+[[bundle]]
+library = "Mermaid"
+package = "internmap"
+version = "2.0.3"
+license = "ISC"
+license-file = "licenses/bundles/internmap@2.0.3.txt"
+source = "https://github.com/mbostock/internmap"
+
+[[bundle]]
+library = "Mermaid"
+package = "js-yaml"
+version = "4.1.0"
+license = "MIT"
+license-file = "licenses/bundles/js-yaml@4.1.0.txt"
+source = "nodeca/js-yaml"
+
+[[bundle]]
+library = "Mermaid"
+package = "katex"
+version = "0.16.11"
+license = "MIT"
+license-file = "licenses/bundles/katex@0.16.11.txt"
+source = "https://github.com/KaTeX/KaTeX"
+
+[[bundle]]
+library = "Mermaid"
+package = "khroma"
+version = "2.1.0"
+license = "MIT"
+license-file = "licenses/bundles/khroma@2.1.0.txt"
+source = "github:fabiospampinato/khroma"
+
+[[bundle]]
+library = "Mermaid"
+package = "langium"
+version = "3.0.0"
+license = "MIT"
+license-file = "licenses/bundles/langium@3.0.0.txt"
+source = "https://github.com/eclipse-langium/langium"
+
+[[bundle]]
+library = "Mermaid"
+package = "layout-base"
+version = "1.0.2"
+license = "MIT"
+license-file = "licenses/bundles/layout-base@1.0.2.txt"
+source = "https://github.com/iVis-at-Bilkent/layout-base"
+
+[[bundle]]
+library = "Mermaid"
+package = "layout-base"
+version = "2.0.1"
+license = "MIT"
+license-file = "licenses/bundles/layout-base@2.0.1.txt"
+source = "https://github.com/iVis-at-Bilkent/layout-base"
+
+[[bundle]]
+library = "Mermaid"
+package = "lodash-es"
+version = "4.17.21"
+license = "MIT"
+license-file = "licenses/bundles/lodash-es@4.17.21.txt"
+source = "lodash/lodash"
+
+[[bundle]]
+library = "Mermaid"
+package = "marked"
+version = "13.0.3"
+license = "MIT"
+license-file = "licenses/bundles/marked@13.0.3.txt"
+source = "git://github.com/markedjs/marked"
+
+[[bundle]]
+library = "Mermaid"
+package = "ms"
+version = "2.1.3"
+license = "MIT"
+license-file = "licenses/bundles/ms@2.1.3.txt"
+source = "vercel/ms"
+
+[[bundle]]
+library = "Mermaid"
+package = "path-browserify"
+version = "1.0.1"
+license = "MIT"
+license-file = "licenses/bundles/path-browserify@1.0.1.txt"
+source = "git://github.com/browserify/path-browserify"
+# bundled inside vscode-uri, which ships it prebuilt
+
+[[bundle]]
+library = "Mermaid"
+package = "roughjs"
+version = "4.6.6"
+license = "MIT"
+license-file = "licenses/bundles/roughjs@4.6.6.txt"
+source = "https://github.com/pshihn/rough"
+
+[[bundle]]
+library = "Mermaid"
+package = "stylis"
+version = "4.3.4"
+license = "MIT"
+license-file = "licenses/bundles/stylis@4.3.4.txt"
+source = "https://github.com/thysultan/stylis.js"
+
+[[bundle]]
+library = "Mermaid"
+package = "ts-dedent"
+version = "2.2.0"
+license = "MIT"
+license-file = "licenses/bundles/ts-dedent@2.2.0.txt"
+source = "https://github.com/tamino-martinius/node-ts-dedent"
+
+[[bundle]]
+library = "Mermaid"
+package = "uuid"
+version = "9.0.1"
+license = "MIT"
+license-file = "licenses/bundles/uuid@9.0.1.txt"
+source = "https://github.com/uuidjs/uuid"
+
+[[bundle]]
+library = "Mermaid"
+package = "vscode-jsonrpc"
+version = "8.2.0"
+license = "MIT"
+license-file = "licenses/bundles/vscode-jsonrpc@8.2.0.txt"
+source = "https://github.com/Microsoft/vscode-languageserver-node"
+
+[[bundle]]
+library = "Mermaid"
+package = "vscode-languageserver-textdocument"
+version = "1.0.12"
+license = "MIT"
+license-file = "licenses/bundles/vscode-languageserver-textdocument@1.0.12.txt"
+source = "https://github.com/Microsoft/vscode-languageserver-node"
+
+[[bundle]]
+library = "Mermaid"
+package = "vscode-languageserver-types"
+version = "3.17.5"
+license = "MIT"
+license-file = "licenses/bundles/vscode-languageserver-types@3.17.5.txt"
+source = "https://github.com/Microsoft/vscode-languageserver-node"
+
+[[bundle]]
+library = "Mermaid"
+package = "vscode-uri"
+version = "3.0.8"
+license = "MIT"
+license-file = "licenses/bundles/vscode-uri@3.0.8.txt"
+source = "https://github.com/microsoft/vscode-uri"
+
+
+# The packages Vega's published build bundles:
+
+[[bundle]]
+library = "Vega"
+package = "vega-canvas"
+version = "1.2.7"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-canvas@1.2.7.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-canvas"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-crossfilter"
+version = "4.1.4"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-crossfilter@4.1.4.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-crossfilter"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-dataflow"
+version = "5.7.8"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-dataflow@5.7.8.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-dataflow"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-encode"
+version = "4.10.3"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-encode@4.10.3.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-encode"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-event-selector"
+version = "3.0.1"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-event-selector@3.0.1.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-event-selector"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-expression"
+version = "5.2.1"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-expression@5.2.1.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-expression"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-force"
+version = "4.2.3"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-force@4.2.3.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-force"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-format"
+version = "1.1.4"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-format@1.1.4.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-format"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-functions"
+version = "5.18.1"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-functions@5.18.1.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-functions"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-geo"
+version = "4.4.4"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-geo@4.4.4.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-geo"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-hierarchy"
+version = "4.1.4"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-hierarchy@4.1.4.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-hierarchy"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-label"
+version = "1.3.2"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-label@1.3.2.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-label"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-loader"
+version = "4.5.4"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-loader@4.5.4.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-loader"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-parser"
+version = "6.6.1"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-parser@6.6.1.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-parser"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-projection"
+version = "1.6.3"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-projection@1.6.3.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-projection"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-regression"
+version = "1.3.2"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-regression@1.3.2.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-regression"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-runtime"
+version = "6.2.2"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-runtime@6.2.2.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-runtime"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-scale"
+version = "7.4.3"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-scale@7.4.3.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-scale"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-scenegraph"
+version = "4.13.2"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-scenegraph@4.13.2.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-scenegraph"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-selections"
+version = "5.6.1"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-selections@5.6.1.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-selections"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-statistics"
+version = "1.9.0"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-statistics@1.9.0.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-statistics"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-time"
+version = "2.1.4"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-time@2.1.4.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-time"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-transforms"
+version = "4.12.2"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-transforms@4.12.2.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-transforms"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-util"
+version = "1.17.4"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-util@1.17.4.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-util"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-view"
+version = "5.16.1"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-view@5.16.1.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-view"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-view-transforms"
+version = "4.6.2"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-view-transforms@4.6.2.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-view-transforms"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-voronoi"
+version = "4.2.5"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-voronoi@4.2.5.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-voronoi"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "vega-wordcloud"
+version = "4.1.7"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-wordcloud@4.1.7.txt"
+source = "https://github.com/vega/vega/tree/v5.33.1/packages/vega-wordcloud"
+# from the Vega v5.33.1 workspace, not npm build bytes
+
+[[bundle]]
+library = "Vega"
+package = "d3-array"
+version = "3.2.4"
+license = "ISC"
+license-file = "licenses/bundles/d3-array@3.2.4.txt"
+source = "https://github.com/d3/d3-array"
+
+[[bundle]]
+library = "Vega"
+package = "d3-color"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-color@3.1.0.txt"
+source = "https://github.com/d3/d3-color"
+
+[[bundle]]
+library = "Vega"
+package = "d3-delaunay"
+version = "6.0.4"
+license = "ISC"
+license-file = "licenses/bundles/d3-delaunay@6.0.4.txt"
+source = "https://github.com/d3/d3-delaunay"
+
+[[bundle]]
+library = "Vega"
+package = "d3-dispatch"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-dispatch@3.0.1.txt"
+source = "https://github.com/d3/d3-dispatch"
+
+[[bundle]]
+library = "Vega"
+package = "d3-dsv"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-dsv@3.0.1.txt"
+source = "https://github.com/d3/d3-dsv"
+
+[[bundle]]
+library = "Vega"
+package = "d3-force"
+version = "3.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-force@3.0.0.txt"
+source = "https://github.com/d3/d3-force"
+
+[[bundle]]
+library = "Vega"
+package = "d3-format"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-format@3.1.0.txt"
+source = "https://github.com/d3/d3-format"
+
+[[bundle]]
+library = "Vega"
+package = "d3-geo"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-geo@3.1.0.txt"
+source = "https://github.com/d3/d3-geo"
+
+[[bundle]]
+library = "Vega"
+package = "d3-geo-projection"
+version = "4.0.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-geo-projection@4.0.0.txt"
+source = "https://github.com/d3/d3-geo-projection"
+
+[[bundle]]
+library = "Vega"
+package = "d3-hierarchy"
+version = "3.1.2"
+license = "ISC"
+license-file = "licenses/bundles/d3-hierarchy@3.1.2.txt"
+source = "https://github.com/d3/d3-hierarchy"
+
+[[bundle]]
+library = "Vega"
+package = "d3-interpolate"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-interpolate@3.0.1.txt"
+source = "https://github.com/d3/d3-interpolate"
+
+[[bundle]]
+library = "Vega"
+package = "d3-path"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-path@3.1.0.txt"
+source = "https://github.com/d3/d3-path"
+
+[[bundle]]
+library = "Vega"
+package = "d3-quadtree"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-quadtree@3.0.1.txt"
+source = "https://github.com/d3/d3-quadtree"
+
+[[bundle]]
+library = "Vega"
+package = "d3-scale"
+version = "4.0.2"
+license = "ISC"
+license-file = "licenses/bundles/d3-scale@4.0.2.txt"
+source = "https://github.com/d3/d3-scale"
+
+[[bundle]]
+library = "Vega"
+package = "d3-scale-chromatic"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-scale-chromatic@3.1.0.txt"
+source = "https://github.com/d3/d3-scale-chromatic"
+
+[[bundle]]
+library = "Vega"
+package = "d3-shape"
+version = "3.2.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-shape@3.2.0.txt"
+source = "https://github.com/d3/d3-shape"
+
+[[bundle]]
+library = "Vega"
+package = "d3-time"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-time@3.1.0.txt"
+source = "https://github.com/d3/d3-time"
+
+[[bundle]]
+library = "Vega"
+package = "d3-time-format"
+version = "4.1.0"
+license = "ISC"
+license-file = "licenses/bundles/d3-time-format@4.1.0.txt"
+source = "https://github.com/d3/d3-time-format"
+
+[[bundle]]
+library = "Vega"
+package = "d3-timer"
+version = "3.0.1"
+license = "ISC"
+license-file = "licenses/bundles/d3-timer@3.0.1.txt"
+source = "https://github.com/d3/d3-timer"
+
+[[bundle]]
+library = "Vega"
+package = "delaunator"
+version = "5.0.0"
+license = "ISC"
+license-file = "licenses/bundles/delaunator@5.0.0.txt"
+source = "https://github.com/mapbox/delaunator"
+
+[[bundle]]
+library = "Vega"
+package = "internmap"
+version = "2.0.3"
+license = "ISC"
+license-file = "licenses/bundles/internmap@2.0.3.txt"
+source = "https://github.com/mbostock/internmap"
+
+[[bundle]]
+library = "Vega"
+package = "robust-predicates"
+version = "3.0.1"
+license = "Unlicense"
+license-file = "licenses/bundles/robust-predicates@3.0.1.txt"
+source = "https://github.com/mourner/robust-predicates"
+
+[[bundle]]
+library = "Vega"
+package = "topojson-client"
+version = "3.1.0"
+license = "ISC"
+license-file = "licenses/bundles/topojson-client@3.1.0.txt"
+source = "https://github.com/topojson/topojson-client"
+
+
+# The packages Vega-Embed's published build bundles:
+
+[[bundle]]
+library = "Vega-Embed"
+package = "fast-json-patch"
+version = "3.1.1"
+license = "MIT"
+license-file = "licenses/bundles/fast-json-patch@3.1.1.txt"
+source = "git://github.com/Starcounter-Jack/JSON-Patch"
+
+[[bundle]]
+library = "Vega-Embed"
+package = "json-stringify-pretty-compact"
+version = "4.0.0"
+license = "MIT"
+license-file = "licenses/bundles/json-stringify-pretty-compact@4.0.0.txt"
+source = "lydell/json-stringify-pretty-compact"
+
+[[bundle]]
+library = "Vega-Embed"
+package = "semver"
+version = "7.6.3"
+license = "ISC"
+license-file = "licenses/bundles/semver@7.6.3.txt"
+source = "https://github.com/npm/node-semver"
+
+[[bundle]]
+library = "Vega-Embed"
+package = "vega-interpreter"
+version = "1.0.5"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-interpreter@1.0.5.txt"
+source = "vega/vega"
+
+[[bundle]]
+library = "Vega-Embed"
+package = "vega-schema-url-parser"
+version = "2.2.0"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-schema-url-parser@2.2.0.txt"
+source = "git@github.com:vega/schema"
+
+[[bundle]]
+library = "Vega-Embed"
+package = "vega-themes"
+version = "2.15.0"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-themes@2.15.0.txt"
+source = "https://github.com/vega/vega-themes"
+
+[[bundle]]
+library = "Vega-Embed"
+package = "vega-tooltip"
+version = "0.35.2"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-tooltip@0.35.2.txt"
+source = "https://github.com/vega/vega-tooltip"
+
+[[bundle]]
+library = "Vega-Embed"
+package = "vega-util"
+version = "1.17.2"
+license = "BSD-3-Clause"
+license-file = "licenses/bundles/vega-util@1.17.2.txt"
+source = "vega/vega"
+
+
+# --- end of the generated bundled entries ---

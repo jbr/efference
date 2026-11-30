@@ -217,6 +217,7 @@ def bundled_part():
     manifest = tomllib.loads((HERE / "bundled.toml").read_text(encoding="utf-8"))
     sections = [
         ("library", "The libraries an artifact loads by name:"),
+        ("bundle", "The packages bundled inside those libraries:"),
         ("theme", "The terminal client's themes:"),
         ("data", "Data a crate contains that was built from another project:"),
     ]
@@ -233,17 +234,21 @@ def bundled_part():
         entries = [entry for entry in manifest.get(kind, []) if not entry.get("own")]
         rows = []
         for entry in entries:
-            label = " ".join(filter(None, [entry["name"], entry.get("version")]))
+            if kind == "bundle":
+                label = f"{entry['package']} {entry['version']} (in {entry['library']})"
+            else:
+                label = " ".join(filter(None, [entry["name"], entry.get("version")]))
             rows.append((label, entry["license"], entry["source"]))
             path = ASSETS / entry["license-file"]
             if not path.is_file():
-                fail(f"{entry['name']}: no licence file at {path}")
+                fail(f"{label}: no licence file at {path}")
             text = normalized(path.read_text(encoding="utf-8"))
             blocks.setdefault(text, {"ids": [], "labels": []})
             if entry["license"] not in blocks[text]["ids"]:
                 blocks[text]["ids"].append(entry["license"])
             blocks[text]["labels"].append(label)
-        out += [title, "", index(rows), ""]
+        if rows:
+            out += [title, "", index(rows), ""]
     for text, entry in blocks.items():
         out.append(block(listed(f"{', '.join(entry['ids'])}:", entry["labels"]), text))
     return "\n".join(out)

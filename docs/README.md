@@ -363,7 +363,9 @@ beside the binary in each release archive by `include` in `dist-workspace.toml`
   them from, then the OFL texts under `web/public/fonts`. The script runs the web
   build and copies the file in.
 - **Built into the binary** — `assets/licenses/bundled.toml` lists each
-  artifact library, theme and piece of data with its licence file. syntect's syntax
+  artifact library, its bundled packages, and each theme and piece of data with its licence
+  file. The library upgrade steps in [`assets/artifact-libs/README.md`](../assets/artifact-libs/README.md)
+  cover the separate audit of published JavaScript builds and their licence texts. syntect's syntax
   definitions are built from Sublime Text's Packages repository, whose licence and the
   three files in it that state their own are vendored as `sublime-packages.txt`.
 

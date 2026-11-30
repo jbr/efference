@@ -22,12 +22,30 @@ Each file is the package's published UMD build (Mermaid's is `dist/mermaid.min.j
 Mermaid also draws every `mermaid` fence (`web/public/artifacts/mermaid.js`), whose theme
 variables are named for this version's themes. Its build is 2.57 MB; the newest 11.x when
 it was vendored, 11.17.2, is 3.57 MB.
-The vega tarball ships no licence file: `vega/LICENSE` is vega-lite's, whose holder and
-BSD-3-Clause terms vega's `package.json` and repository share.
+The Vega tarball has no licence file; `vega/LICENSE` comes from the upstream release tag.
 
-To change a version: fetch the tarball the same way, replace the file and the row here,
-and update `LIBRARIES`, the guide's list, and (for Mermaid) the session preamble together,
-then the library's entry in `assets/licenses/bundled.toml` and the licence beside
-the build, and regenerate the licenses (`python3 scripts/licenses.py`,
-docs/README.md, "Third-party licenses"). Upgrading changes how every artifact
-renders, including those in old conversations.
+To change a version, fetch the tarball the same way, replace the file and the row here,
+and update `LIBRARIES`, the guide's list, and (for Mermaid) the session preamble. Update
+the library's entry in `assets/licenses/bundled.toml` and the licence beside the build.
+Then update `BUILDS` in `scripts/bundled-licenses.py` and run:
+
+```sh
+python3 scripts/bundled-licenses.py --report
+python3 scripts/bundled-licenses.py
+python3 scripts/bundled-licenses.py --check
+python3 scripts/licenses.py
+```
+
+The audit compares the vendored bytes with the published file before using its map.
+Mapped regions identify included packages, even when minification has removed names.
+Versions come from the map, from the release lock corroborated by mapped source text,
+or, for Vega's own workspace modules, from the release tag's workspace manifests.
+Identical source can appear in multiple releases; a lockfile pin is not proof that the
+bundle bytes uniquely identify a version. D3 7.9.0 has no map: the script uses the
+reviewed browser dependency set only for that exact bundle checksum. Review a new
+mapless build's modules rather than carrying over the old set.
+
+Review any changed licence texts, additional notices, and licences the script rejects
+before updating the inventory. The checked-in inventory and texts feed the release
+notices (docs/README.md, “Third-party licenses”); browser scripts point to `/licenses`.
+Upgrading changes how artifacts render, including those in old conversations.

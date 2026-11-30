@@ -312,6 +312,7 @@ async fn built_in_libraries_load_as_one_script_and_a_missing_one_names_the_rest(
         .collect();
     assert_eq!(defines, [true, true, true], "builds in dependency order");
     assert_eq!(vega.body(), libraries::library_script(embed));
+    assert!(vega.body().contains("Third-party licenses: /licenses"));
     assert!(
         vega.body()
             .ends_with("\n;efference.__loaded(\"vega-embed\", vegaEmbed);\n")
