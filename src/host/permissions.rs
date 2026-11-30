@@ -41,9 +41,10 @@ pub(crate) fn tighten_state_dir(dir: &Path) {
     }
 }
 
-/// Tighten the host socket itself, after the bind mints it under the process
+/// Tighten the host socket itself, after the bind creates it under the process
 /// umask. Owner-only is exactly the accounts that may connect to the control
-/// channel: connecting to a socket needs write permission.
+/// channel: connecting to a socket needs write permission. This is a workaround:
+/// the listener cannot name a mode when it binds, and the tightening goes once it can.
 pub(crate) fn tighten_socket(socket: &Path) {
     tighten(socket, DIR_MODE);
 }
@@ -72,12 +73,6 @@ pub(crate) fn tighten_project_base(base: &Path) {
     tighten(base, DIR_MODE);
 }
 
-/// Tighten a file efference just wrote that it did not create with
-/// [`FILE_MODE`] (a copy has its source's mode; a plain write takes the umask's).
-pub(crate) fn tighten_file(path: &Path) {
-    tighten(path, FILE_MODE);
-}
-
 /// Intersect `path`'s current mode with `target`, so a stricter mode — a file
 /// the operator locked to `0400` — is kept rather than widened.
 fn tighten(path: &Path, target: u32) {
@@ -98,7 +93,7 @@ fn tighten(path: &Path, target: u32) {
         log::warn!("could not tighten {}: {e}", path.display());
         return;
     }
-    log::info!(
+    log::debug!(
         "tightened {} from {:o} to {:o}",
         path.display(),
         mode,

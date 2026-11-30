@@ -134,7 +134,7 @@ pub(super) fn snapshot_config(origin: &LoadedConfig, session_config: &Path) -> R
         // there's none.
         match &origin.source {
             ConfigSource::Path(p) => {
-                std::fs::copy(p, session_config)?;
+                write_owner_only(session_config, &std::fs::read(p)?)?;
                 log::debug!(
                     "config: snapshot of {} → {}",
                     p.display(),
@@ -142,15 +142,28 @@ pub(super) fn snapshot_config(origin: &LoadedConfig, session_config: &Path) -> R
                 );
             }
             ConfigSource::Default => {
-                std::fs::write(session_config, CONFIG_SCAFFOLD)?;
+                write_owner_only(session_config, CONFIG_SCAFFOLD.as_bytes())?;
                 log::debug!("config: scaffolded {}", session_config.display());
             }
         }
-        crate::host::permissions::tighten_file(session_config);
     } else {
         log::debug!("config: reusing {}", session_config.display());
     }
     Ok(())
+}
+
+/// Create `path` owner-only and write `contents` to it. A copy would take the template's
+/// mode and a plain write the umask's; the session's config is created at
+/// [`FILE_MODE`](crate::record::session_dir::FILE_MODE) instead (docs/state-store.md).
+fn write_owner_only(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(crate::record::session_dir::FILE_MODE)
+        .open(path)?
+        .write_all(contents)
 }
 
 /// Load the session's own config with the self-surface grants applied.
