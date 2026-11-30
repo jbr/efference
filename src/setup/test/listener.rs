@@ -193,16 +193,16 @@ async fn plaintext_off_loopback_is_refused() {
 /// and asked again.
 #[tokio::test]
 async fn the_https_path_writes_a_table_the_host_accepts() {
-    use crate::listeners::tcp::tls::testing::{CERT, KEY, OTHER_KEY};
+    let pems = crate::listeners::tcp::tls::testing::pems();
     let dir = crate::platform::testing::temp_dir("setup-listener-pem");
     let cert = dir.path().join("box.crt");
     let key = dir.path().join("box.key");
     let other = dir.path().join("other.key");
     let garbage = dir.path().join("garbage.crt");
     let junk = dir.path().join("junk.txt");
-    std::fs::write(&cert, CERT).unwrap();
-    std::fs::write(&key, KEY).unwrap();
-    std::fs::write(&other, OTHER_KEY).unwrap();
+    std::fs::write(&cert, &pems.cert).unwrap();
+    std::fs::write(&key, &pems.key).unwrap();
+    std::fs::write(&other, &pems.other_key).unwrap();
     std::fs::write(
         &garbage,
         "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n",

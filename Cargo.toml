@@ -258,6 +258,10 @@ regex = "1.13"
 # delay is advanced, not slept.
 tokio = { version = "1.54.1", features = ["test-util"] }
 
+# A certificate and key pair generated at test time for the TLS listener's tests, so no
+# private key is committed to the source.
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
+
 # Scratch directories for the tests that need a real filesystem: a name that cannot repeat
 # and a directory removed when its guard drops (`crate::platform::testing::temp_dir`).
 tempfile = "3"

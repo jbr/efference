@@ -497,21 +497,10 @@ fn a_tls_pair_the_listener_cannot_use_is_refused_at_resolution() {
     let cert = dir.path().join("box.crt");
     let key = dir.path().join("box.key");
     let other = dir.path().join("other.key");
-    std::fs::write(
-        &cert,
-        include_str!("../../listeners/tcp/tls/fixtures/cert.pem"),
-    )
-    .unwrap();
-    std::fs::write(
-        &key,
-        include_str!("../../listeners/tcp/tls/fixtures/key.pem"),
-    )
-    .unwrap();
-    std::fs::write(
-        &other,
-        include_str!("../../listeners/tcp/tls/fixtures/other-key.pem"),
-    )
-    .unwrap();
+    let pair = rcgen::generate_simple_self_signed(["box.example.ts.net".to_string()]).unwrap();
+    std::fs::write(&cert, pair.cert.pem()).unwrap();
+    std::fs::write(&key, pair.signing_key.serialize_pem()).unwrap();
+    std::fs::write(&other, rcgen::KeyPair::generate().unwrap().serialize_pem()).unwrap();
     let flags = |cert: &Path, key: &Path| serve::BindFlags {
         bind: Some("127.0.0.1:0".into()),
         public_url: Some("https://box.example.ts.net".into()),

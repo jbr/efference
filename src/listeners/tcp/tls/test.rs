@@ -2,7 +2,7 @@
 //! use is accepted and builds both acceptors; a file it cannot parse, or a key that does
 //! not match the certificate, is an error rather than a panic at bind.
 
-use super::testing::{CERT, KEY, OTHER_KEY};
+use super::testing::pems;
 use super::*;
 
 const GARBAGE_CERT: &str = "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n";
@@ -10,7 +10,8 @@ const GARBAGE_KEY: &str = "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-
 
 #[test]
 fn a_matching_pair_builds_both_listeners() {
-    let pem = TlsPem::parse(CERT.as_bytes(), KEY.as_bytes()).unwrap();
+    let pems = pems();
+    let pem = TlsPem::parse(pems.cert.as_bytes(), pems.key.as_bytes()).unwrap();
     // Each listener's configuration is its own copy, with its own protocols.
     drop(pem.acceptor());
     drop(pem.quic());
@@ -19,6 +20,7 @@ fn a_matching_pair_builds_both_listeners() {
 
 #[test]
 fn a_garbage_body_is_refused_with_which_file() {
+    let pems = pems();
     let error = certificates(GARBAGE_CERT.as_bytes()).unwrap_err();
     assert!(error.contains("not a readable PEM certificate"), "{error}");
     let error = private_key(GARBAGE_KEY.as_bytes()).unwrap_err();
@@ -26,15 +28,16 @@ fn a_garbage_body_is_refused_with_which_file() {
     let error = certificates(b"not a pem").unwrap_err();
     assert!(error.contains("has no certificate"), "{error}");
     // A certificate given as the key has no key in it.
-    let error = private_key(CERT.as_bytes()).unwrap_err();
+    let error = private_key(pems.cert.as_bytes()).unwrap_err();
     assert!(error.contains("has no private key"), "{error}");
-    assert!(TlsPem::parse(GARBAGE_CERT.as_bytes(), KEY.as_bytes()).is_err());
-    assert!(TlsPem::parse(CERT.as_bytes(), GARBAGE_KEY.as_bytes()).is_err());
+    assert!(TlsPem::parse(GARBAGE_CERT.as_bytes(), pems.key.as_bytes()).is_err());
+    assert!(TlsPem::parse(pems.cert.as_bytes(), GARBAGE_KEY.as_bytes()).is_err());
 }
 
 #[test]
 fn a_key_that_does_not_match_the_certificate_is_refused() {
-    let Err(error) = TlsPem::parse(CERT.as_bytes(), OTHER_KEY.as_bytes()) else {
+    let pems = pems();
+    let Err(error) = TlsPem::parse(pems.cert.as_bytes(), pems.other_key.as_bytes()) else {
         panic!("a mismatched pair was accepted");
     };
     assert_eq!(error, "the private key does not match the certificate");
@@ -43,13 +46,14 @@ fn a_key_that_does_not_match_the_certificate_is_refused() {
 /// Reading names the file each failure is about, so the launch's error points at it.
 #[test]
 fn reading_names_the_file() {
+    let pems = pems();
     let dir = crate::platform::testing::temp_dir("tls-read");
     let cert = dir.path().join("box.crt");
     let key = dir.path().join("box.key");
     let other = dir.path().join("other.key");
-    std::fs::write(&cert, CERT).unwrap();
-    std::fs::write(&key, KEY).unwrap();
-    std::fs::write(&other, OTHER_KEY).unwrap();
+    std::fs::write(&cert, &pems.cert).unwrap();
+    std::fs::write(&key, &pems.key).unwrap();
+    std::fs::write(&other, &pems.other_key).unwrap();
     assert!(TlsPem::read(&cert, &key).is_ok());
     let Err(error) = TlsPem::read(&cert, &other) else {
         panic!("a mismatched pair was read");

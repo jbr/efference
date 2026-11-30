@@ -253,9 +253,10 @@ fn only_a_tls_arm_is_tls() {
         TcpBind {
             addr: ([0, 0, 0, 0], 0).into(),
             configured: "0.0.0.0:0".into(),
-            tls: Some(
-                TlsPem::parse(tls::testing::CERT.as_bytes(), tls::testing::KEY.as_bytes()).unwrap(),
-            ),
+            tls: Some({
+                let pems = tls::testing::pems();
+                TlsPem::parse(pems.cert.as_bytes(), pems.key.as_bytes()).unwrap()
+            }),
             public_url: "https://host.example:8443".into(),
             root: Root::new("tls-arm"),
             open: false,
@@ -304,9 +305,10 @@ async fn a_tls_listener_binds_from_the_checked_pair() {
     let listener = Listener {
         addr: ([127, 0, 0, 1], 0).into(),
         configured: "127.0.0.1:0".into(),
-        tls: Some(
-            TlsPem::parse(tls::testing::CERT.as_bytes(), tls::testing::KEY.as_bytes()).unwrap(),
-        ),
+        tls: Some({
+            let pems = tls::testing::pems();
+            TlsPem::parse(pems.cert.as_bytes(), pems.key.as_bytes()).unwrap()
+        }),
         open: false,
     };
     let swansong = trillium_tokio::Swansong::new();
