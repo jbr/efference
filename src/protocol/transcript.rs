@@ -151,9 +151,9 @@ enum Frame {
 impl ReadPlan {
     /// Plan a read for a reader whose cursor is `cursor`, of a log whose last seq is
     /// `last`. An explicit `since` or `tail` is read as asked; neither is the default
-    /// read, which continues the cursor's run of pages. A `since` naming where the
-    /// cursor stands — the handle the reader's last page ended with — continues that
-    /// run too, and any other starts a run of its own over the log as it is now.
+    /// read, which continues the cursor's run of pages. A `since` equal to the
+    /// cursor — the handle the reader's last page ended with — continues that run too,
+    /// and any other starts a run of its own over the log as it is now.
     pub fn new(
         cursor: Option<PageStart>,
         since: Option<Handle>,
@@ -203,7 +203,7 @@ impl ReadPlan {
     /// The reader's cursor after this read: where its next page starts. A page that cut
     /// the window before its end states the `since` that continues it in its header,
     /// and the cursor names that page, in the same window — through the delivered page,
-    /// not the whole selected window. A read that reached the window's end moves the
+    /// not the whole selected window. A read through the window's end moves the
     /// cursor past it, and one that returned nothing leaves the cursor where it was.
     pub fn cursor_after(&self, rendered: &str, cursor: Option<PageStart>) -> Option<PageStart> {
         let next = continuation(rendered).and_then(|at| {

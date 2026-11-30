@@ -102,8 +102,8 @@ impl Session {
             held: held.as_deref(),
         };
         Ok(self.with_entries(|entries| {
-            // The page folds what the log held up to `before`, and no further: what
-            // landed after it is the next read's (docs/control-api.md).
+            // The page folds the log's entries before `before`, and no further: an entry
+            // after it is the next read's (docs/control-api.md).
             let log = window(
                 entries,
                 &LogSelect {

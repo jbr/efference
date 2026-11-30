@@ -113,8 +113,8 @@ fn a_page_moves_the_cursor_through_what_it_delivered() {
          55 lines follow — since: 45\n5  child: done\n"
     );
 
-    // A page that reached the window's end names nothing to continue with, and the
-    // cursor moves past the end.
+    // A page through the window's end has no continuation, and the cursor moves past
+    // the end.
     let whole = "transcript of child, seq 5–99\n5  child: done\n";
     assert_eq!(continuation(whole), None);
     assert_eq!(plan.cursor_after(whole, Some(next(5))), Some(next(100)));
