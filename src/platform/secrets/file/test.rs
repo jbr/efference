@@ -360,3 +360,74 @@ fn links_and_paths_of_the_wrong_kind_are_refused() {
     );
     assert_eq!(real.get("root").unwrap().as_deref(), Some("value"));
 }
+
+/// A flush that fails for the directory named `name`, as a full disk or a failing device
+/// would make it, and flushes any other.
+fn refuse(dir: &Path, name: &str) -> io::Result<()> {
+    if dir.file_name() == Some(std::ffi::OsStr::new(name)) {
+        Err(io::Error::other("injected flush failure"))
+    } else {
+        flush_dir(dir)
+    }
+}
+
+/// An update returns `Ok` only once it is on disk (docs/secrets.md): the parent of every
+/// directory it created is flushed after the creation, and the store's directory after
+/// the rename. A flush that fails is the update's error, naming paths and no value. Each
+/// directory flush below fails at one name, and the update fails exactly when that
+/// directory is flushed.
+#[test]
+fn an_update_flushes_what_it_created_and_a_failed_flush_is_its_error() {
+    let cases: [(&str, fn(&Path) -> io::Result<()>); 4] = [
+        // The existing directory `one` is created in.
+        ("root", |dir| refuse(dir, "root")),
+        ("one", |dir| refuse(dir, "one")),
+        ("two", |dir| refuse(dir, "two")),
+        // The store's own directory, flushed after the rename.
+        ("secrets", |dir| refuse(dir, "secrets")),
+    ];
+    for (name, flush) in cases {
+        let home = temp_dir("file-flush");
+        std::fs::create_dir(home.path().join("root")).unwrap();
+        let dir = home.path().join("root/one/two/secrets");
+        let store = FileStore {
+            flush,
+            ..FileStore::new(dir.clone())
+        };
+        let error = store.set("inference:x", "sk-flushed-value").unwrap_err();
+        assert!(error.contains("could not flush"), "{name}: {error}");
+        assert!(error.contains("injected flush failure"), "{name}: {error}");
+        assert!(!error.contains("sk-flushed-value"), "{name}: {error}");
+        if name == "secrets" {
+            // The rename happened: the change is visible, and the error says it may not
+            // last.
+            assert!(error.contains("may not survive a crash"), "{error}");
+            assert_eq!(
+                FileStore::new(dir.clone())
+                    .get("inference:x")
+                    .unwrap()
+                    .as_deref(),
+                Some("sk-flushed-value")
+            );
+            assert!(store.delete("inference:x").is_err());
+        }
+        for created in ["root/one", "root/one/two", "root/one/two/secrets"] {
+            let path = home.path().join(created);
+            if path.exists() {
+                assert_eq!(mode(&path), DIR_MODE, "{created}");
+            }
+        }
+    }
+
+    // With every directory already there, nothing is created, so nothing above the store
+    // is flushed: a flush that fails at `root` fails no update.
+    let home = temp_dir("file-flush-existing");
+    let dir = home.path().join("root/one/two/secrets");
+    FileStore::new(dir.clone()).set("inference:x", "a").unwrap();
+    let store = FileStore {
+        flush: |dir| refuse(dir, "root"),
+        ..FileStore::new(dir)
+    };
+    store.set("inference:x", "b").unwrap();
+    store.delete("inference:x").unwrap();
+}

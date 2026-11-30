@@ -8,17 +8,22 @@
 //! it is: the store neither reads nor writes through it.
 //!
 //! An update takes the exclusive lock on `lock`, reads `store`, writes the result to
-//! `store.tmp`, flushes it, and renames it over `store`. A reader in any process sees
-//! the old items or the new ones, and updates from separate processes apply one after
-//! another. A process that dies inside an update leaves `store` as it was, and the next
-//! update removes its staged copy. Reads take no lock.
+//! `store.tmp`, flushes it, renames it over `store`, and flushes the directory. A reader
+//! in any process sees the old items or the new ones, and updates from separate
+//! processes apply one after another. A process that dies inside an update leaves
+//! `store` as it was, and the next update removes its staged copy. Reads take no lock.
+//!
+//! A `set` or `delete` that returns `Ok` has been flushed to disk: the staged file, the
+//! rename, and every directory the update created, by a flush of its parent. A flush
+//! that fails is the operation's error, even after the rename has made the change
+//! visible.
 //!
 //! A missing directory or `store` is an empty store. A `store` that cannot be read back
 //! fails every operation and is never replaced: an update over it would discard every
 //! item it holds.
 
 use std::fs::{File, OpenOptions};
-use std::io::{ErrorKind, Read as _, Write as _};
+use std::io::{self, ErrorKind, Read as _, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
@@ -60,6 +65,9 @@ pub(super) struct FileStore {
     dir: PathBuf,
     /// The user every path in the store belongs to: this process's effective user.
     owner: u32,
+    /// How a directory is flushed to disk: [`flush_dir`], which a test replaces with one
+    /// that fails.
+    flush: fn(&Path) -> io::Result<()>,
 }
 
 impl FileStore {
@@ -67,6 +75,7 @@ impl FileStore {
         Self {
             dir,
             owner: effective_uid(),
+            flush: flush_dir,
         }
     }
 
@@ -129,25 +138,48 @@ impl FileStore {
         }
     }
 
-    /// Create the directory, owner-only, if there is none, and check it.
+    /// Create the directory, owner-only, if there is none, and check it. The directory and
+    /// any missing ancestor are created one at a time, nearest the root first, and the
+    /// parent of each is flushed after it, so the entries an update depends on are on
+    /// disk when it returns.
     fn ensure_dir(&self) -> Result<(), String> {
         if self.dir_exists()? {
             return Ok(());
         }
-        if let Some(parent) = self.dir.parent() {
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(DIR_MODE)
-                .create(parent)
-                .map_err(|error| format!("could not create {}: {error}", tilde(parent)))?;
-        }
-        match std::fs::DirBuilder::new().mode(DIR_MODE).create(&self.dir) {
-            // Another process made it first; it is checked like any other.
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-            Err(error) => {
-                return Err(format!("could not create {}: {error}", tilde(&self.dir)));
+        let mut missing = Vec::new();
+        let mut at = self.dir.as_path();
+        loop {
+            match std::fs::symlink_metadata(at) {
+                Ok(_) => break,
+                Err(error) if error.kind() == ErrorKind::NotFound => missing.push(at),
+                Err(error) => return Err(format!("could not read {}: {error}", tilde(at))),
             }
+            match at.parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => at = parent,
+                _ => break,
+            }
+        }
+        for dir in missing.into_iter().rev() {
+            match std::fs::DirBuilder::new().mode(DIR_MODE).create(dir) {
+                Ok(()) => {}
+                // Another process made it first. Its entry is flushed here too: this
+                // update does not wait for that process to flush it.
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                Err(error) => {
+                    return Err(format!("could not create {}: {error}", tilde(dir)));
+                }
+            }
+            let parent = dir
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            (self.flush)(parent).map_err(|error| {
+                format!(
+                    "created {}, but could not flush {} to disk: {error}",
+                    tilde(dir),
+                    tilde(parent)
+                )
+            })?;
         }
         if self.dir_exists()? {
             Ok(())
@@ -237,12 +269,17 @@ impl FileStore {
                 tilde(&staged)
             )
         })?;
-        // The rename is durable once the directory is flushed. A failure here leaves the
-        // new items in place for every reader, so it is not reported as a failed write.
-        if let Ok(dir) = File::open(&self.dir) {
-            let _ = dir.sync_all();
-        }
-        Ok(())
+        // The rename is durable once the directory is flushed. A failure leaves the new
+        // items in place for every reader, and is the update's error all the same: an
+        // `Ok` is a change that survives a crash.
+        (self.flush)(&self.dir).map_err(|error| {
+            format!(
+                "replaced {}, but could not flush {} to disk: {error}; the change may not \
+                 survive a crash or power loss",
+                tilde(&store),
+                tilde(&self.dir)
+            )
+        })
     }
 
     /// Check a file opened at `path`, through the handle, so what is checked is what is
@@ -323,6 +360,15 @@ fn opening(path: &Path, error: &std::io::Error) -> String {
         )
     } else {
         format!("could not open {}: {error}", tilde(path))
+    }
+}
+
+/// Flush `dir`'s entries to disk. `EINVAL` is from a file system that does not flush
+/// directories, and is taken as nothing to flush there.
+fn flush_dir(dir: &Path) -> io::Result<()> {
+    match File::open(dir)?.sync_all() {
+        Err(error) if error.raw_os_error() == Some(libc::EINVAL) => Ok(()),
+        flushed => flushed,
     }
 }
 

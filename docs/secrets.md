@@ -147,6 +147,14 @@ is never chosen without that yes or a hand-written table. Every item is in one f
   new ones and takes no lock. A process that dies mid-update leaves `store` as it was;
   the system releases its lock, and the next update removes the stale `store.tmp`.
   Deleting an absent item writes nothing.
+- **An acknowledged update is durable.** A `set` or `delete` that returns `Ok` has been
+  flushed: `store.tmp` before the rename, the directory after it, and, when the update
+  created the directory or any missing ancestor (created one at a time, nearest the root
+  first), the parent of each new directory after its creation. A flush that fails is the
+  operation's error, naming the paths and no value, even after the rename has made the
+  change visible: the message says the change may not survive a crash. Where a
+  directory flush fails with `EINVAL`, the file system does not flush directories, and
+  the flush is taken as having nothing to do.
 - **Absent is reliable.** A missing directory, a missing `store` and a missing name are
   each an absent item, and reading creates nothing. A `store` that cannot be read back —
   another format version, a failed checksum, a cut-short or foreign file — fails every
