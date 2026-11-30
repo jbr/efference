@@ -17,6 +17,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Changed
 
+- The permission spotter is shown your `[commands]` rules when it judges a shell call. It holds a call that runs a command a `deny` rule covers unless you or a supervising agent asked for that action, and a `clear` rule counts only for the command it matches.
 - The `write` tool accepts `content` as another spelling of `contents`, so a model that uses it no longer has to send the file again.
 - `search` treats a pattern that is not valid regex, such as `fn new(`, as literal text instead of rejecting the request, and says which patterns it searched that way.
 - Reading an agent's transcript now returns a page of at most 40 conversation lines or 4 KiB. The first read is the newest page; each later read continues where the last page stopped, so catching up on a busy agent arrives a page at a time. A page that ends inside a batch of parallel calls continues at the next call, and a message too large for a page is excerpted with the `seq` that opens it in full. Call lines show what the agent saw of a result rather than its total length. Peeking at the newest lines with `tail`, or jumping ahead with `since`, leaves your place for the next read.
