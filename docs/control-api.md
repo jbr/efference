@@ -1533,9 +1533,11 @@ A window may be cut anywhere because references that dangle across the cut are
 `Ambient` from far back: all resolve by address.
 
 #### `GET /transcript`
-The same window as `GET /log` — same `since`/`before`/`tail` query, same `400`s —
-rendered as `text/plain` (`session/transcript.rs`) at one of two grains, or one entry
-zoomed. A window never contains a result's body; the zoom and the routes below do. At the
+The same window as `GET /log` — same `before`/`tail` query, same `400`s — rendered as
+`text/plain` (`session/transcript.rs`) at one of two grains, or one entry zoomed. Its
+`since` parses as a handle, `8` or `8.2`, where the log route's takes a seq alone: a
+page that cut inside an entry's calls is continued by the call it named. A window never
+contains a result's body; the zoom and the routes below do. At the
 audit grain `tail` counts log entries, as `GET /log` does. At the conversation grain it
 counts the lines that grain prints (below), so the last `n` lines are the same lines
 whatever mechanism entries lie between them.
@@ -1549,6 +1551,12 @@ whatever mechanism entries lie between them.
   entry; a malformed handle is a `400`; a seq the log does not hold, or a call index the
   entry does not have, is `404 not_found` with a message saying which seqs or handles
   exist.
+- `page` — the `transcript` tool's page read: the conversation within the page caps,
+  instead of a whole window (below). Beside `seq` or `grain=audit` it is a `400`, and
+  the in-session tool serves through the same method, so the two paths cannot drift.
+- `window_start` — a handle, beside `page`, `since` and `before`: the page continues a
+  run of pages that began there (below). Without `page`, before `since`, or at or past
+  `before`, it is a `400`.
 
 **The conversation grain** (`session/transcript/conversation.rs`) opens with a header
 naming the session and the seqs the window covers — `transcript of child, seq 2–40`, or
@@ -1558,15 +1566,53 @@ entry's `seq` or a call's `seq.n` when it shared its entry, then two spaces. A *
 one of these: a message, a note, a summary, a call with everything that became of it, an
 ask and its reply together, or the one-line events below.
 
-A `tail` of `n` takes the last `n` lines of the range, whole entry by entry, and then
-extends the start back until no entry in the window is the outcome of a call before it —
-a result, a verdict, a gate decision, an ask's reply, a redirect's message, an allow's
-note — so the window can run past `n` lines and never opens on an outcome without its
-call. When it cut lines off, the header shows how many it kept and how many came before:
+A `tail` of `n` takes exactly the last `n` lines of the range, cut between items like
+every page and trimmed back from the front when the bytes run out — a call's line
+carries its outcome wherever in the log the outcome landed, so no line opens on an
+outcome without its call. When it cut lines off, the header shows how many it kept and
+how many came before:
 `transcript of child, seq 60–99: the last 43 lines; 57 lines before — since: 0 reads from
-the start`. A reader's first read (`ReadPlan` in `session/transcript/cursor.rs`) is a tail
+the start`. A reader's first read (`ReadPlan` in `protocol/transcript.rs`) is a tail
 of 40 and ends its header with `(your first read)`; a session of fewer lines is shown
 whole.
+
+**A page** (`page=1`) is the read the `transcript` tool makes — in-session, and over the
+channel by a mount — of at most **40 conversation items or 4 KiB of rendered
+conversation**, whichever comes first, and it is how a short check on a busy session
+reads without taking the whole backlog at once. A call and its outcome are one item:
+the outcome merges into the call's line wherever in the page's window it landed. A
+first read takes the newest page; a default read pages forward from the reader's saved
+cursor; an explicit `since` pages forward from where it names; an explicit `tail` still
+selects from the newest end, within the caps. The cut falls between items: between entries, or between two calls of
+one entry — a batch of parallel calls — where the header's `since` names the call that
+opens the next page by its `seq.n` handle. A cut that cannot name its position, inside
+an entry's prose or attachments, backs up to the entry; an entry that overruns an
+otherwise empty page delivers the lines that fit and hands the rest to the zoom — a
+single message or call line that cannot fit is excerpted within the cap, ending with
+its handle `… (seq 8 in full)`, so `seq` opens it whole; a multibyte character is
+never split, and the cursor never stalls on the same oversized item. When items follow
+the page, its header ends with the `since` that fetches the next one:
+`transcript of child, seq 0–39: the first 40 lines; 12 lines follow — since: 40`, or,
+where the byte cap is what stopped it, `transcript of child, seq 0–18: the first 19
+lines, 4.0 KB; 11 lines follow — since: 19`. A tail cut's `— since: 0 reads from the
+start` reads backward and is not a continuation. A reader advances its saved position
+through the delivered page only, never the whole selected window; a result whose call
+is behind the read's start — a reader joined mid-log — states itself on its own line
+under the call's handle.
+
+The pages read forward from one start make a **run**, and the run's window is fixed
+when its first page is read: it begins where the first page began and ends at the
+log's last entry then (`PageWindow` in `protocol/transcript.rs`). Every page of the run
+is cut from that window rendered whole — `before` is its end, `window_start` its
+beginning — so each page folds outcomes alike: an outcome the first page folded into a
+call's line is not repeated on a later page, though it was logged after the first
+page's last line. An outcome logged after the window is not folded into a line the
+reader already has; it is the next run's, where its call is behind the read's start and
+it states itself on its own line. The reader's cursor holds the window while the run
+lasts, and the run's last page moves the cursor past the window's end, where the next
+run begins. A default read continues the run, and so does an explicit `since` naming
+where the cursor stands — the handle the last page's header ended with; any other
+`since` begins a run of its own over the log as it is then.
 
 - Prose is whole. A user turn is labelled with its sender as a plain name for the
   reader: `operator` for no source, `operator (web)` for `web`, the id or client name
@@ -1580,9 +1626,10 @@ whole.
   is the pending gate; the recorded decision (`allowed by <decider>`, `allowed by
   <decider>, with "<note>"`, `denied by <decider>`, `denied by <decider>: <message>`,
   `granted by <decider>: <change>`), which a call cleared without a gate does not have; `running` while it has no result; and the
-  result's outcome — `ok` or `error`, its size in lines and images (`no output` when it
-  carried nothing), and what the session saw of it: `it saw all of it`, `it saw none of
-  it` (a dropped result, or a verdict that kept nothing), `it saw k` for the lines a
+  result's outcome — `ok` or `error`, its images (`no output` when it carried nothing;
+  the result's own length is the zoom's and the audit grain's to state), and what the
+  session saw of it: `it saw all of it`, `it saw none of
+  it` (a dropped result, or a verdict that kept nothing), `it saw k lines` for the lines a
   verdict kept, each followed by the verdict's note after a colon, or `it has not seen it
   yet` while it has no verdict. A denied call's line ends at its decision.
 - An `ask` is `asked: <question>`, or `asked (n of m): …` when its turn put more than
@@ -1602,9 +1649,10 @@ whole.
   allow's note, which the call's line already shows.
 
 What became of a call is looked up by call id across the whole log, so a call in the
-window shows an outcome that landed after the window ends. A decision, a result or a
+window shows an outcome that landed after the window ends — a page bounds that merge to
+its run's window instead, so no page of the run repeats it and none loses it. A decision, a result or a
 verdict whose call is before the window is a line of its own under the call's handle:
-`8.2  allowed by you`, `8.2  escalated by p to you`, `8.2  result: ok, 12 lines, it saw 1`, `8.2  verdict: it saw 1 of
+`8.2  allowed by you`, `8.2  escalated by p to you`, `8.2  result: ok, it saw 1 line`, `8.2  verdict: it saw 1 of
 12 lines: <note>`; an `ask`'s reply there reads `8.2  answered by <replier>: <text>`. A
 redirect's message read without its call or its decision is labelled with its decider; an
 allow's note is on its call's line or its decision's, and read alone is the decider's

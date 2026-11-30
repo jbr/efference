@@ -465,7 +465,7 @@ async fn the_transcript_reads_at_either_grain_or_zooms() {
         conversation.body(),
         "transcript, seq 0–2\n\
          0  operator: look around\n\
-         1  bash `ls` → ok, 2 lines, it saw all of it\n"
+         1  bash `ls` → ok, it saw all of it\n"
     );
     let audit = app.get("/v1/transcript?grain=audit&since=1").await;
     audit.assert_ok();
@@ -498,6 +498,42 @@ async fn the_transcript_reads_at_either_grain_or_zooms() {
         );
     });
     for query in ["seq=1&since=0", "seq=1&grain=audit", "grain=prose", "seq=x"] {
+        let conn = app.get(&format!("/v1/transcript?{query}")).await;
+        conn.assert_status(400);
+        conn.assert_json_body_with(|body: &Value| assert_eq!(body["code"], "bad_request"));
+    }
+}
+
+/// `page=1` is the transcript tool's page read — the conversation within the page
+/// caps, newest end by default, forward from `since`, the header naming what follows
+/// — and it takes no `seq` or `grain=audit` (docs/control-api.md). The same method the
+/// in-session tool serves through, so the two paths cannot drift.
+#[tokio::test]
+async fn a_page_read_is_the_tools_bounded_conversation() {
+    let shared = log_of(0);
+    for i in 0..45 {
+        shared.append(1, user(&format!("m{i}"))).unwrap();
+    }
+    let app = test_server(&shared).await;
+
+    let newest = app.get("/v1/transcript?page=1").await;
+    newest.assert_ok();
+    let (header, body) = newest.body().split_once('\n').unwrap();
+    assert_eq!(
+        header,
+        "transcript, seq 5–44: the last 40 lines; 5 lines before \
+         — since: 0 reads from the start"
+    );
+    assert_eq!(body.lines().last(), Some("44  operator: m44"));
+
+    let forward = app.get("/v1/transcript?page=1&since=0").await;
+    forward.assert_ok();
+    assert_eq!(
+        forward.body().split_once('\n').unwrap().0,
+        "transcript, seq 0–39: the first 40 lines; 5 lines follow — since: 40"
+    );
+
+    for query in ["page=1&seq=1", "page=1&grain=audit"] {
         let conn = app.get(&format!("/v1/transcript?{query}")).await;
         conn.assert_status(400);
         conn.assert_json_body_with(|body: &Value| assert_eq!(body["code"], "bad_request"));

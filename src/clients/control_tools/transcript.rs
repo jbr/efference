@@ -10,8 +10,11 @@ use mcplease::{traits::ToolMeta, types::ToolAnnotations};
 use serde::{Deserialize, Serialize};
 
 /// Read what an agent said and did: its messages in full, and each call on one line
-/// with what became of it. By default, what is new since your last read; `seq`
-/// reads one entry in full.
+/// with what became of it. Reads are pages of at most 40 conversation lines or 4 KiB,
+/// whichever comes first: the first read is the newest page, later reads page forward
+/// from your last one. A page whose header ends with `since: <seq>` — or
+/// `since: <seq.n>`, when the page cut inside a turn of parallel calls — has a next
+/// page; pass that handle to `since` to read on. `seq` reads one entry in full.
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
 #[serde(rename = "transcript")]
 pub struct Transcript {
@@ -25,13 +28,19 @@ pub struct Transcript {
     )]
     #[arg(long, conflicts_with_all = ["since", "tail"])]
     pub seq: Option<String>,
-    /// Read from this seq on.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Read forward from here: the seq a page's header named (`40`), or the call it
+    /// named when the page cut inside a turn of parallel calls (`40.13`) — still one
+    /// page, and the header names the one after it when there is one.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_handle"
+    )]
     #[arg(long, conflicts_with = "tail")]
-    pub since: Option<u64>,
-    /// Read only the last this many conversation lines (a call and its outcome are one
-    /// line), extended back so no result shows without its call. `audit` counts log
-    /// entries.
+    pub since: Option<String>,
+    /// Read only the newest conversation lines — at most this many, still within a
+    /// page's caps (a call and its outcome are one line). `audit` counts log entries
+    /// and is not paged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[arg(long)]
     pub tail: Option<u64>,
@@ -82,6 +91,17 @@ impl Transcript {
             .map(Some)
             .map_err(|reason| anyhow!("{reason}"))
     }
+
+    /// The position to read forward from: the seq or `seq.n` handle `since` names,
+    /// as a page's header carries it.
+    fn since_handle(&self) -> Result<Option<Handle>> {
+        match &self.since {
+            Some(text) => Handle::parse(text)
+                .map(Some)
+                .map_err(|reason| anyhow!("{reason}")),
+            None => Ok(None),
+        }
+    }
 }
 
 impl ControlVerb for Transcript {
@@ -105,7 +125,7 @@ impl ControlVerb for Transcript {
         }
         if self.audit {
             let read = TranscriptRead {
-                since: self.since,
+                since: self.since_handle()?,
                 tail: self.tail,
                 audit: true,
                 ..Default::default()
@@ -123,16 +143,20 @@ impl ControlVerb for Transcript {
             .to_string();
         let last = state_now["last_seq"].as_u64();
         let cursor = state.cursor(&id);
-        let plan = ReadPlan::new(cursor, self.since, self.tail, last);
+        let plan = ReadPlan::new(cursor, self.since_handle()?, self.tail, last);
         let read = TranscriptRead {
             since: plan.since,
+            window_start: plan.window_start,
             before: plan.before,
             tail: plan.tail,
             me: me.as_deref(),
+            page: true,
             ..Default::default()
         };
         let text = client.transcript(read).await?;
-        if let Some(seq) = plan.cursor_after(cursor) {
+        // The page says where it stopped; the cursor moves through it, not through the
+        // whole window (docs/tools.md).
+        if let Some(seq) = plan.cursor_after(&text, cursor) {
             state.set_cursor(&id, seq);
         }
         Ok(plan.framed(&title(&id), text))
@@ -150,11 +174,22 @@ impl ControlVerb for Transcript {
         // The host holds the cursor per reader and target (docs/tools.md).
         let host = state.host()?;
         let cursor = host.read_cursor(&id, caller);
-        let plan = ReadPlan::new(cursor, self.since, self.tail, target.last_committed_seq());
+        let since = self.since_handle()?;
+        let plan = ReadPlan::new(cursor, since, self.tail, target.last_committed_seq());
+        // The same page render the route serves a remote reader, so the two cannot
+        // drift (docs/control-api.md).
         let text = target
-            .transcript_window(plan.since, plan.before, plan.tail, caller)
+            .transcript_page(
+                plan.since,
+                plan.window_start,
+                plan.before,
+                plan.tail,
+                caller,
+            )
             .map_err(|reason| anyhow!("{reason}"))?;
-        if let Some(seq) = plan.cursor_after(cursor) {
+        // The page says where it stopped; the cursor moves through it, not through the
+        // whole window (docs/tools.md).
+        if let Some(seq) = plan.cursor_after(&text, cursor) {
             host.set_read_cursor(&id, caller, seq);
         }
         Ok(plan.framed(&title(&id), text))

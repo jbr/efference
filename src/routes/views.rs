@@ -75,14 +75,19 @@ impl Session {
         })
     }
 
-    /// The transcript window the in-session `transcript` tool serves
-    /// (docs/tools.md): the same selection as `GET /transcript`, with the
-    /// daemon's own argument check, at the conversation grain for the reading
-    /// session `me` (docs/control-api.md). The `LogSelect` type stays private to the
-    /// daemon, so this is the one public shape.
-    pub(crate) fn transcript_window(
+    /// The conversation page the in-session `transcript` tool serves, and that the
+    /// route's `page` reading serves through the same method
+    /// (docs/tools.md, docs/control-api.md): the selected window at the conversation
+    /// grain for the reading session `me`, within the page caps. A `tail` takes the
+    /// newest `tail` lines within the caps; `tail` absent takes the newest page, or a
+    /// page read forward from `since` when one is given — cut from the window that
+    /// starts at `window_start` when the page continues a run of pages
+    /// ([`PageWindow`](crate::protocol::transcript::PageWindow)). The `LogSelect` type
+    /// stays private to the daemon, so this is the one public shape.
+    pub(crate) fn transcript_page(
         &self,
-        since: Option<u64>,
+        since: Option<Handle>,
+        window_start: Option<Handle>,
         before: Option<u64>,
         tail: Option<u64>,
         me: &str,
@@ -90,12 +95,30 @@ impl Session {
         if since.is_some() && tail.is_some() {
             return Err("since and tail are mutually exclusive".into());
         }
-        let select = LogSelect {
-            since,
-            before,
-            tail,
+        let (session, held) = self.reading_state();
+        let reading = Reading {
+            session: session.as_deref(),
+            me: Some(me),
+            held: held.as_deref(),
         };
-        Ok(self.transcript(&select, Grain::Conversation, Some(me)))
+        Ok(self.with_entries(|entries| {
+            // The page folds what the log held up to `before`, and no further: what
+            // landed after it is the next read's (docs/control-api.md).
+            let log = window(
+                entries,
+                &LogSelect {
+                    before,
+                    ..Default::default()
+                },
+            );
+            match since {
+                Some(at) => {
+                    transcript::conversation::render_forward(log, &reading, at, window_start)
+                }
+                None => transcript::conversation::render_tail_page(log, log, tail, &reading),
+            }
+            .text
+        }))
     }
 
     /// One entry in full (`GET /transcript?seq=8.2`, docs/control-api.md), or why there

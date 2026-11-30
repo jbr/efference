@@ -201,7 +201,7 @@ async fn a_set_supervisor_receives_the_gate_approves_it_and_hears_the_idle() {
             Some("session[b]".into())
         )]
     );
-    let transcript = a.transcript_window(None, None, None, "b").unwrap();
+    let transcript = a.transcript_page(None, None, None, None, "b").unwrap();
     assert!(transcript.contains("→ allowed by you"), "{transcript}");
     // The loop runs the approved call and its trajectory ends.
     a.going_idle();

@@ -4,6 +4,7 @@ use super::*;
 use crate::host::Host;
 use crate::protocol::turns::Landing;
 use crate::record::log::Approval;
+use crate::record::log::Seq;
 use std::path::Path;
 
 struct Fixture {

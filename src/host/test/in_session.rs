@@ -7,6 +7,7 @@ use crate::clients::control_tools::{
 };
 use crate::host::Host;
 use crate::protocol::sessions::CreateSession;
+use crate::record::log::Seq;
 use mcplease::traits::Tool as _;
 use mcplease::types::RequestContext;
 use std::path::Path;

@@ -368,25 +368,51 @@ impl LogSelect {
 
 /// What a `GET /transcript` read wants (docs/control-api.md): a window at a grain, or
 /// one entry zoomed, for a named reader. At the conversation grain the select's `tail`
-/// counts rendered lines, not entries.
+/// counts rendered items, not entries.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct TranscriptQuery {
     pub(crate) select: LogSelect,
+    /// The page read's position, the handle `since` names whole: an entry's seq, or a
+    /// call's `seq.n` when a page cut inside the entry's calls. The window reads take
+    /// the handle's seq, which `select` carries.
+    pub(crate) since: Option<crate::protocol::transcript::Handle>,
+    /// Where the window a continued page is cut from starts (`window_start`), when the
+    /// page continues a run of pages begun before `since`.
+    pub(crate) window_start: Option<crate::protocol::transcript::Handle>,
     pub(crate) grain: transcript::Grain,
     /// The reader, as a `source` or a session id (`transcript.rs`).
     pub(crate) me: Option<String>,
     /// The entry to zoom into, in place of a window.
     pub(crate) seq: Option<crate::protocol::transcript::Handle>,
+    /// The `transcript` tool's page read: the window within the tool's page caps
+    /// (docs/control-api.md), instead of a whole window.
+    pub(crate) page: bool,
 }
 
 impl TranscriptQuery {
     /// Parse the `GET /transcript` query, or say what was wrong with it. A zoom names
     /// one entry, so a window bound or the audit grain beside `seq` has no reading and
-    /// is refused rather than ignored.
+    /// is refused rather than ignored; `page` is the tool's conversation read, so it
+    /// takes neither. `since` parses as a handle — `8` or `8.2` — where the log
+    /// route's takes a seq alone.
     pub(crate) fn parse(query: &str) -> Result<Self, String> {
         use crate::protocol::transcript::Handle;
         use crate::session::transcript::Grain;
-        let select = LogSelect::parse(query)?;
+        let page = query_value(query, "page").is_some();
+        let since = query_value(query, "since")
+            .map(|since| Handle::parse(&since))
+            .transpose()?;
+        let window_start = query_value(query, "window_start")
+            .map(|start| Handle::parse(&start))
+            .transpose()?;
+        let select = LogSelect {
+            since: since.map(|handle| handle.seq),
+            before: parse_u64_param(query, "before")?,
+            tail: parse_u64_param(query, "tail")?,
+        };
+        if select.since.is_some() && select.tail.is_some() {
+            return Err("since and tail are mutually exclusive".into());
+        }
         let grain = match query_value(query, "grain").as_deref() {
             None | Some("conversation") => Grain::Conversation,
             Some("audit") => Grain::Audit,
@@ -405,11 +431,30 @@ impl TranscriptQuery {
                     .into(),
             );
         }
+        if page && (seq.is_some() || grain == Grain::Audit) {
+            return Err(
+                "page is the transcript tool's conversation read, so it takes no seq or grain=audit"
+                    .into(),
+            );
+        }
+        if let Some(start) = window_start {
+            let fits = since.is_some_and(|since| start.position() <= since.position());
+            if !page || !fits || select.before.is_none_or(|before| start.seq >= before) {
+                return Err(
+                    "window_start continues a page read: it takes page, a since at or after it, \
+                     and a before past it"
+                        .into(),
+                );
+            }
+        }
         Ok(Self {
             select,
+            since,
+            window_start,
             grain,
             me: query_value(query, "me").filter(|me| !me.is_empty()),
             seq,
+            page,
         })
     }
 }

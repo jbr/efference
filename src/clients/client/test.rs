@@ -129,7 +129,10 @@ async fn verbs_round_trip_over_the_unix_connector() {
 
     let transcript = client
         .transcript(TranscriptRead {
-            since: Some(12),
+            since: Some(crate::protocol::transcript::Handle {
+                seq: 12,
+                call: None,
+            }),
             me: Some("session[parent]"),
             ..Default::default()
         })

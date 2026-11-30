@@ -12,7 +12,7 @@ Commands:
   interrupt     Stop what an agent is doing now. A running tool is stopped (a command with its process group) and the agent's turn ends; its next turn reads that you interrupted it. A generation in flight ends and the agent goes idle
   archive       End an agent, and the agents it created that end with it. Their logs stay on disk
   status        Where an agent stands and the call that answers it. With no agent, one line for each agent in view
-  transcript    Read what an agent said and did: its messages in full, and each call on one line with what became of it. By default, what is new since your last read; `seq` reads one entry in full
+  transcript    Read what an agent said and did: its messages in full, and each call on one line with what became of it. Reads are pages of at most 40 conversation lines or 4 KiB, whichever comes first: the first read is the newest page, later reads page forward from your last one. A page whose header ends with `since: <seq>` — or `since: <seq.n>`, when the page cut inside a turn of parallel calls — has a next page; pass that handle to `since` to read on. `seq` reads one entry in full
   settle        Wait until an agent reaches its next decision point — a held call, a question, its turn ending, or a stop that waits on someone — and print its `/state`. Returns at once if it is already there
   state         Print a session's whole `/state` body, without waiting: where the loop is (`loop_phase`), what is in flight (`current_operations`), what each loop verb would answer now (`verbs`), the pending gate and question, the inbox, the running background processes, its usage, and its `status`
   pace          Set the operator's pace dial: how long the session waits between turns, and whether it is held at the next between-turns juncture. Transparent to the agent — the pace is never logged and never sent to the model. `hold` pauses without losing the speed underneath it; `resume` releases at that retained speed
@@ -314,7 +314,7 @@ Options:
   -h, --help                Print help (see more with '--help')
 
 $ efference control transcript --help
-Read what an agent said and did: its messages in full, and each call on one line with what became of it. By default, what is new since your last read; `seq` reads one entry in full
+Read what an agent said and did: its messages in full, and each call on one line with what became of it. Reads are pages of at most 40 conversation lines or 4 KiB, whichever comes first: the first read is the newest page, later reads page forward from your last one. A page whose header ends with `since: <seq>` — or `since: <seq.n>`, when the page cut inside a turn of parallel calls — has a next page; pass that handle to `since` to read on. `seq` reads one entry in full
 
 Usage: efference control transcript [OPTIONS] --agent <AGENT>
 
@@ -334,10 +334,10 @@ Options:
           One entry in full, by its seq (`8`, or `8.2` for one of several calls)
 
       --since <SINCE>
-          Read from this seq on
+          Read forward from here: the seq a page's header named (`40`), or the call it named when the page cut inside a turn of parallel calls (`40.13`) — still one page, and the header names the one after it when there is one
 
       --tail <TAIL>
-          Read only the last this many conversation lines (a call and its outcome are one line), extended back so no result shows without its call. `audit` counts log entries
+          Read only the newest conversation lines — at most this many, still within a page's caps (a call and its outcome are one line). `audit` counts log entries and is not paged
 
       --audit
           Read entry by entry, the mechanism included, instead of the conversation; a window with neither `--since` nor `--tail` is the whole log. Command-line only
@@ -346,7 +346,7 @@ Options:
           Print help (see a summary with '-h')
 
 $ efference control transcript -h
-Read what an agent said and did: its messages in full, and each call on one line with what became of it. By default, what is new since your last read; `seq` reads one entry in full
+Read what an agent said and did: its messages in full, and each call on one line with what became of it. Reads are pages of at most 40 conversation lines or 4 KiB, whichever comes first: the first read is the newest page, later reads page forward from your last one. A page whose header ends with `since: <seq>` — or `since: <seq.n>`, when the page cut inside a turn of parallel calls — has a next page; pass that handle to `since` to read on. `seq` reads one entry in full
 
 Usage: efference control transcript [OPTIONS] --agent <AGENT>
 
@@ -355,8 +355,8 @@ Options:
       --bind <ADDR:PORT>    Listen on a TCP address as well: the web client's front door. A port (`8080`), an address (`127.0.0.1:8000`, `0` for one the kernel picks), or `host:port`; a bare port means loopback, and a cleartext bind is accepted only there, so the short spelling never widens exposure. With `--host`, overrides `[host] bind`; `--bind ""` serves the Unix socket alone whatever the table says
       --host-socket <PATH>  The host's control socket every verb addresses; a named session resolves through it. Defaults to `~/.efference/host.sock`
       --seq <SEQ>           One entry in full, by its seq (`8`, or `8.2` for one of several calls)
-      --since <SINCE>       Read from this seq on
-      --tail <TAIL>         Read only the last this many conversation lines (a call and its outcome are one line), extended back so no result shows without its call. `audit` counts log entries
+      --since <SINCE>       Read forward from here: the seq a page's header named (`40`), or the call it named when the page cut inside a turn of parallel calls (`40.13`) — still one page, and the header names the one after it when there is one
+      --tail <TAIL>         Read only the newest conversation lines — at most this many, still within a page's caps (a call and its outcome are one line). `audit` counts log entries and is not paged
       --audit               Read entry by entry, the mechanism included, instead of the conversation; a window with neither `--since` nor `--tail` is the whole log. Command-line only
   -h, --help                Print help (see more with '--help')
 

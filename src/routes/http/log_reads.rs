@@ -39,6 +39,18 @@ pub(super) async fn read_transcript(conn: Conn) -> Conn {
             Ok(text) => text,
             Err(message) => return fail(conn, ErrorCode::NotFound, message),
         },
+        // The tool's page read goes through the same method the in-session tool does,
+        // so the two cannot drift (docs/control-api.md).
+        None if query.page => match shared.transcript_page(
+            query.since,
+            query.window_start,
+            query.select.before,
+            query.select.tail,
+            me.unwrap_or_default(),
+        ) {
+            Ok(text) => text,
+            Err(message) => return fail(conn, ErrorCode::BadRequest, message),
+        },
         None => shared.transcript(&query.select, query.grain, me),
     };
     conn.with_response_header("content-type", "text/plain; charset=utf-8")

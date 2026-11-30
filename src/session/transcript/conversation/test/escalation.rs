@@ -38,13 +38,13 @@ fn an_escalation_is_on_the_calls_line() {
         whole(&log, &child(Some("grand"))),
         "transcript of child, seq 0–3\n\
          0  bash `curl -sI x` — fetch headers → escalated by parent to you: \"is example.com \
-         in scope?\" → allowed by you → ok, 3 lines, it saw all of it\n"
+         in scope?\" → allowed by you → ok, it saw all of it\n"
     );
     assert_eq!(
         whole(&log, &child(Some("parent"))),
         "transcript of child, seq 0–3\n\
          0  bash `curl -sI x` — fetch headers → escalated by you to grand: \"is example.com \
-         in scope?\" → allowed by grand → ok, 3 lines, it saw all of it\n"
+         in scope?\" → allowed by grand → ok, it saw all of it\n"
     );
     // The escalation in view without its call: a line of its own under the call's handle.
     assert_eq!(
@@ -52,7 +52,7 @@ fn an_escalation_is_on_the_calls_line() {
         "transcript of child, seq 1–3\n\
          0  escalated by parent to you: \"is example.com in scope?\"\n\
          0  allowed by you\n\
-         0  result: ok, 3 lines, it saw all of it\n"
+         0  result: ok, it saw all of it\n"
     );
 }
 

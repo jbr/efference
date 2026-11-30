@@ -122,18 +122,25 @@ turn come one at a time (`question 2 of 3`).
 of it:
 
 ```
-14  bash `cargo test -p core` — run the core tests → allowed by you → ok, 212 lines, it saw 9: two parser failures
+14  bash `cargo test -p core` — run the core tests → allowed by you → ok, it saw 9 lines: two parser failures
 ```
 
-Every result is filtered before the agent reads it: `it saw 9` means its context holds 9
-of the 212 lines, and the text after the colon is the filter's note to it.
+Every result is filtered before the agent reads it: `it saw 9 lines` means its context
+holds 9 of the result's lines, and the text after the colon is the filter's note to it.
+The result's own length is what `seq` shows, not what the line does.
 
-With no other argument, it is what is new since your last read; a first read is the last
-40 lines. `since: <seq>` reads from a seq on, `tail: <n>` the last n lines. A line is what
+Reads are pages of at most 40 conversation items or 4 KiB, whichever comes first. With no
+other argument, a first read is the newest page and a later one is what is new since your
+last read; when a page's header ends with `since: <seq>` — or `since: <seq.n>`, when the
+page cut inside a turn of parallel calls — another page follows it: your next read
+continues there, and so does passing that handle to `since`. `since: <seq>` also reads a page forward from anywhere
+you name, `tail: <n>` the newest lines within the caps. A line is what
 is printed under one seq: a message, a call with its outcome, a question with its reply;
-log entries that say nothing (telemetry, titles) are not lines. A read never opens on a
-result without its call, so it can run a few lines past what you asked for, and the header
-shows how many lines come before it. `seq: "14"` reads one entry in full: the exact input, the
+log entries that say nothing (telemetry, titles) are not lines. A message too large for
+an otherwise empty page is excerpted within the cap and ends with its handle, which `seq`
+opens in full, and a turn with more lines than a page — a fan-out of parallel calls —
+pages between its calls, the header naming the call that opens the next page. `seq: "14"`
+reads one entry in full: the exact input, the
 reviewer's verdict and reason, who decided it, the raw result (up to 16 KiB), and which
 lines the agent saw.
 

@@ -16,6 +16,7 @@ use super::stream::Streams;
 use super::watch::Watch;
 use crate::clients::client::{Client, Waited};
 use crate::protocol::status::StatusView;
+use crate::protocol::transcript::PageStart;
 
 /// A mount's ephemeral room identity (docs/rooms.md): the private participant id its calls
 /// authenticate with, and the public address it is shown and reached by. Both come from one
@@ -55,9 +56,11 @@ pub struct ClientExecutor {
     /// Shared by every clone, so a fallback resolved by one call is kept for the
     /// rest.
     fallback: Arc<Mutex<Fallback>>,
-    /// The last seq this mount was shown of each session's transcript, by id
-    /// (docs/tools.md). Shared by every clone, like the fallback; never logged.
-    cursors: Arc<Mutex<HashMap<String, u64>>>,
+    /// Where this mount's next page of each session's transcript starts, by id
+    /// (docs/tools.md): an entry's seq, or a call's `seq.n` when the page cut inside
+    /// the entry's calls, with the window of the run of pages it continues. Shared by
+    /// every clone, like the fallback; never logged.
+    cursors: Arc<Mutex<HashMap<String, PageStart>>>,
     /// The agents this mount watches and what it has shown of each, for `wait`
     /// (docs/operating.md). Shared by every clone, so concurrent calls use one set.
     watch: Arc<Watch>,
@@ -324,8 +327,8 @@ impl ClientExecutor {
         }
     }
 
-    /// The last seq this mount was shown of `id`'s transcript.
-    pub(super) fn cursor(&self, id: &str) -> Option<u64> {
+    /// Where this mount's next page of `id`'s transcript starts.
+    pub(super) fn cursor(&self, id: &str) -> Option<PageStart> {
         self.cursors
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -333,8 +336,8 @@ impl ClientExecutor {
             .copied()
     }
 
-    /// Record the last seq this mount was shown of `id`'s transcript.
-    pub(super) fn set_cursor(&self, id: &str, seq: u64) {
+    /// Record where this mount's next page of `id`'s transcript starts.
+    pub(super) fn set_cursor(&self, id: &str, seq: PageStart) {
         self.cursors
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

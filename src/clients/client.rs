@@ -559,7 +559,9 @@ impl Client {
 
     /// The transcript (`GET /transcript`, docs/control-api.md): a log window as plain
     /// text, at the grain and for the reader `read` names. `since` resumes forward,
-    /// `tail` takes the last N; both together is the daemon's `400`.
+    /// `tail` takes the last N; both together is the daemon's `400`. `page` bounds the
+    /// conversation to the tool's page, and its header's trailing `since: <seq>`
+    /// names the next page, when one follows.
     pub async fn transcript(&self, read: TranscriptRead<'_>) -> Result<String> {
         let query = read.query();
         let path = if query.is_empty() {
@@ -666,6 +668,9 @@ impl TranscriptRead<'_> {
         if let Some(since) = self.since {
             query.append_pair("since", &since.to_string());
         }
+        if let Some(start) = self.window_start {
+            query.append_pair("window_start", &start.to_string());
+        }
         if let Some(before) = self.before {
             query.append_pair("before", &before.to_string());
         }
@@ -677,6 +682,9 @@ impl TranscriptRead<'_> {
         }
         if self.audit {
             query.append_pair("grain", "audit");
+        }
+        if self.page {
+            query.append_pair("page", "1");
         }
         if let Some(me) = self.me {
             query.append_pair("me", me);

@@ -270,14 +270,18 @@ Each read is at its own grain.
 - **The conversation grain** — what `transcript` answers without `--audit`, over MCP,
   and in-session, and `GET /transcript` by default: prose whole with each sender named for
   the reader (`you`, `operator`, an id), and each call on one line with what became of
-  it — who allowed or denied it, whether it is still running, its result's size, and how
-  much of it the session saw (`it saw 1: the status line`). Spotter, triage, config and
+  it — who allowed or denied it, whether it is still running, what it saw of the result
+  (`it saw 1 line: the status line`). Spotter, triage, config and
   telemetry lines are left out. `GET /transcript?seq=8.2` reads one call in full: its exact
   input, the spotter's reason and who decided the gate, and the raw result, capped at
-  16 KiB ([control-api.md](control-api.md)); the tool's `seq` is the same read. With
-  neither `since` nor `tail`, the tool reads what is new since this reader's last read,
-  by a read cursor its mount holds per agent; a reader with no cursor — every command-line
-  run is one — gets the last 40 entries, and the header indicates this.
+  16 KiB ([control-api.md](control-api.md)); the tool's `seq` is the same read. Reads
+  are pages of at most 40 conversation items or 4 KiB (a turn whose own lines run past
+  a page — a batch of parallel calls — pages within its own sequence, the header naming
+  the call that opens the next page): with neither `since` nor `tail`,
+  the tool reads what is new since this reader's last read, by a read cursor its mount
+  holds per agent; a reader with no cursor — every command-line run is one — gets the
+  newest page, and the header indicates this, including the `since` that reads on when
+  more follows.
 - **`efference control entries <seq>…`** — the whole entries behind transcript lines: a
   result's complete content, a call's exact arguments. The raw window (`GET /log`) is not
   a verb: at a terminal the jsonl is the same bytes, and over MCP a window of raw bodies

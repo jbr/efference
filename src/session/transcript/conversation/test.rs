@@ -1,9 +1,11 @@
 use super::super::fixtures::*;
+use super::page::{PAGE_BYTES, PAGE_ITEMS, Page};
 use super::*;
 use crate::record::log::{Approval, Keep, Notification, Stance, Summary, Triaged};
 
 mod escalation;
 mod lifecycle;
+mod paging;
 
 fn child<'a>(me: Option<&'a str>) -> Reading<'a> {
     Reading {
@@ -17,6 +19,62 @@ fn child<'a>(me: Option<&'a str>) -> Reading<'a> {
 fn read(log: &Fixture, from: Seq, to: Seq, reading: &Reading) -> String {
     let entries = log.entries();
     render(entries, &entries[from as usize..=to as usize], reading)
+}
+
+/// The first forward page of the whole log, as `reading` reads it.
+fn page(log: &Fixture, reading: &Reading) -> Page {
+    page_resume(log, Handle { seq: 0, call: None }, reading)
+}
+
+/// The first forward page read from `since` on, as `reading` reads it.
+fn page_from(log: &Fixture, since: Seq, reading: &Reading) -> Page {
+    page_resume(
+        log,
+        Handle {
+            seq: since,
+            call: None,
+        },
+        reading,
+    )
+}
+
+/// The page read forward from `resume`, a page's own continuation, as the first page
+/// of a run of pages over the whole log.
+fn page_resume(log: &Fixture, resume: Handle, reading: &Reading) -> Page {
+    render_forward(log.entries(), reading, resume, None)
+}
+
+/// A later page of a run of pages: read forward from `at`, cut from the window that
+/// starts at `start` and ends before `before`, where the run's first page fixed it.
+fn page_in_run(log: &Fixture, at: Handle, start: Handle, before: Seq, reading: &Reading) -> Page {
+    let entries = log.entries();
+    let end = entries.partition_point(|entry| entry.seq < before);
+    render_forward(&entries[..end], reading, at, Some(start))
+}
+
+/// Every page of one run read forward from seq 0, its window fixed at the log's end
+/// when the first page was read.
+fn run_of_pages(log: &Fixture, reading: &Reading) -> Vec<Page> {
+    let start = Handle { seq: 0, call: None };
+    let before = log.entries().last().map_or(0, |last| last.seq + 1);
+    let mut pages = vec![page_resume(log, start, reading)];
+    while let Some(at) = pages.last().and_then(Page::next) {
+        pages.push(page_in_run(log, at, start, before, reading));
+    }
+    pages
+}
+
+impl Page {
+    /// The `since` its header names for the next page, as a reader parses it.
+    fn next(&self) -> Option<Handle> {
+        crate::protocol::transcript::continuation(&self.text)
+    }
+}
+
+/// The newest page, or the newest `tail` lines, within the page caps.
+fn newest(log: &Fixture, tail: Option<u64>, reading: &Reading) -> Page {
+    let entries = log.entries();
+    render_tail_page(entries, entries, tail, reading)
 }
 
 fn whole(log: &Fixture, reading: &Reading) -> String {
@@ -70,8 +128,8 @@ fn a_two_call_batch_reads_as_two_lines_with_their_outcomes() {
         "transcript of child, seq 0–8\n\
          1  operator: list src and find WireState\n\
          2  child: Looking.\n\
-         2.1  list `path=\"src\"` — see the layout → ok, 4 lines, it saw all of it\n\
-         2.2  read `paths=\"[\\\"src/log.rs\\\"]\"` — find WireState → ok, 40 lines, it saw 5: the enum\n\
+         2.1  list `path=\"src\"` — see the layout → ok, it saw all of it\n\
+         2.2  read `paths=\"[\\\"src/log.rs\\\"]\"` — find WireState → ok, it saw 5 lines: the enum\n\
          8  child: Four variants.\n"
     );
 }
@@ -150,7 +208,7 @@ fn a_gate_names_who_allowed_or_denied_it() {
         whole(&log, &child(Some("parent"))),
         "transcript of child, seq 0–10\n\
          0  you: clean out tmp\n\
-         1  bash `ls tmp` — see what is there → allowed by you → ok, 2 lines, it saw all of it\n\
+         1  bash `ls tmp` — see what is there → allowed by you → ok, it saw all of it\n\
          5  bash `rm -rf tmp` — clear it → denied by you: use trash instead\n\
          10  child: Moving them to the trash.\n"
     );
@@ -158,7 +216,7 @@ fn a_gate_names_who_allowed_or_denied_it() {
         whole(&log, &child(Some("mcp[claude-code]"))),
         "transcript of child, seq 0–10\n\
          0  parent: clean out tmp\n\
-         1  bash `ls tmp` — see what is there → allowed by parent → ok, 2 lines, it saw all of it\n\
+         1  bash `ls tmp` — see what is there → allowed by parent → ok, it saw all of it\n\
          5  bash `rm -rf tmp` — clear it → denied by parent: use trash instead\n\
          10  child: Moving them to the trash.\n"
     );
@@ -245,10 +303,10 @@ fn each_outcome_says_what_the_session_saw() {
     assert_eq!(
         whole(&log, &reading),
         "transcript of child, seq 0–6\n\
-         0.1  bash `cargo test` — run the tests → ok, 120 lines, it saw 4: 2 failures\n\
-         0.2  bash `cat big.log` — find the panic → error, 3 lines, it saw none of it\n\
-         0.3  bash `ls` — look around → ok, 2 lines, it saw none of it: nothing relevant\n\
-         0.4  bash `git status` — see what changed → ok, 1 line, it has not seen it yet\n\
+         0.1  bash `cargo test` — run the tests → ok, it saw 4 lines: 2 failures\n\
+         0.2  bash `cat big.log` — find the panic → error, it saw none of it\n\
+         0.3  bash `ls` — look around → ok, it saw none of it: nothing relevant\n\
+         0.4  bash `git status` — see what changed → ok, it has not seen it yet\n\
          5.1  bash `cargo build` — build it → running\n\
          5.2  bash `curl -sI https://example.com` — fetch the headers → waiting for a decision\n\
          6  result: ok, no output\n"
@@ -380,21 +438,21 @@ fn a_window_cut_between_a_call_and_its_result() {
     assert_eq!(
         read(&log, 0, 1, &child(Some("parent"))),
         "transcript of child, seq 0–1\n\
-         0.1  bash `cargo test` — run the tests → allowed by you → ok, 12 lines, it saw 1: 1 failure\n\
-         0.2  bash `ls` — look around → ok, 3 lines, it saw all of it\n"
+         0.1  bash `cargo test` — run the tests → allowed by you → ok, it saw 1 line: 1 failure\n\
+         0.2  bash `ls` — look around → ok, it saw all of it\n"
     );
     assert_eq!(
         read(&log, 2, 5, &child(Some("parent"))),
         "transcript of child, seq 2–5\n\
          0.1  allowed by you\n\
-         0.1  result: ok, 12 lines, it saw 1: 1 failure\n\
-         0.2  result: ok, 3 lines, it saw all of it\n"
+         0.1  result: ok, it saw 1 line: 1 failure\n\
+         0.2  result: ok, it saw all of it\n"
     );
     assert_eq!(
         read(&log, 4, 5, &child(None)),
         "transcript of child, seq 4–5\n\
          0.1  verdict: it saw 1 of 12 lines: 1 failure\n\
-         0.2  result: ok, 3 lines, it saw all of it\n"
+         0.2  result: ok, it saw all of it\n"
     );
 }
 
@@ -477,14 +535,14 @@ fn an_allows_note_is_on_the_calls_line() {
     assert_eq!(
         whole(&log, &parent),
         "transcript of child, seq 0–3\n\
-         0  bash `curl -sI x` — fetch headers → allowed by you, with \"use read next time\" → ok, 3 lines, it saw all of it\n"
+         0  bash `curl -sI x` — fetch headers → allowed by you, with \"use read next time\" → ok, it saw all of it\n"
     );
     // The decision in view without its call: the note rides on the decision's line.
     assert_eq!(
         read(&log, 1, 3, &parent),
         "transcript of child, seq 1–3\n\
          0  allowed by you, with \"use read next time\"\n\
-         0  result: ok, 3 lines, it saw all of it\n"
+         0  result: ok, it saw all of it\n"
     );
     // The note in view alone: nothing on the wire says it is the allow's.
     assert_eq!(
@@ -508,7 +566,7 @@ fn an_allows_note_is_on_the_calls_line() {
     assert_eq!(
         whole(&other, &parent),
         "transcript of child, seq 0–3\n\
-         0  bash `ls` — look → allowed by you → ok, 1 line, it saw all of it\n\
+         0  bash `ls` — look → allowed by you → ok, it saw all of it\n\
          3  you: also, a different thing\n"
     );
 }

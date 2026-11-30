@@ -14,10 +14,10 @@ use crate::protocol::sessions::{
     ArchiveOutcome, ArchivedSession, CreateSession, DormantSession, ListedSession, ListedStatus,
     PatchSession, SessionArchived, SessionState,
 };
+use crate::protocol::transcript::PageStart;
 use crate::protocol::turns::mint_submission_id;
 use crate::record::log::Notification;
 use crate::record::log::Payload;
-use crate::record::log::Seq;
 use crate::record::persist::Log;
 use crate::session::Session;
 use crate::session::attention;
@@ -213,10 +213,12 @@ pub(crate) struct Hosted {
     pub(crate) succeeds: Option<String>,
     /// Who hears this session's status, and on what terms (`subscriptions.rs`).
     pub(crate) subscribers: BTreeMap<String, subscriptions::Subscription>,
-    /// The last seq each reading session was shown of this one's transcript
-    /// (`agents.rs`, docs/tools.md). Control state only: never logged, gone with a
-    /// restart, when a reader's next default read starts over at the tail.
-    pub(crate) read_cursors: BTreeMap<String, Seq>,
+    /// Where each reading session's next page of this one's transcript starts — an
+    /// entry's seq, or a call's `seq.n` when the page cut inside the entry's calls —
+    /// with the window of the run of pages it continues (`agents.rs`, docs/tools.md).
+    /// Control state only: never logged, gone with a restart, when a reader's next
+    /// default read starts over at the tail.
+    pub(crate) read_cursors: BTreeMap<String, PageStart>,
     /// The inference options this session was created with — model, spotter,
     /// triage, effort, temperature — which a `hand_off` successor is created
     /// with in turn (docs/tools.md). Empty for a session adopted without a

@@ -226,6 +226,308 @@ async fn the_mcp_mount_reads_what_is_new_with_its_own_cursor() {
     );
 }
 
+/// A busy transcript pages through the mount: a first read is the newest page, a
+/// default read is one page forward from the mount's cursor and the cursor moves
+/// through what it delivered, and the header's trailing `since` names the page that
+/// follows. The remote path rides the same page render and the same `ReadPlan`
+/// continuation the in-session tool does (docs/tools.md).
+#[tokio::test]
+async fn the_mount_reads_a_busy_transcript_a_page_at_a_time() {
+    let mut log = Log::in_memory();
+    for i in 0..55 {
+        log.append_submission(
+            1,
+            crate::record::log::Payload::user(format!("m{i}")),
+            Some(format!("sub-{i}")),
+            None,
+        )
+        .unwrap();
+    }
+    let (shared, client) = session_over(log).await;
+    let control = mounted(client, false);
+    let read = |since: Option<&str>| Transcript {
+        agent: "child".into(),
+        seq: None,
+        since: since.map(str::to_string),
+        tail: None,
+        audit: false,
+    };
+    let me = || from_client("claude-code");
+
+    let first = read(None).execute(control.clone(), me()).await.unwrap();
+    let (header, body) = first.split_once('\n').unwrap();
+    assert_eq!(
+        header,
+        "transcript of child, seq 15–54: the last 40 lines; 15 lines before \
+         — since: 0 reads from the start (your first read)"
+    );
+    assert_eq!(body.lines().next(), Some("15  operator: m15"));
+    assert_eq!(body.lines().last(), Some("54  operator: m54"));
+
+    // Fifty entries land after the cursor: the next default read is one page forward,
+    // and the cursor stops where the page stops, not where the log does.
+    for i in 55..105 {
+        shared
+            .append(1, crate::record::log::Payload::user(format!("m{i}")))
+            .unwrap();
+    }
+    let page = read(None).execute(control.clone(), me()).await.unwrap();
+    assert_eq!(
+        page.split_once('\n').unwrap().0,
+        "transcript of child, new since your last read: seq 55–94: the first 40 lines; \
+         10 lines follow — since: 95"
+    );
+    assert!(page.ends_with("94  operator: m94\n"), "{page}");
+
+    let rest = read(None).execute(control.clone(), me()).await.unwrap();
+    let (rest_header, rest_body) = rest.split_once('\n').unwrap();
+    assert_eq!(
+        rest_header,
+        "transcript of child, new since your last read: seq 95–104"
+    );
+    assert_eq!(rest_body.lines().last(), Some("104  operator: m104"));
+
+    // An explicit `since` reads a page forward from where it names, and never moves
+    // the cursor backward past what it already delivered.
+    let catch_up = read(Some("0"))
+        .execute(control.clone(), me())
+        .await
+        .unwrap();
+    assert!(
+        catch_up.starts_with(
+            "transcript of child, seq 0–39: the first 40 lines; 65 lines follow \
+             — since: 40\n"
+        ),
+        "{catch_up}"
+    );
+    let again = read(None).execute(control.clone(), me()).await.unwrap();
+    assert_eq!(
+        again,
+        "transcript of child: nothing new since your last read (seq 104)\n"
+    );
+}
+
+/// A turn saying `Fan out.` and issuing `n` parallel bash calls, `toolu_0` running
+/// `cmd 0` on up, each with `intent` and its number when one is given.
+fn fan_out(n: usize, intent: Option<&str>) -> crate::record::log::Payload {
+    use crate::record::log::{AssistantOutput, ContentBlock, ToolCall};
+    let calls: Vec<ToolCall> = (0..n)
+        .map(|i| {
+            let call = ToolCall::new(
+                "bash",
+                format!("toolu_{i}"),
+                serde_json::json!({ "command": format!("cmd {i}") }),
+            );
+            match intent {
+                Some(intent) => call.with_intent(format!("{intent}, call {i}")),
+                None => call,
+            }
+        })
+        .collect();
+    crate::record::log::Payload::assistant(AssistantOutput::from_legacy_messages(
+        vec![],
+        vec![ContentBlock::Text("Fan out.".into())],
+        calls,
+    ))
+}
+
+/// A batch bigger than a page — a turn of parallel calls whose lines run past both
+/// caps — pages within its own sequence over the remote path too: the header names
+/// the call that opens the next page by its `seq.n` handle, and the mount's cursor
+/// moves through it, repeating none of the batch's lines (docs/tools.md).
+#[tokio::test]
+async fn the_mount_pages_through_a_batch_bigger_than_a_page() {
+    use crate::record::log::{RawResult, WireState};
+
+    let mut log = Log::in_memory();
+    for i in 0..5 {
+        log.append_submission(
+            1,
+            crate::record::log::Payload::user(format!("m{i}")),
+            Some(format!("sub-{i}")),
+            None,
+        )
+        .unwrap();
+    }
+    let (shared, client) = session_over(log).await;
+    let control = mounted(client, false);
+    let read = |since: Option<&str>| Transcript {
+        agent: "child".into(),
+        seq: None,
+        since: since.map(str::to_string),
+        tail: None,
+        audit: false,
+    };
+    let me = || from_client("claude-code");
+
+    let first = read(None).execute(control.clone(), me()).await.unwrap();
+    assert_eq!(
+        first,
+        "transcript of child, seq 0–4 (your first read)\n\
+         0  operator: m0\n\
+         1  operator: m1\n\
+         2  operator: m2\n\
+         3  operator: m3\n\
+         4  operator: m4\n"
+    );
+
+    // Forty-seven entries land after the cursor, one turn of them a batch of
+    // forty-five calls: the next default read runs to the item cap between two of
+    // the batch's calls, its results merged into its call lines.
+    shared
+        .append(
+            1,
+            fan_out(45, Some("fan out across the whole tree and report back")),
+        )
+        .unwrap();
+    for i in 0..45 {
+        shared
+            .append(
+                1,
+                crate::record::log::Payload::tool_result(
+                    format!("toolu_{i}"),
+                    RawResult::text("ok"),
+                    WireState::Raw,
+                ),
+            )
+            .unwrap();
+    }
+    shared
+        .append(1, crate::record::log::Payload::user("after"))
+        .unwrap();
+
+    let batch = read(None).execute(control.clone(), me()).await.unwrap();
+    let (header, body) = batch.split_once('\n').unwrap();
+    assert_eq!(
+        header,
+        "transcript of child, new since your last read: seq 5: the first 40 lines; \
+         7 lines follow — since: 5.40"
+    );
+    assert_eq!(body.lines().count(), 40, "{header}");
+    assert!(body.contains("5  child: Fan out.\n"), "{header}");
+    assert!(
+        body.contains(
+            "5.1  bash `cmd 0` — fan out across the whole tree and report back, call 0 \
+             → ok, it saw all of it\n"
+        ),
+        "{header}"
+    );
+
+    // The cursor moved through the batch with its page: the next read starts at the
+    // call the header named and repeats none of the batch's lines.
+    let rest = read(None).execute(control.clone(), me()).await.unwrap();
+    let (rest_header, rest_body) = rest.split_once('\n').unwrap();
+    assert_eq!(
+        rest_header,
+        "transcript of child, new since your last read: seq 5–51"
+    );
+    assert_eq!(rest_body.lines().count(), 7, "{rest}");
+    assert!(rest.contains("5.40  bash `cmd 39`"), "{rest}");
+    assert!(rest.ends_with("51  operator: after\n"), "{rest}");
+
+    // Naming the batch's call by hand once the cursor has moved on reads as a reader
+    // joining there: the calls before it are behind the read, so their outcomes state
+    // themselves on their own lines.
+    let joined = read(Some("5.40"))
+        .execute(control.clone(), me())
+        .await
+        .unwrap();
+    assert!(
+        joined.starts_with("transcript of child, seq 5–39: the first 40 lines;"),
+        "{joined}"
+    );
+    assert!(joined.contains("5.40  bash `cmd 39`"), "{joined}");
+    assert!(
+        joined.contains("5.1  result: ok, it saw all of it\n"),
+        "{joined}"
+    );
+}
+
+/// The handle a page's header names is the handle `since` takes: passing it by hand
+/// reads the page a default read would, in the same run of pages, so nothing the first
+/// page folded repeats. An outcome that lands between the two reads is not folded into
+/// a line already delivered; the next read states it on its own line, once
+/// (docs/tools.md).
+#[tokio::test]
+async fn the_mount_continues_a_run_by_the_headers_handle() {
+    use crate::record::log::{RawResult, WireState};
+
+    let mut log = Log::in_memory();
+    log.append_submission(
+        1,
+        crate::record::log::Payload::user("start"),
+        Some("sub-0".into()),
+        None,
+    )
+    .unwrap();
+    let (shared, client) = session_over(log).await;
+    let control = mounted(client, false);
+    let read = |since: Option<&str>| Transcript {
+        agent: "child".into(),
+        seq: None,
+        since: since.map(str::to_string),
+        tail: None,
+        audit: false,
+    };
+    let me = || from_client("claude-code");
+    read(None).execute(control.clone(), me()).await.unwrap();
+
+    // A batch of forty-five calls, every result but the first's already logged.
+    shared.append(1, fan_out(45, None)).unwrap();
+    for i in 1..45 {
+        shared
+            .append(
+                1,
+                crate::record::log::Payload::tool_result(
+                    format!("toolu_{i}"),
+                    RawResult::text("ok"),
+                    WireState::Raw,
+                ),
+            )
+            .unwrap();
+    }
+
+    let batch = read(None).execute(control.clone(), me()).await.unwrap();
+    assert!(
+        batch.split_once('\n').unwrap().0.ends_with("— since: 1.40"),
+        "{batch}"
+    );
+    assert!(batch.contains("1.1  bash `cmd 0` → running\n"), "{batch}");
+    assert!(
+        batch.contains("1.2  bash `cmd 1` → ok, it saw all of it\n"),
+        "{batch}"
+    );
+
+    // The first call's result lands between the reads.
+    shared
+        .append(
+            1,
+            crate::record::log::Payload::tool_result(
+                "toolu_0",
+                RawResult::text("done"),
+                WireState::Raw,
+            ),
+        )
+        .unwrap();
+    let rest = read(Some("1.40"))
+        .execute(control.clone(), me())
+        .await
+        .unwrap();
+    assert!(rest.starts_with("transcript of child, seq 1\n"), "{rest}");
+    assert!(rest.contains("1.40  bash `cmd 39` → ok"), "{rest}");
+    assert!(
+        !rest.contains("result:"),
+        "nothing the first page folded repeats: {rest}"
+    );
+
+    let late = read(None).execute(control.clone(), me()).await.unwrap();
+    assert_eq!(
+        late,
+        "transcript of child, new since your last read: seq 46\n\
+         1.1  result: ok, it saw all of it\n"
+    );
+}
+
 /// The command line reads the conversation too; `--audit` is the entry-by-entry
 /// grain, and either line's seq fetches the whole entry.
 #[tokio::test]

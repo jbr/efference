@@ -108,7 +108,9 @@ pub(crate) fn sender(source: Option<&str>, me: Option<&str>) -> String {
 }
 
 /// `ok, 12 lines` — a result's outcome and size: `ok` or `error`, its text in lines,
-/// and its images; `no output` when it carried nothing.
+/// and its images; `no output` when it carried nothing. The zoom's result line states
+/// the size with it; a conversation call line states what became of the call without
+/// the result's length (docs/control-api.md).
 fn outcome(raw: &RawResult) -> String {
     let mut parts = vec![if raw.is_error { "error" } else { "ok" }.to_string()];
     match raw.content.lines().count() {
@@ -144,7 +146,7 @@ fn saw(raw: &RawResult, wire: Option<&WireState>, of_total: bool) -> String {
             } else if of_total {
                 format!("it saw {kept} of {}", count(total, "line"))
             } else {
-                format!("it saw {kept}")
+                format!("it saw {}", count(kept, "line"))
             };
             if let Some(note) = &verdict.note {
                 let _ = write!(text, ": {}", flat(note));

@@ -430,14 +430,19 @@ g decides it and reads your note``.
 caller's relation to it; with no agent it is one line per session in the caller's
 project — each status's first line — the sessions the caller drives marked `(yours)`.
 `transcript(agent, seq?, since?, tail?)` is the conversation grain
-(docs/control-api.md): `seq` reads one entry in full (the zoom); with neither `since` nor `tail` it
-is what is new since this reader's last read. The host holds that read cursor per reader
-and target as control state on the target's hosted entry, never logged
-(`src/host/agents.rs`); a reader with no cursor — a first read, or any read
-after a host restart — gets the last 40 conversation lines, as the header shows.
-`tail` counts conversation lines as the transcript prints them, not log entries
-(docs/control-api.md). `since`/`tail`
-reads move the cursor to the end of what they returned; a `seq` read does not
+(docs/control-api.md): `seq` reads one entry in full (the zoom). Reads are pages of at
+most 40 conversation items or 4 KiB, whichever comes first; a turn whose own lines run
+past a page — a batch of parallel calls — pages within its own sequence, the header
+naming the call that opens the next page (`since: <seq.n>`). With neither `since` nor
+`tail` a first read is the
+newest page and a later one is what is new since this reader's last read. The host holds
+that read cursor per reader and target as control state on the target's hosted entry,
+never logged (`src/host/agents.rs`). `tail` counts conversation items as the transcript
+prints them, not log entries (docs/control-api.md). When a page's header ends with
+`since: <seq>` or `since: <seq.n>`, more follows it, and the cursor moves through what
+the page delivered — not through the whole window — so the next read continues the
+page, in the same run of pages and its fixed window (docs/control-api.md), as does an
+explicit `since` naming that handle; a `seq` read moves the cursor not at all
 (`src/protocol/transcript.rs`). `interrupt` returns what it stopped, read from
 the status just before it signals, and signals nothing at an idle session. `archive`
 returns the sessions that ended with it, its non-detached descendants

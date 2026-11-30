@@ -13,6 +13,8 @@ pub(super) struct Call {
     pub(super) seq: Seq,
     /// `seq`, or `seq.n` when the entry issued several ([`call_label`]).
     pub(super) handle: String,
+    /// Its place among the entry's calls, 1-based: the `n` of its `seq.n` handle.
+    pub(super) n: usize,
     pub(super) call: ToolCall,
     /// The question and its place among the entry's asks, when the call is an `ask`
     /// (`process_monitor::ask_of_call`).
@@ -25,7 +27,9 @@ pub(super) struct Index<'a> {
     log: &'a [LogEntry],
     calls: HashMap<String, Call>,
     results: HashMap<String, &'a LogEntry>,
-    verdicts: HashMap<Seq, &'a WireState>,
+    /// Each captured result's deciding verdict, keyed by the result's seq, with the
+    /// entry that records it — the entry a page-bound merge checks against.
+    verdicts: HashMap<Seq, (Seq, &'a WireState)>,
     decisions: HashMap<String, (Seq, &'a GateDecision)>,
     /// Each call's escalations, in log order, with the entries that record them.
     escalations: HashMap<String, Vec<(Seq, &'a Escalation)>>,
@@ -68,6 +72,7 @@ impl<'a> Index<'a> {
                         let indexed = Call {
                             seq: entry.seq,
                             handle: call_label(entry.seq, i, calls.len()),
+                            n: i + 1,
                             call: call.clone(),
                             ask,
                         };
@@ -78,7 +83,7 @@ impl<'a> Index<'a> {
                     index.results.insert(call_id.0.clone(), entry);
                 }
                 Payload::ResultVerdict { for_result, wire } => {
-                    index.verdicts.insert(*for_result, wire);
+                    index.verdicts.insert(*for_result, (entry.seq, wire));
                 }
                 Payload::Spot(spot) => {
                     index.spots.insert(spot.call_id.0.clone(), spot);
@@ -137,12 +142,25 @@ impl<'a> Index<'a> {
     /// A result entry's final wire: its own, or for a captured result the verdict that
     /// decided it; `None` while nothing has (docs/triage.md).
     pub(super) fn wire(&self, result: &'a LogEntry) -> Option<&'a WireState> {
-        let Payload::ToolResult { wire, .. } = &result.payload else {
+        self.verdict_of(result)
+            .map(|(_, wire)| wire)
+            .or_else(|| Self::raw_wire(result))
+    }
+
+    /// The verdict that decided `result`, with the entry that records it, wherever in
+    /// the log it landed.
+    pub(super) fn verdict_of(&self, result: &'a LogEntry) -> Option<(Seq, &'a WireState)> {
+        if !matches!(Self::raw_wire(result)?, WireState::Pending) {
             return None;
-        };
-        match wire {
-            WireState::Pending => self.verdicts.get(&result.seq).copied(),
-            wire => Some(wire),
+        }
+        self.verdicts.get(&result.seq).copied()
+    }
+
+    /// The result's own wire.
+    fn raw_wire(result: &'a LogEntry) -> Option<&'a WireState> {
+        match &result.payload {
+            Payload::ToolResult { wire, .. } => Some(wire),
+            _ => None,
         }
     }
 
@@ -159,12 +177,17 @@ impl<'a> Index<'a> {
     /// The text of the note sent with the allow of call `id`, once it has landed in the
     /// log: what a call's line shows beside the decision.
     pub(super) fn note(&self, id: &str) -> Option<String> {
-        let entry = self.note_entries.get(id)?;
+        let entry = self.note_entry(id)?;
         let Payload::User(blocks) = &entry.payload else {
             return None;
         };
         let text = text_of(blocks);
         (!text.is_empty()).then_some(text)
+    }
+
+    /// The entry that carries the note sent with the allow of call `id`.
+    pub(super) fn note_entry(&self, id: &str) -> Option<&'a LogEntry> {
+        self.note_entries.get(id).copied()
     }
 
     /// The allowed call whose note the user entry at `seq` carries.
@@ -191,18 +214,5 @@ impl<'a> Index<'a> {
     pub(super) fn entry(&self, seq: Seq) -> Option<&'a LogEntry> {
         let at = self.log.partition_point(|entry| entry.seq < seq);
         self.log.get(at).filter(|entry| entry.seq == seq)
-    }
-
-    /// `ok, 12 lines, it saw 1: note` — the result's outcome, size, and what the
-    /// session saw of it; the last part is left out when there was nothing to see.
-    pub(super) fn result_words(&self, result: &'a LogEntry) -> String {
-        let Payload::ToolResult { raw, .. } = &result.payload else {
-            return String::new();
-        };
-        let outcome = outcome(raw);
-        if raw.content.is_empty() && raw.images.is_empty() {
-            return outcome;
-        }
-        format!("{outcome}, {}", saw(raw, self.wire(result), false))
     }
 }
