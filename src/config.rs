@@ -452,7 +452,7 @@ mod tools;
 pub use edit::diff_changes;
 pub(crate) use file::write_atomically;
 pub use file::{ConfigFile, Refreshed};
-pub use load::{ConfigSource, LoadError, LoadedConfig, load, load_in};
+pub use load::{CONFIGURATION_URL, ConfigSource, LoadError, LoadedConfig, load, load_in};
 pub(crate) use raw::RawConfig;
 pub use raw::{ValidationError, wire_tool_name};
 pub use tools::{BUILTIN_NAMESPACES, ToolSettings, ToolsTable, always_present, table_key};

@@ -143,7 +143,7 @@ pub(crate) async fn run(config: Option<PathBuf>, bind: Option<&str>) -> CliResul
     terminal.say(Tone::Plain, "");
     efference::setup::write(&path, &text)
         .map_err(|error| format!("could not write {}: {error}", path.display()))?;
-    terminal.say(Tone::Good, &format!("Wrote {}.", path.display()));
+    efference::setup::report_written(&mut terminal, &path);
     // A key recorded as an environment variable has to be in the environment
     // the host starts from, which for the hand-off is this one. One that is not
     // set here would fail the host's launch, so the hand-off waits for it.

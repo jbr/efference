@@ -6,7 +6,8 @@ use super::*;
 #[command(
     name = "efference",
     version = concat!(env!("CARGO_PKG_VERSION"), env!("EFFERENCE_BUILD_INFO")),
-    about = "An API-backed agentic coding harness."
+    about = "An API-backed agentic coding harness.",
+    after_help = "Manual: https://efference.net"
 )]
 pub(crate) struct Cli {
     /// Listen on a TCP address as well: the web client's front door. A port

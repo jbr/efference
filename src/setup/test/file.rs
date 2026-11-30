@@ -250,3 +250,20 @@ auth = { kind = "vault" }
         assert!(error.contains("connections.a"), "{error}");
     }
 }
+
+/// The closing message says where the file went and where the manual is.
+#[test]
+fn the_closing_message_points_to_the_manual() {
+    let mut script = Script::new(Vec::new());
+    report_written(
+        &mut script,
+        std::path::Path::new("/home/me/.efference/config.toml"),
+    );
+    assert_eq!(
+        script.transcript,
+        [
+            "Good: Wrote /home/me/.efference/config.toml.",
+            "Plain: The manual is at https://efference.net"
+        ]
+    );
+}

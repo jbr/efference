@@ -40,3 +40,25 @@ auth = { kind = "env", key = "ANTHROPIC_KEY" }
 
     assert!(error.contains("invalid type"), "{error}");
 }
+
+/// The diagnostic for an unknown key in the user configuration is the decoder's own,
+/// followed by one line with the manual page for configuration; an unrelated failure has
+/// no such line (docs/operating.md).
+#[test]
+fn an_unknown_key_links_the_configuration_page() {
+    let error = match InferenceConfig::from_toml("[connections.main]\nprovidr = \"anthropic\"\n") {
+        Ok(_) => panic!("an unknown key unexpectedly parsed"),
+        Err(error) => error.to_string(),
+    };
+    assert!(error.contains("unknown field `providr`"), "{error}");
+    assert!(
+        error.ends_with("Every key is described at https://efference.net/configuration"),
+        "{error}"
+    );
+
+    let error = match InferenceConfig::from_toml("env_hook = \"nope\"\n") {
+        Ok(_) => panic!("a mistyped value unexpectedly parsed"),
+        Err(error) => error.to_string(),
+    };
+    assert!(!error.contains("efference.net"), "{error}");
+}

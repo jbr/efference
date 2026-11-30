@@ -46,7 +46,8 @@ async fn first_run_with_key_in_environment() {
 # credential itself is never in this file. Sessions select a model as
 # <connection>/<native model>; [defaults] names the spotter.
 # Every key is described in efference://guide/user-config, which an
-# efference session can read.
+# efference session can read. The same descriptions are published at
+# https://efference.net/configuration.
 
 [connections.anthropic]
 provider = "anthropic"

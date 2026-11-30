@@ -126,7 +126,8 @@ impl InferenceConfig {
     /// job, and a misspelled `[connections.x]` field is a silent unavailable
     /// connection otherwise.
     pub fn from_toml(text: &str) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let config: Self = toml_edit::de::from_str(text).map_err(|error| error.to_string())?;
+        let config: Self = toml_edit::de::from_str(text)
+            .map_err(|error| super::load::link_unknown_key(error.to_string(), error.message()))?;
         if config.env_hook.as_ref().is_some_and(Vec::is_empty) {
             // An empty argv names no program to run. Reading it as "no hook"
             // would make a typo look like a deliberate choice to inherit the

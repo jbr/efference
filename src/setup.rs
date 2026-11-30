@@ -30,7 +30,7 @@ mod updates;
 pub use flow::run;
 pub use handoff::{Surface, offer_project_setup};
 pub use probe::{ChatGptLogin, KeyReport, LiveProbe, ModelListing, ModelReport, Probe, Target};
-pub use render::{render, write};
+pub use render::{render, report_written, write};
 
 /// The person declined to continue: Esc or Ctrl-C at any prompt. Nothing has
 /// been written when this surfaces; the verb reports it and exits non-zero.

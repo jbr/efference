@@ -19,7 +19,8 @@ const HEADER: &str = "\
 # credential itself is never in this file. Sessions select a model as
 # <connection>/<native model>; [defaults] names the spotter.
 # Every key is described in efference://guide/user-config, which an
-# efference session can read.
+# efference session can read. The same descriptions are published at
+# https://efference.net/configuration.
 
 ";
 
@@ -191,6 +192,15 @@ fn connection_table<'doc>(
         .get_mut(name)
         .and_then(|item| item.as_table_mut())
         .ok_or_else(|| format!("connection {name:?} is not in the file"))
+}
+
+/// The manual's home, which setup's closing message points to.
+const MANUAL_URL: &str = "https://efference.net";
+
+/// Say that the file at `path` was written, and where the manual is.
+pub fn report_written<P: Prompter>(prompter: &mut P, path: &Path) {
+    prompter.say(Tone::Good, &format!("Wrote {}.", path.display()));
+    prompter.say(Tone::Plain, &format!("The manual is at {MANUAL_URL}"));
 }
 
 /// Write `contents` at `path`, creating the parent directory, with permissions

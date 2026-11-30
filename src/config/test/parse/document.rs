@@ -247,3 +247,25 @@ fn consolidation_budget_is_optional_and_measured_in_bytes() {
     );
     assert!(Config::from_toml("consolidation-bytes = -1").is_err());
 }
+
+/// The diagnostic for an unknown key in a project config is the decoder's own, followed by
+/// one line with the manual page for configuration; an unrelated failure has no such line
+/// (docs/permissions.md).
+#[test]
+fn unknown_key_in_a_project_config_links_the_configuration_page() {
+    let error = Config::from_toml("first-trun = \"hi\"\n")
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("unknown field `first-trun`"), "{error}");
+    assert!(error.contains("first-turn"), "{error}");
+    assert!(
+        error.ends_with("Every key is described at https://efference.net/configuration"),
+        "{error}"
+    );
+
+    let error = Config::from_toml("consolidation-bytes = \"many\"\n")
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("invalid type"), "{error}");
+    assert!(!error.contains("efference.net"), "{error}");
+}

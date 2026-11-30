@@ -604,3 +604,24 @@ fn help_text_names_no_repository_path() {
         "help text names repository paths: {found:#?}"
     );
 }
+
+/// Top-level help points to the manual; a subcommand's help does not repeat it.
+#[test]
+fn top_level_help_links_the_manual() {
+    use clap::CommandFactory;
+
+    let mut command = Cli::command();
+    assert!(
+        command
+            .render_long_help()
+            .to_string()
+            .contains("Manual: https://efference.net")
+    );
+    let setup = command.find_subcommand_mut("setup").expect("setup verb");
+    assert!(
+        !setup
+            .render_long_help()
+            .to_string()
+            .contains("efference.net")
+    );
+}

@@ -21,6 +21,22 @@ pub struct LoadedConfig {
     pub source: ConfigSource,
 }
 
+/// The public manual page that describes every configuration key.
+pub const CONFIGURATION_URL: &str = "https://efference.net/configuration";
+
+/// `rendered`, a deserialization error whose own message is `message`, with a line
+/// pointing at [`CONFIGURATION_URL`] when the message names an unknown key. Other
+/// failures come back unchanged.
+pub(crate) fn link_unknown_key(rendered: String, message: &str) -> String {
+    if !(message.contains("unknown field") || message.contains("unknown key")) {
+        return rendered;
+    }
+    format!(
+        "{}\nEvery key is described at {CONFIGURATION_URL}",
+        rendered.trim_end()
+    )
+}
+
 /// Failure to load a config file.
 #[derive(Debug)]
 pub enum LoadError {
@@ -38,7 +54,12 @@ impl std::fmt::Display for LoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             LoadError::Io(path, e) => write!(f, "reading config {}: {e}", path.display()),
-            LoadError::Parse(path, e) => write!(f, "invalid config {}: {e}", path.display()),
+            LoadError::Parse(path, e) => write!(
+                f,
+                "invalid config {}: {}",
+                path.display(),
+                link_unknown_key(e.to_string(), e.message())
+            ),
             LoadError::Validate(path, e) => write!(f, "invalid config {}: {e}", path.display()),
         }
     }
