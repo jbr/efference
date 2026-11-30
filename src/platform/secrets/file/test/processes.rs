@@ -51,8 +51,8 @@ fn child() {
                     .update(edit, &mut |at| {
                         if at == step {
                             println!("\n{PAUSED}");
-                            std::io::stdout().flush().unwrap();
-                            let _ = std::io::stdin().read_line(&mut String::new());
+                            io::stdout().flush().unwrap();
+                            let _ = io::stdin().read_line(&mut String::new());
                         }
                     })
                     .unwrap();
@@ -153,7 +153,7 @@ impl Writer {
         let _ = self.child.kill();
         let mut text = String::new();
         if let Some(mut stderr) = self.child.stderr.take() {
-            let _ = std::io::Read::read_to_string(&mut stderr, &mut text);
+            let _ = io::Read::read_to_string(&mut stderr, &mut text);
         }
         format!("\nstderr:\n{text}")
     }

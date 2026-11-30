@@ -67,8 +67,11 @@ pub(super) struct FileStore {
     owner: u32,
     /// How a directory is flushed to disk: [`flush_dir`], which a test replaces with one
     /// that fails.
-    flush: fn(&Path) -> io::Result<()>,
+    flush: Flush,
 }
+
+/// A directory flush ([`FileStore::flush`]).
+type Flush = fn(&Path) -> io::Result<()>;
 
 impl FileStore {
     pub(super) fn new(dir: PathBuf) -> Self {
@@ -352,7 +355,7 @@ impl Kind {
 
 /// A failed open of `path`, naming a symbolic link as one: `O_NOFOLLOW` reports it as
 /// `ELOOP`.
-fn opening(path: &Path, error: &std::io::Error) -> String {
+fn opening(path: &Path, error: &io::Error) -> String {
     if error.raw_os_error() == Some(libc::ELOOP) {
         format!(
             "{} is a symbolic link; the secret store uses only its own regular file",

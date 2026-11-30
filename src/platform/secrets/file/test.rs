@@ -378,7 +378,7 @@ fn refuse(dir: &Path, name: &str) -> io::Result<()> {
 /// directory is flushed.
 #[test]
 fn an_update_flushes_what_it_created_and_a_failed_flush_is_its_error() {
-    let cases: [(&str, fn(&Path) -> io::Result<()>); 4] = [
+    let cases: [(&str, Flush); 4] = [
         // The existing directory `one` is created in.
         ("root", |dir| refuse(dir, "root")),
         ("one", |dir| refuse(dir, "one")),
