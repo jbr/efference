@@ -111,7 +111,9 @@ auto-pairs with the TLS listener and advertises via `alt-svc: h3` — browsers u
 on a later request. A plaintext bind is accepted only on
 a loopback address; the operator posture for anything routable is the tailnet address
 with the ts.net cert. `public-url` (`--public-url`) is the address browsers open, an origin
-(`https://name[:port]`, no path): the base of printed links, and by its host the Host
+(`https://name[:port]`: a host, a valid port if any, and no user, path, query or
+fragment, as the `url` crate parses it; kept as a browser serializes the origin, with a
+default port left out): the base of printed links, and by its host the Host
 allowlist entry. It defaults to `http://localhost:<port>` on a plaintext loopback bind and
 is required with TLS, where it must be `https`. It is given rather than derived because a
 proxy terminating TLS in front of a loopback listener — `tailscale serve`, verified

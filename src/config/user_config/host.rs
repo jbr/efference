@@ -136,31 +136,46 @@ pub fn loopback_addr(addr: &str) -> String {
     }
 }
 
-/// A public URL is an origin — `http(s)://name[:port]`, no path — and one the host
-/// serves over TLS itself is `https`. A plaintext listener may sit behind an `https`
-/// one (a proxy terminating TLS), so the reverse is allowed.
+/// A public URL is an origin — `http(s)://name[:port]`: a host, a port only if valid,
+/// and no user, path, query or fragment — and one the host serves over TLS itself is
+/// `https`. A plaintext listener may sit behind an `https` one (a proxy terminating
+/// TLS), so the reverse is allowed. The result is the origin as a browser serializes
+/// it: lowercased, and without a port that is the scheme's default.
 pub fn checked_public_url(url: &str, terminates_tls: bool) -> Result<String, String> {
-    let url = url.trim().trim_end_matches('/');
-    let Some((scheme, authority)) = url.split_once("://") else {
-        return Err(format!(
-            "public-url {url:?} is not a URL: expected https://name[:port]"
-        ));
-    };
-    if scheme != "https" && scheme != "http" {
+    let url = url.trim();
+    let parsed = trillium_client::Url::parse(url).map_err(|error| {
+        format!("public-url {url:?} is not a URL ({error}): expected https://name[:port]")
+    })?;
+    if parsed.scheme() != "https" && parsed.scheme() != "http" {
         return Err(format!("public-url {url:?} must be http or https"));
     }
-    if authority.is_empty() || authority.contains('/') {
+    let extra = if !parsed.username().is_empty() || parsed.password().is_some() {
+        Some("a user")
+    } else if parsed.path() != "/" {
+        Some("a path")
+    } else if parsed.query().is_some() {
+        Some("a query")
+    } else if parsed.fragment().is_some() {
+        Some("a fragment")
+    } else {
+        None
+    };
+    if let Some(extra) = extra {
         return Err(format!(
-            "public-url {url:?} is an origin, scheme://name[:port], with no path"
+            "public-url {url:?} has {extra}; it is an origin, scheme://name[:port], with \
+             nothing else"
         ));
     }
-    if terminates_tls && scheme != "https" {
+    if parsed.host_str().is_none_or(str::is_empty) {
+        return Err(format!("public-url {url:?} names no host"));
+    }
+    if terminates_tls && parsed.scheme() != "https" {
         return Err(format!(
             "public-url {url:?} is http, but this host terminates TLS itself: browsers reach \
              it at https"
         ));
     }
-    Ok(url.to_ascii_lowercase())
+    Ok(parsed.origin().ascii_serialization())
 }
 
 #[cfg(test)]

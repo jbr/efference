@@ -73,3 +73,61 @@ fn a_checked_bind_carries_the_address_it_resolved_to() {
     let checked = bare.listener().unwrap().unwrap();
     assert_eq!(checked.socket, SocketAddr::from(([127, 0, 0, 1], 9000)));
 }
+
+/// A public URL is an origin: a host, a valid port if any, and nothing else. Each shape
+/// that is more or less than that is refused, saying what it has.
+#[test]
+fn a_public_url_is_refused_unless_it_is_an_origin() {
+    for (url, why) in [
+        ("https://:7878", "is not a URL"),
+        ("https://", "is not a URL"),
+        ("https://example.com:invalid", "is not a URL"),
+        ("https://example.com:99999", "is not a URL"),
+        ("example.com", "is not a URL"),
+        ("ftp://example.com", "must be http or https"),
+        ("https://user@example.com", "has a user"),
+        ("https://user:secret@example.com", "has a user"),
+        ("https://example.com/app", "has a path"),
+        ("https://example.com//", "has a path"),
+        ("https://example.com?query", "has a query"),
+        ("https://example.com/?", "has a query"),
+        ("https://example.com#fragment", "has a fragment"),
+        ("http://example.com", "terminates TLS itself"),
+    ] {
+        let error = checked_public_url(url, true).unwrap_err();
+        assert!(error.contains(why), "{url}: {error}");
+    }
+}
+
+/// An origin is accepted, as a browser serializes it: lowercased, a trailing `/`
+/// dropped, and the scheme's default port left out.
+#[test]
+fn a_public_url_origin_is_accepted_as_a_browser_serializes_it() {
+    for (url, tls, origin) in [
+        (
+            "https://Box.Example.ts.net/",
+            true,
+            "https://box.example.ts.net",
+        ),
+        (
+            " https://box.example.ts.net:7878 ",
+            true,
+            "https://box.example.ts.net:7878",
+        ),
+        (
+            "https://box.example.ts.net:443",
+            true,
+            "https://box.example.ts.net",
+        ),
+        ("https://[::1]:8443", true, "https://[::1]:8443"),
+        ("http://localhost:7878", false, "http://localhost:7878"),
+        // Behind a proxy that terminates TLS, a plaintext listener names an https one.
+        (
+            "https://box.example.ts.net",
+            false,
+            "https://box.example.ts.net",
+        ),
+    ] {
+        assert_eq!(checked_public_url(url, tls).unwrap(), origin, "{url}");
+    }
+}
