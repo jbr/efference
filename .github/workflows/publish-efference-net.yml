@@ -5,6 +5,8 @@
 # Layout in the bucket:
 #   releases/<tag>/<artifact> and <artifact>.minisig   every release
 #   install.sh, releases/latest.json, and their .minisig   stable releases only
+#   releases/<tag>/install.sh, latest.json, and their .minisig   stable releases only:
+#     a byte-identical copy of the four files above, for restoring them
 #
 # Each signature's trusted comment is "efference <tag> <file name>", so a
 # signature cannot be replayed for another file or another version.
@@ -71,6 +73,16 @@ jobs:
           while read -r file; do
             minisign -S -s "$key" -m "$file" -t "efference $tag $(basename "$file")"
           done < "$RUNNER_TEMP/staged"
+
+          # A stable release's four pointer files, copied byte for byte under its
+          # versioned path beside the archives. Restoring them later needs no
+          # signing key: the copies' signatures already name this tag
+          # (process/releasing.md).
+          if [ -f staged/install.sh ]; then
+            for file in install.sh install.sh.minisig releases/latest.json releases/latest.json.minisig; do
+              cp "staged/$file" "staged/releases/$tag/$(basename "$file")"
+            done
+          fi
       # A secret key that is not the one the binaries carry would sign files no
       # installed copy can verify, under paths uploaded once and never rewritten.
       - name: Verify
