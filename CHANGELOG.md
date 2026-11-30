@@ -38,7 +38,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 - The web listener binds the address its `bind` name resolved to when it was checked, so a DNS change at launch cannot move a plain-HTTP listener off loopback.
 - A TLS certificate or key the host cannot use (malformed, or a key that does not match the certificate) is refused by `efference setup`, and the host reports it as an error naming the file instead of crashing at launch.
 - `public-url` must be a plain origin: a missing host, an invalid port, a user, a path, a query or a fragment is refused.
-- The local file credential store flushes its directories before a save or removal reports success, and reports a failed flush. Cancelling `efference setup` after it saved or removed credentials names them instead of saying nothing was written.
+- The local file credential store flushes its directories before a save or removal reports success, and reports a failed flush. If you cancel `efference setup` after it saved or removed credentials, its message lists them instead of saying nothing was written.
 - The permission spotter holds a language-server query whose `workspace` is outside your grants unless you or a supervising agent asked for it, and a query whose input is not a JSON object is no longer cleared without review.
 - An edit to a session's config file takes effect all at once, so no permission decision is checked against only part of it.
 - The terminal interface's theme picker saves the theme you choose with Enter to `[tui] theme` in your user config, keeping its comments and other settings, and says so only once the file is written; Esc still writes nothing.
