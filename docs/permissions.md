@@ -1223,7 +1223,12 @@ A deny is not a dead-end: the orchestrator can **edit the config** at a gate. A
 The **effective config** the cascade consults is
 `base config + fold(config-edits)` — `policy::effective_config` is the batch fold (startup /
 resumed log); the daemon then maintains it **incrementally** (`policy::apply_config_change` on
-each `ConfigEdit` append) so a gate reads current policy in O(1). The fold is
+each `ConfigEdit` append) so a gate reads current policy in O(1). The edits a writer appends
+together — one admission's grants, one refresh's deltas with the file's `spotter-notes` list —
+are folded into a copy and put in force as one replacement of the effective config
+(`Session::append_committed_locked`), so a decision that reads it meanwhile gets the policy
+from before the batch or after it, never a mix that might clear a call neither clears. Each
+edit is still its own log entry, so the resume fold is unchanged. The fold is
 **replace-at-key, last-write-wins** — materializing a table from an ordered log, exactly as a
 database replays its write-ahead log. So **order matters** (the prior list-append fold was
 order-independent), but it stays idempotent for today's changes: re-applying a change already
@@ -1299,8 +1304,8 @@ the effective policy, then proposals; nothing takes them the other way. Holding 
 admission's append and fold is what makes the fold order equal the log order, which the gate's
 reads depend on. Inside the section, admission reconciles the file first (the deltas fs-watch
 would append), computes the grant against the policy in force, probes each grant through the
-`[env]` masker, appends the message, replaces the file once for the batch, then appends and folds
-one committed edit per grant. The probe covers both strings that determine a grant: the key the file
+`[env]` masker, appends the message, replaces the file once for the batch, then appends one
+committed edit per grant and puts them in force together. The probe covers both strings that determine a grant: the key the file
 is written at, and the absolute target the turn's document keeps. They can differ — the key is the
 project-relative form — so a needle can match the absolute path while the key is untouched; a
 grant that either string would rewrite is refused rather than stored as a placeholder.

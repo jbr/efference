@@ -199,9 +199,10 @@ pub struct Session {
     /// the request arms its abort: a test's stand-in for a press landing there.
     #[cfg(test)]
     pub(crate) before_request: Mutex<Option<Interleaving>>,
-    /// Run once by the next [`Session::append_committed_one`], between its log append and its
-    /// fold: a test's stand-in for a competing writer landing there, which the policy section
-    /// must not admit.
+    /// Run once by the next committed append ([`Session::append_committed_one`], or an edit of
+    /// [`Session::append_committed_locked`]'s batch), between its log append and the fold that
+    /// puts it in force: a test's stand-in for a competing writer landing there, which the
+    /// policy section must not admit, or for a reader of the effective config.
     #[cfg(test)]
     pub(crate) between_append_and_fold: Mutex<Option<Interleaving>>,
     /// Fail the next config-file write with this message: a test's stand-in for a full disk or a

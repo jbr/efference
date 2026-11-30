@@ -151,7 +151,7 @@ impl Session {
                                 )
                             })
                             .collect::<Vec<_>>();
-                        let batch = self.append_committed_locked(turn, &edits);
+                        let batch = self.append_committed_locked(turn, &edits, None);
                         // The edits that landed keep their notices either way: a later failure
                         // must not hide a grant that is in force.
                         grant_notices = batch.notices;

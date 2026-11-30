@@ -209,3 +209,65 @@ fn a_notes_edit_reaches_neither_the_notifications_nor_the_wire() {
     assert_eq!(shared.project_turns(), before);
     assert!(!shared.has_pending_notifications());
 }
+
+/// Arm a reader of the effective config at every committed append from here on, each read
+/// pushed onto `seen`.
+fn read_at_each_append(shared: &Session, seen: Arc<Mutex<Vec<Arc<Config>>>>) {
+    *shared.between_append_and_fold.lock().unwrap() = Some(Box::new(move |shared: &Session| {
+        seen.lock().unwrap().push(shared.effective_config());
+        read_at_each_append(shared, seen);
+    }));
+}
+
+/// A refresh puts its deltas and its notes in force as one replacement of the effective
+/// config, so a decision reading it while the pass is appending is given the policy from
+/// before the pass or after it. Here the old file denies `a` and grants `b`, the new one the
+/// reverse: under a config read between the pass's two appends with `a` granted and `b` not
+/// yet denied, a read of both would clear, which neither file allows (docs/permissions.md).
+#[test]
+fn a_reader_during_a_refresh_sees_the_old_policy_or_the_new() {
+    let dir = crate::platform::testing::temp_dir("watch-atomic");
+    let path = dir.path().join("config.toml");
+    let shared = session_on(
+        &path,
+        "spotter-notes = [\"old\"]\n[paths]\na = false\nb = true\n",
+    );
+    let before = shared.effective_config();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    read_at_each_append(&shared, Arc::clone(&seen));
+    edit(
+        &shared,
+        &path,
+        "spotter-notes = [\"new\"]\n[paths]\na = true\nb = false\n",
+    );
+    shared.between_append_and_fold.lock().unwrap().take();
+    let after = shared.effective_config();
+
+    let policy = |config: &Config| {
+        (
+            config.paths.get("a").copied(),
+            config.paths.get("b").copied(),
+            config.spotter_notes.clone(),
+        )
+    };
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "each delta is still its own entry");
+    for (at, read) in seen.iter().enumerate() {
+        assert_eq!(
+            policy(read),
+            policy(&before),
+            "the read at append {at} sees the old policy"
+        );
+    }
+    assert_eq!(
+        policy(&after),
+        (
+            Some(crate::config::Perms {
+                read: true,
+                write: true
+            }),
+            Some(crate::config::Perms::default()),
+            vec!["new".to_string()],
+        )
+    );
+}

@@ -155,37 +155,38 @@ pub(crate) fn refresh_locked(shared: &Session) -> Pass {
         } => {
             // The notes replace the effective list as a whole, including a removal or a
             // clear, which the additive `diff_changes` cannot express. Nothing is logged
-            // for them beyond the marker below, and nothing is shown to the session.
-            shared.adopt_spotter_notes(&file_config.spotter_notes);
+            // for them beyond the marker below, and nothing is shown to the session. They go
+            // into force with the pass's deltas in one replacement of the effective config, so
+            // a decision made meanwhile is given the policy from before the pass or after it,
+            // never part of each (docs/permissions.md).
             let changes = crate::config::diff_changes(&shared.effective_config(), &file_config);
-            let notices = if changes.is_empty() {
-                Vec::new()
-            } else {
-                let turn = shared.latest_turn();
-                let edits = changes
-                    .into_iter()
-                    .map(|change| {
-                        // The file edit *is* the commit, and it lives in the file by definition →
-                        // `Persist` (the audit answer to "survives a reboot?" is yes). It does not
-                        // go through `commit_config_edit`, so it is *not* written back — that would
-                        // loop against the very write that triggered us.
-                        crate::record::log::ConfigEdit::new(EditState::Committed, change)
-                            .with_note("config file edited".into())
-                    })
-                    .collect::<Vec<_>>();
-                let batch = shared.append_committed_locked(turn, &edits);
-                if let Some(e) = &batch.error {
-                    // Partly logged, not all of it: the edits before the failure are in the
-                    // effective policy and in the log, and the rest stay in the file until a
-                    // later pass diffs them in again (docs/permissions.md).
-                    shared.warn(format_args!(
-                        "config-watch: {} of {} config edits appended: {e}",
-                        batch.landed,
-                        edits.len()
-                    ));
-                }
-                batch.notices
-            };
+            let edits = changes
+                .into_iter()
+                .map(|change| {
+                    // The file edit *is* the commit, and it lives in the file by definition, so
+                    // it is `Persist`: it survives a reboot. It does not go through
+                    // `commit_config_edit`, so it is *not* written back — that would loop
+                    // against the very write that triggered us.
+                    crate::record::log::ConfigEdit::new(EditState::Committed, change)
+                        .with_note("config file edited".into())
+                })
+                .collect::<Vec<_>>();
+            let batch = shared.append_committed_locked(
+                shared.latest_turn(),
+                &edits,
+                Some(&file_config.spotter_notes),
+            );
+            if let Some(e) = &batch.error {
+                // Partly logged, not all of it: the edits before the failure are in the
+                // effective policy and in the log, and the rest stay in the file until a
+                // later pass diffs them in again (docs/permissions.md).
+                shared.warn(format_args!(
+                    "config-watch: {} of {} config edits appended: {e}",
+                    batch.landed,
+                    edits.len()
+                ));
+            }
+            let notices = batch.notices;
             // After the deltas of the same pass, so the marker follows what it summarizes.
             if changed {
                 mark_config_file_changed(shared);

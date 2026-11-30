@@ -5,7 +5,7 @@ use super::*;
 
 /// How far one [`append_committed_locked`](Session::append_committed_locked) batch got
 /// (docs/permissions.md). A batch is not transactional: a log write that fails partway leaves
-/// the edits before it appended and folded, and the ones from the failure on in neither.
+/// the edits before it appended and in force, and the ones from the failure on in neither.
 pub(crate) struct CommittedBatch {
     /// The session-visible notices the edits that landed earned, raised by the caller after it
     /// releases the policy section.
@@ -213,7 +213,8 @@ impl Session {
     /// the session-visible notice it earns for the caller to raise after releasing the section
     /// (docs/permissions.md). The caller holds [`policy_section`](Self::policy_section).
     ///
-    /// This is the one place a committed edit is appended and folded, so no other writer can
+    /// This and [`append_committed_locked`](Self::append_committed_locked) are the only places
+    /// a committed edit is appended and folded, both under the section, so no other writer can
     /// interleave an append between them: the fold order equals the log order by construction
     /// rather than by every caller being careful.
     pub(crate) fn append_committed_one(
@@ -221,6 +222,75 @@ impl Session {
         turn: Turn,
         edit: &crate::record::log::ConfigEdit,
     ) -> io::Result<(Seq, Option<(String, String)>)> {
+        let seq = self.log_committed(turn, edit)?;
+        let mut role = (*self.effective_config()).clone();
+        crate::config::policy::apply_config_change(&mut role, &edit.change);
+        self.publish_effective(role);
+        // Resolving a proposal: drop the referenced proposal from the pending queue. `None` for a
+        // direct synchronous commit, which had no queued proposal.
+        if let Some(proposal) = edit.resolves {
+            self.resolve_proposal(proposal);
+        }
+        Ok((seq, session_visible_notice(&edit.change)))
+    }
+
+    /// Append `edits` in order and put the batch in force as **one** replacement of the
+    /// effective config, reporting how far it got ([`CommittedBatch`]) for the caller to raise
+    /// and describe after releasing the policy section (docs/permissions.md). The caller holds
+    /// [`policy_section`](Self::policy_section) — a batch is one admission's grants, or the
+    /// deltas one refresh of the config file appends.
+    ///
+    /// Each edit is still its own log entry, folded in log order, so a resume's fold of the
+    /// log is the same. What differs from appending them one at a time is what
+    /// [`effective_config`](Self::effective_config) returns while the batch is underway: the
+    /// config from before it, never a config holding some of its edits and not others, under
+    /// which a call could clear that neither the old nor the new policy clears. `notes` is the
+    /// `spotter-notes` list a refresh adopts in the same replacement (the list is not a
+    /// [`ConfigChange`](crate::record::log::ConfigChange); a resumed session reads it from the
+    /// file as it is then); `None` keeps the list in force.
+    ///
+    /// A failure partway through is not rolled back: the edits before it are in the log and in
+    /// force, with the notes, and the ones from it on are in neither. Nothing retries.
+    pub(crate) fn append_committed_locked(
+        &self,
+        turn: Turn,
+        edits: &[crate::record::log::ConfigEdit],
+        notes: Option<&[String]>,
+    ) -> CommittedBatch {
+        let before = self.effective_config();
+        let mut role = (*before).clone();
+        if let Some(notes) = notes {
+            role.spotter_notes = notes.to_vec();
+        }
+        let mut notices = Vec::new();
+        let mut error = None;
+        let mut landed = 0;
+        for edit in edits {
+            if let Err(e) = self.log_committed(turn, edit) {
+                error = Some(e);
+                break;
+            }
+            crate::config::policy::apply_config_change(&mut role, &edit.change);
+            notices.extend(session_visible_notice(&edit.change));
+            landed += 1;
+        }
+        if landed > 0 || role.spotter_notes != before.spotter_notes {
+            self.publish_effective(role);
+        }
+        for proposal in edits[..landed].iter().filter_map(|edit| edit.resolves) {
+            self.resolve_proposal(proposal);
+        }
+        CommittedBatch {
+            notices,
+            landed,
+            error,
+        }
+    }
+
+    /// Append one committed edit's entry, without folding it: the part of a committed append
+    /// that each of a batch's edits makes alone (docs/permissions.md). The caller holds
+    /// [`policy_section`](Self::policy_section) and puts the edit in force.
+    fn log_committed(&self, turn: Turn, edit: &crate::record::log::ConfigEdit) -> io::Result<Seq> {
         debug_assert_eq!(
             edit.state,
             EditState::Committed,
@@ -240,7 +310,7 @@ impl Session {
             }
         }
         let seq = self.append_log(turn, Payload::ConfigEdit(edit.clone()), None, None)?;
-        // Where a test lands a competing writer between the append and the fold
+        // Where a test lands a competing writer or a reader between the append and the fold
         // (`between_append_and_fold`); the policy section must still be held here.
         #[cfg(test)]
         {
@@ -249,51 +319,14 @@ impl Session {
                 interleaved(self);
             }
         }
-        {
-            let mut eff = self.effective.lock().unwrap();
-            let mut role = (**eff).clone();
-            crate::config::policy::apply_config_change(&mut role, &edit.change);
-            *eff = Arc::new(role);
-        }
-        // Resolving a proposal: drop the referenced proposal from the pending queue. `None` for a
-        // direct synchronous/fs-watch commit, which had no queued proposal.
-        if let Some(proposal) = edit.resolves {
-            self.resolve_proposal(proposal);
-        }
-        Ok((seq, session_visible_notice(&edit.change)))
+        Ok(seq)
     }
 
-    /// Append `edits` in order, folding each as it lands, and report how far it got
-    /// ([`CommittedBatch`]) for the caller to raise and describe after releasing the policy
-    /// section (docs/permissions.md). The caller holds [`policy_section`](Self::policy_section)
-    /// — a batch is one admission's grants, or the deltas one refresh of the config file owes
-    /// the log.
-    ///
-    /// A failure partway through is not rolled back: the edits before it are in the log and
-    /// folded, and the ones from it on are in neither. Nothing retries.
-    pub(crate) fn append_committed_locked(
-        &self,
-        turn: Turn,
-        edits: &[crate::record::log::ConfigEdit],
-    ) -> CommittedBatch {
-        let mut notices = Vec::new();
-        for (landed, edit) in edits.iter().enumerate() {
-            match self.append_committed_one(turn, edit) {
-                Ok((_seq, notice)) => notices.extend(notice),
-                Err(error) => {
-                    return CommittedBatch {
-                        notices,
-                        landed,
-                        error: Some(error),
-                    };
-                }
-            }
-        }
-        CommittedBatch {
-            notices,
-            landed: edits.len(),
-            error: None,
-        }
+    /// Replace the effective config with `role`, the one swap a committed append or batch
+    /// makes (docs/permissions.md). A decision that already cloned the old `Arc` keeps the
+    /// policy it started with.
+    fn publish_effective(&self, role: crate::config::Config) {
+        *self.effective.lock().unwrap() = Arc::new(role);
     }
 
     /// Mask `payload` exactly as an append would, writing nothing (docs/env.md). The
