@@ -127,6 +127,16 @@ pub(super) struct TriageRecord {
     pub(super) shared_effort: Option<crate::inference::api::SharedEffort>,
 }
 
+/// The part of a triage's request that is not its messages: the client it goes through, the
+/// `tools[]` it sends and its `tool_choice` (docs/triage.md, *One request shape*). The three
+/// are chosen together (the shared triage takes the agent's, an own triage its own) and
+/// are passed together through the retries and the keepalive's stored copy.
+pub(super) struct Envelope<'a> {
+    pub(super) client: Client,
+    pub(super) tools: &'a [Value],
+    pub(super) choice: ToolChoice,
+}
+
 /// The renewal sentence for a triage that asks for `tool` (docs/triage.md).
 pub(super) fn call_now(tool: &str) -> String {
     format!("Call `{tool}` now, as instructed above.")
@@ -164,16 +174,14 @@ pub(super) fn call_now(tool: &str) -> String {
 /// signatures included, stays throwaway, and this is a record rather than a replay input
 /// (docs/triage.md).
 // Called by the result triage, the idle triage and the title ask, each of which supplies
-// every input once and none of which leaves one optional, so an options value would be the
-// parameter list under another name.
+// every remaining input once and none of which leaves one optional, so an options value
+// would be the parameter list under another name.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn triage_with_retries<T>(
-    client: &Client,
+    envelope: &Envelope<'_>,
     retry: &UpstreamRetryCell,
     patience: Patience,
     messages: Vec<WireTurn>,
-    tools: &[Value],
-    choice: ToolChoice,
     renew: &str,
     parse: impl Fn(&Completion) -> Result<T, String>,
     record: &mut TriageRecord,
@@ -184,10 +192,8 @@ pub(super) async fn triage_with_retries<T>(
     for fork in 1..=forks {
         let mut messages = messages.clone();
         for attempt in 1..=TRIAGE_ATTEMPTS {
-            let completion = triage_completion(
-                client, retry, patience, &messages, tools, choice, record, on_delta,
-            )
-            .await?;
+            let completion =
+                triage_completion(envelope, retry, patience, &messages, record, on_delta).await?;
             record
                 .thinking
                 .extend(triage_thinking(&completion.assistant));
@@ -236,19 +242,15 @@ pub(super) async fn triage_with_retries<T>(
 /// `retry` and ends early on the operator's "retry now"; the operator's interrupt ends
 /// the sequence instead, returning [`TriageFailure::Interrupted`] rather than trying
 /// again (docs/control-channel.md).
-// Called only by `triage_with_retries`, which holds every input except the attempt's
-// messages fixed across its loop and passes them through.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn triage_completion(
-    client: &Client,
+    envelope: &Envelope<'_>,
     retry: &UpstreamRetryCell,
     patience: Patience,
     messages: &[WireTurn],
-    tools: &[Value],
-    choice: ToolChoice,
     record: &mut TriageRecord,
     on_delta: &(dyn Fn(Streamed) + Sync),
 ) -> Result<Completion, TriageFailure> {
+    let (client, tools, choice) = (&envelope.client, envelope.tools, envelope.choice);
     let mut failed: u32 = 0;
     let budget = patience.upstream;
     // Armed before the first attempt, and only where a press during the wait ends the

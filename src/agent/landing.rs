@@ -2,7 +2,7 @@
 //! inbox triage that rides it, and the log entries that follow, in call order.
 
 use super::*;
-use crate::curation::triage::{HoldOutcome, TriageOutcome};
+use crate::curation::triage::{HoldOutcome, TriageInput, TriageOutcome};
 
 /// Triage the batch's results at one triage and append them to the log with their verdicts,
 /// telemetry, and any handoff notes. Nothing to triage means no round-trip.
@@ -181,10 +181,12 @@ async fn triage_batch(
             .triage_results(
                 client,
                 tools,
-                &entries,
-                pending,
-                &shown,
-                &background,
+                TriageInput {
+                    prefix: &entries,
+                    pending,
+                    inbox: &shown,
+                    background: &background,
+                },
                 &on_delta,
             )
             .await

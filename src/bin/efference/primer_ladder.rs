@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::dev::PrimerLadderArgs;
-use efference::curation::triage::{Pending, TriageView, Triager};
+use efference::curation::triage::{Pending, TriageInput, TriageView, Triager};
 use efference::inference::TriageModel;
 use std::io::Write;
 
@@ -343,10 +343,12 @@ impl Ladder<'_> {
                 self.client,
                 self.tools,
                 TriageView::Transcript,
-                self.prefix,
-                self.pending,
-                &[],
-                &[],
+                TriageInput {
+                    prefix: self.prefix,
+                    pending: self.pending,
+                    inbox: &[],
+                    background: &[],
+                },
             )
             .await
     }

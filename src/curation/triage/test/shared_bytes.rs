@@ -42,12 +42,14 @@ fn the_shared_triage_request_is_pinned() {
     let inbox = [ShownNotification::new(9, "timer", "rang")];
     let shared = Triager::shared();
     let turns = triage_request(
-        &prefix,
+        TriageInput {
+            prefix: &prefix,
+            pending: &pending,
+            inbox: &inbox,
+            background: &[],
+        },
         shared.reader(),
         shared.view(),
-        &pending,
-        &inbox,
-        &[],
     );
     let got = serde_json::to_string(&wire(&turns)).unwrap();
     assert_eq!(got, EXPECTED);

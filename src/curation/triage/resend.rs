@@ -38,22 +38,21 @@ impl Triager {
             .is_some_and(|client| !client.plants_primer())
     }
 
-    /// The triage request that went out over `turns` on `client`, ending at its last
+    /// The triage request that went out over `turns` through `envelope`, ending at its last
     /// breakpoint (the end of the text view's history, docs/triage.md), when it is the one
     /// the keepalive re-sends and a response came back for it. `at` was taken before the
     /// send. Read after the round trip, so a request the forced-choice fallback sent is
     /// stored in that form ([`Client::sent_form`]).
     pub(super) fn sent_triage(
-        client: &Client,
+        envelope: &Envelope<'_>,
         turns: Vec<WireTurn>,
-        tools: &[Value],
-        choice: ToolChoice,
         at: Timestamp,
         record: &TriageRecord,
     ) -> Option<SentTriage> {
         let usage = record.usage.last()?.clone();
-        let mut request = client
-            .sent_form(turns, tools, choice)
+        let mut request = envelope
+            .client
+            .sent_form(turns, envelope.tools, envelope.choice)
             .through_last_breakpoint()?;
         request.triage_reasoning = record.reasoning;
         Some(SentTriage { request, at, usage })

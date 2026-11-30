@@ -63,14 +63,13 @@ impl TriageAttempt {
 ///
 /// `view` picks the rendering of the history: the transcript the shared triage reads, the
 /// text view a separate triage reads, or an arm under evaluation (`digest_view.rs`).
-pub fn triage_request(
-    prefix: &[LogEntry],
-    reader: Reader,
-    view: TriageView,
-    pending: &[Pending<'_>],
-    inbox: &[ShownNotification],
-    background: &[BgView],
-) -> Vec<WireTurn> {
+pub fn triage_request(input: TriageInput<'_>, reader: Reader, view: TriageView) -> Vec<WireTurn> {
+    let TriageInput {
+        prefix,
+        pending,
+        inbox,
+        background,
+    } = input;
     let roster = surfaceable_roster(prefix);
     match view {
         TriageView::Transcript => {
@@ -88,44 +87,35 @@ impl Triager {
     /// as the live triage under this configuration (shared or own), same validity rule
     /// (`parse_retain` plus [`require_coverage`] and [`require_in_bounds`]) — only the
     /// retry loop is absent, because the first attempt is the measurement.
-    // The replay builds its request through `triage_request`, from the arguments the live
-    // triage passes it, so its inputs are `triage_results`' less the sink plus the view under
-    // test; a bundle of them would belong to `triage_request` and its callees as well.
-    #[allow(clippy::too_many_arguments)]
     pub async fn attempt(
         &self,
         agent: &Client,
         agent_tools: &[Value],
         view: TriageView,
-        prefix: &[LogEntry],
-        pending: &[Pending<'_>],
-        inbox: &[ShownNotification],
-        background: &[BgView],
+        input: TriageInput<'_>,
     ) -> Result<TriageAttempt, String> {
-        let messages = triage_request(prefix, self.reader(), view, pending, inbox, background);
-        triage_attempt(
-            &self.client(agent, RequestOrigin::Triage),
-            self.tools(agent_tools),
+        let messages = triage_request(input, self.reader(), view);
+        let envelope = self.envelope(
+            agent,
+            agent_tools,
+            RequestOrigin::Triage,
             self.choice(RETAIN),
-            &messages,
-            pending,
-        )
-        .await
+        );
+        triage_attempt(&envelope, &messages, input.pending).await
     }
 }
 
 async fn triage_attempt(
-    client: &Client,
-    tools: &[Value],
-    choice: ToolChoice,
+    envelope: &Envelope<'_>,
     messages: &[WireTurn],
     pending: &[Pending<'_>],
 ) -> Result<TriageAttempt, String> {
     let labels = labels(pending);
     let offered = offered_labels(pending);
     let shown_lines = shown_lines(pending, &labels);
-    let completion = client
-        .complete(messages, tools, choice, |_| {})
+    let completion = envelope
+        .client
+        .complete(messages, envelope.tools, envelope.choice, |_| {})
         .await
         .map_err(|e| format!("triage request failed: {e}"))?;
     if let Some(why) = completion.upstream_failure() {

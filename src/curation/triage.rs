@@ -74,6 +74,22 @@ pub struct Pending<'a> {
     pub raw: &'a RawResult,
 }
 
+/// What a result triage is shown: the log prefix it forks from, the results awaiting a
+/// verdict, and the notifications and background tails sent with the same ask
+/// (docs/triage.md, docs/inbox.md, docs/process-monitor.md). The live triage, its dev
+/// replays and the request builder take the four together.
+#[derive(Clone, Copy)]
+pub struct TriageInput<'a> {
+    /// The log through the assistant turn that made the calls — the fork's cached head.
+    pub prefix: &'a [LogEntry],
+    /// Every result that turn produced, in call order.
+    pub pending: &'a [Pending<'a>],
+    /// The pending notifications to show.
+    pub inbox: &'a [ShownNotification],
+    /// The running processes' fresh tails to show.
+    pub background: &'a [BgView],
+}
+
 /// The verdict on **one** tool result (docs/triage.md): the wire form plus the
 /// audit pieces the loop stamps into that result's [`Triage`](crate::record::log::Triage)
 /// entry. `raw` is never mutated — it stays in the log.
@@ -381,6 +397,22 @@ impl Triager {
             .with_origin(origin)
     }
 
+    /// The [`Envelope`] a triage sends: [`Self::client`] tagged `origin`, [`Self::tools`],
+    /// and the `tool_choice` the caller names ([`Self::choice`], or `auto` for an aside).
+    fn envelope<'a>(
+        &'a self,
+        agent: &Client,
+        agent_tools: &'a [Value],
+        origin: RequestOrigin,
+        choice: ToolChoice,
+    ) -> Envelope<'a> {
+        Envelope {
+            client: self.client(agent, origin),
+            tools: self.tools(agent_tools),
+            choice,
+        }
+    }
+
     /// The `tools[]` a triage sends: the triage-only array when own, else the agent's.
     fn tools<'a>(&'a self, agent: &'a [Value]) -> &'a [Value] {
         self.own.as_ref().map_or(agent, |o| o.tools.as_slice())
@@ -402,41 +434,39 @@ impl Triager {
     /// all, and a wrong dismiss there is silent; it runs on the agent's own lineage,
     /// at the agent's thinking, reading the cache the keepalive holds warm. The
     /// separate model keeps the per-result triages, which are the volume.
-    // Asked of the triager beside `client`, `tools` and `choice`, the per-result
-    // envelope accessors; the idle answer ignores the triager's own configuration.
+    // Asked of the triager beside `envelope`, the per-result accessor; the idle answer
+    // ignores the triager's own configuration.
     #[allow(clippy::unused_self)]
-    fn idle_envelope<'a>(
-        &self,
-        agent: &'a Client,
-        agent_tools: &'a [Value],
-    ) -> (&'a Client, &'a [Value], ToolChoice) {
-        (agent, agent_tools, ToolChoice::auto())
+    fn idle_envelope<'a>(&self, agent: &Client, agent_tools: &'a [Value]) -> Envelope<'a> {
+        Envelope {
+            client: agent.with_origin(RequestOrigin::Triage),
+            tools: agent_tools,
+            choice: ToolChoice::auto(),
+        }
     }
 
     /// Decide the wire form of the results a completion produced, and triage the inbox +
     /// live background processes (docs/triage.md, docs/inbox.md, docs/process-monitor.md).
-    /// `tools` is the turn's full `tools[]` — the fork sends the *same* array as the agent
-    /// turn so both shapes share one cache lineage (docs/triage.md); `prefix` is the
-    /// log through the assistant turn that made the calls (the fork's cached head);
-    /// `pending` is every result that turn produced, in call order; `inbox` is the pending
-    /// notifications and `background` the running processes' fresh tails to show.
+    /// `agent_tools` is the turn's full `tools[]` — the fork sends the *same* array as the
+    /// agent turn so both shapes share one cache lineage (docs/triage.md); `input` holds the
+    /// prefix, the pending results, the inbox and the background tails.
     ///
     /// Taking `pending` as a slice rather than one result is what makes the triage valid for a
     /// multi-call completion: the trailing assistant message carries N `tool_use` blocks, so
     /// the triage's tail must answer all N (docs/triage.md). One triage, N verdicts.
-    // One caller, the landing's retry loop, sends every input on each attempt, and none is
-    // optional, so an options value would be the parameter list under another name.
-    #[allow(clippy::too_many_arguments)]
     pub async fn triage_results(
         &self,
         agent: &Client,
         agent_tools: &[Value],
-        prefix: &[LogEntry],
-        pending: &[Pending<'_>],
-        inbox: &[ShownNotification],
-        background: &[BgView],
+        input: TriageInput<'_>,
         on_delta: &(dyn Fn(Streamed) + Sync),
     ) -> Result<HoldOutcome, HoldFailure> {
+        let TriageInput {
+            prefix,
+            pending,
+            inbox,
+            background,
+        } = input;
         if pending.is_empty() {
             return Ok(HoldOutcome::default());
         }
@@ -452,19 +482,15 @@ impl Triager {
         let offered = offered_labels(pending);
         let shown_lines = shown_lines(pending, &labels);
 
-        let messages = triage_request(
-            prefix,
-            self.reader(),
-            self.view(),
-            pending,
-            inbox,
-            background,
-        );
+        let messages = triage_request(input, self.reader(), self.view());
         let roster = surfaceable_roster(prefix);
 
-        let client = self.client(agent, RequestOrigin::Triage);
-        let tools = self.tools(agent_tools);
-        let choice = self.choice(RETAIN);
+        let envelope = self.envelope(
+            agent,
+            agent_tools,
+            RequestOrigin::Triage,
+            self.choice(RETAIN),
+        );
         // Kept for the triage keepalive, which re-sends the request as sent
         // (docs/transport.md); the stamp precedes the send, as the primer's does.
         let resend = self
@@ -472,7 +498,7 @@ impl Triager {
             .then(|| (messages.clone(), crate::record::log::Timestamp::now()));
         let mut record = TriageRecord::default();
         let parsed = triage_with_retries(
-            &client,
+            &envelope,
             &agent.upstream_retry(),
             match (&self.own, self.automatic_reasoning) {
                 (_, false) => Patience::TRIAGE,
@@ -480,8 +506,6 @@ impl Triager {
                 (Some(_), true) => Patience::SEPARATE_RESULTS,
             },
             messages,
-            tools,
-            choice,
             &call_now(RETAIN),
             |c| {
                 let verdict = parse_retain(c, &offered).ok_or_else(|| unusable(c, RETAIN))?;
@@ -492,8 +516,8 @@ impl Triager {
             on_delta,
         )
         .await;
-        record.sent = resend
-            .and_then(|(turns, at)| Self::sent_triage(&client, turns, tools, choice, at, &record));
+        record.sent =
+            resend.and_then(|(turns, at)| Self::sent_triage(&envelope, turns, at, &record));
 
         let verdict = match parsed {
             Ok(v) => v,
@@ -579,15 +603,12 @@ impl Triager {
         messages.push(WireTurn::text(view));
 
         let mut record = TriageRecord::default();
-        let (client, tools, choice) = self.idle_envelope(agent, agent_tools);
-        let client = client.with_origin(RequestOrigin::Triage);
+        let envelope = self.idle_envelope(agent, agent_tools);
         let parsed = triage_with_retries(
-            &client,
+            &envelope,
             &agent.upstream_retry(),
             Patience::ASIDE,
             messages,
-            tools,
-            choice,
             &call_now(TRIAGE),
             |c| parse_dispositions(c, TRIAGE).ok_or_else(|| unusable(c, TRIAGE)),
             &mut record,

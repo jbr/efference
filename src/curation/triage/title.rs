@@ -82,12 +82,10 @@ impl Triager {
         messages.push(WireTurn::text(title_instruction(current)));
         let mut record = TriageRecord::default();
         let parsed = triage_with_retries(
-            &self.client(agent, RequestOrigin::Title),
+            &self.envelope(agent, agent_tools, RequestOrigin::Title, ToolChoice::auto()),
             &agent.upstream_retry(),
             Patience::ASIDE,
             messages,
-            self.tools(agent_tools),
-            ToolChoice::auto(),
             TITLE_RENEW,
             parse_title,
             &mut record,

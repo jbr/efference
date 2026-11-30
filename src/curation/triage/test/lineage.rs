@@ -89,12 +89,14 @@ fn a_responses_triage_marks_the_shared_frontier_and_the_canonical_wire_carries_o
 
     // The triage: prefix, frontier, then the fork-local raw and the ask.
     let triage = triage_request(
-        &prefix,
+        TriageInput {
+            prefix: &prefix,
+            pending: &pending,
+            inbox: &[],
+            background: &[],
+        },
         Reader::Main,
         TriageView::Transcript,
-        &pending,
-        &[],
-        &[],
     );
     let triage_input = encode_responses(&triage, "", PromptCachePolicy::Explicit);
     let triage_json: Vec<Value> = triage_input
@@ -254,10 +256,10 @@ fn the_idle_triage_rides_the_agent_lineage_whatever_the_triage_model() {
     let agent_tools = vec![json!({"name": "read"}), retain_tool(), triage_tool()];
     let own = Triager::own(Client::new(endpoint.for_triage(), "small", "persona"));
 
-    let (client, tools, choice) = own.idle_envelope(&agent, &agent_tools);
-    assert_eq!(client.model(), "big");
-    assert_eq!(tools.len(), 3);
-    assert_eq!(choice.forced(), None);
+    let envelope = own.idle_envelope(&agent, &agent_tools);
+    assert_eq!(envelope.client.model(), "big");
+    assert_eq!(envelope.tools.len(), 3);
+    assert_eq!(envelope.choice.forced(), None);
     // The per-result triage still runs on the own model.
     assert_eq!(own.client(&agent, RequestOrigin::Triage).model(), "small");
 }

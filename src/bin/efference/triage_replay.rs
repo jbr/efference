@@ -16,7 +16,7 @@ mod sweep;
 
 use super::*;
 use crate::dev::TriageArgs;
-use efference::curation::triage::{Pending, TriageView, Triager, triage_request};
+use efference::curation::triage::{Pending, TriageInput, TriageView, Triager, triage_request};
 use efference::inference::TriageModel;
 use efference::record::project::Reader;
 use std::io::Write;
@@ -283,12 +283,14 @@ fn dry_run_report(
             .iter()
             .map(|g| {
                 tail_chars(&triage_request(
-                    &entries[..g.prefix_end],
+                    TriageInput {
+                        prefix: &entries[..g.prefix_end],
+                        pending: &g.pending(),
+                        inbox: &g.inbox,
+                        background: &[],
+                    },
                     reader,
                     view,
-                    &g.pending(),
-                    &g.inbox,
-                    &[],
                 ))
             })
             .sum();
@@ -303,12 +305,14 @@ fn dry_run_report(
     let g = selected[0];
     let pending = g.pending();
     let messages = triage_request(
-        &entries[..g.prefix_end],
+        TriageInput {
+            prefix: &entries[..g.prefix_end],
+            pending: &pending,
+            inbox: &g.inbox,
+            background: &[],
+        },
         reader,
         view,
-        &pending,
-        &g.inbox,
-        &[],
     );
     eprintln!(
         "note: triage at seq {} · {} result(s)",

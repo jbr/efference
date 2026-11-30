@@ -207,6 +207,12 @@ splits the prefix, and on Anthropic the messages-tier cache is also keyed on
 `tool_choice` and the thinking type, so the fork's whole transcript was re-billed at
 the cache-write price on every triage ([log-and-projection.md](log-and-projection.md)).
 
+In `curation::triage` the client, the `tools[]` and the `tool_choice` of one request are an
+`Envelope`, which the retry loop, the completion round-trip and the keepalive's stored copy
+take as one value; the log prefix, the pending results, the inbox and the background tails of
+a result triage are a `TriageInput`, which the live triage, the dev replays and
+`triage_request` take.
+
 **Effort is the one setting a result triage changes, and only where the cache shows it
 costs nothing.** On Anthropic the effort level keys the messages-tier cache on some
 models and not on others, and no metadata field names which (2026-11-20 probe: every

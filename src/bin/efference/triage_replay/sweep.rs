@@ -99,12 +99,14 @@ impl<'a> Sweep<'a> {
     /// prefix, on every tool result.
     fn note_request(&mut self, g: &Recorded, pending: &[Pending<'_>]) {
         self.tally.uncached += tail_chars(&triage_request(
-            &self.replay.entries[..g.prefix_end],
+            TriageInput {
+                prefix: &self.replay.entries[..g.prefix_end],
+                pending,
+                inbox: &g.inbox,
+                background: &[],
+            },
             self.triage.reader(),
             self.replay.view,
-            pending,
-            &g.inbox,
-            &[],
         )) as u64;
     }
 
@@ -160,10 +162,12 @@ impl<'a> Sweep<'a> {
                 self.client,
                 self.tools,
                 self.replay.view,
-                &self.replay.entries[..g.prefix_end],
-                pending,
-                &g.inbox,
-                &[],
+                TriageInput {
+                    prefix: &self.replay.entries[..g.prefix_end],
+                    pending,
+                    inbox: &g.inbox,
+                    background: &[],
+                },
             )
             .await
         {
