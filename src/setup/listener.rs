@@ -6,15 +6,18 @@
 //! a TLS listener for other devices from a certificate the operator already has.
 //! Issuing or renewing that certificate, DNS, and the network it is reached over
 //! are outside what setup does. Every address and URL typed here is checked by
-//! `HostConfig::listener`, the same rules a launch applies, so setup cannot write
-//! a table the host refuses for its address, its TLS pair or its public URL.
+//! `HostConfig::listener`, the same rules a launch applies, and the certificate and
+//! key are parsed and matched by `TlsPem`, which the launch loads them with, so setup
+//! cannot write a table the host refuses for its address, its TLS pair or its public
+//! URL.
 //!
 //! A listener already in the file is never replaced or removed without saying so
 //! and asking; backing out leaves the table as it was.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::*;
+use crate::listeners::tcp::{TlsPem, tls};
 
 const MANUAL: &str = "https://efference.net/remote-access";
 
@@ -161,8 +164,26 @@ fn https<P: Prompter>(prompter: &mut P) -> Result<HostConfig, Cancelled> {
         "efference serves a certificate you already have; it does not issue or renew \
          one. The host reads the files once, at start.",
     );
-    let tls_cert = pem_file(prompter, "Certificate chain (PEM file)", "certificate")?;
-    let tls_key = pem_file(prompter, "Private key (PEM file)", "private key")?;
+    // Each file is checked as it is given, then the two as the pair the host loads;
+    // after a pair that does not match, both are asked for again.
+    let (tls_cert, tls_key) = loop {
+        let (cert, cert_pem) = pem_file(
+            prompter,
+            "Certificate chain (PEM file)",
+            "certificate",
+            |pem| tls::certificates(pem).map(drop),
+        )?;
+        let (key, key_pem) = pem_file(prompter, "Private key (PEM file)", "private key", |pem| {
+            tls::private_key(pem).map(drop)
+        })?;
+        match TlsPem::parse(&cert_pem, &key_pem) {
+            Ok(_) => break (cert, key),
+            Err(why) => prompter.say(
+                Tone::Bad,
+                &format!("{} and {}: {why}", cert.display(), key.display()),
+            ),
+        }
+    };
     let public_url = loop {
         let answer = prompter.text("Address browsers open (https://name[:port])", None)?;
         match checked_public_url(&answer, true) {
@@ -211,13 +232,15 @@ pub(super) fn suggested_bind(public_url: &str) -> String {
     }
 }
 
-/// A path to a PEM file that reads and looks like one, kept as typed so a leading
-/// `~/` stays in the file as the host expands it.
+/// A path to a PEM file that reads and passes `check`, the host's own parse of that
+/// file, with its contents. The path is kept as typed so a leading `~/` stays in the
+/// file as the host expands it.
 fn pem_file<P: Prompter>(
     prompter: &mut P,
     question: &str,
     what: &str,
-) -> Result<PathBuf, Cancelled> {
+    check: impl Fn(&[u8]) -> Result<(), String>,
+) -> Result<(PathBuf, Vec<u8>), Cancelled> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     loop {
         let answer = prompter.text(question, None)?;
@@ -227,19 +250,13 @@ fn pem_file<P: Prompter>(
             continue;
         }
         let path = PathBuf::from(answer);
-        match check_pem(&crate::platform::home::expand(&path, home.as_deref())) {
-            Ok(()) => return Ok(path),
+        let read = std::fs::read(crate::platform::home::expand(&path, home.as_deref()))
+            .map_err(|error| format!("cannot be read: {error}"))
+            .and_then(|pem| check(&pem).map(|()| pem));
+        match read {
+            Ok(pem) => return Ok((path, pem)),
             Err(why) => prompter.say(Tone::Bad, &format!("{answer}: {why}")),
         }
-    }
-}
-
-fn check_pem(path: &Path) -> Result<(), String> {
-    let text = std::fs::read_to_string(path).map_err(|error| format!("cannot be read: {error}"))?;
-    if text.contains("-----BEGIN") {
-        Ok(())
-    } else {
-        Err("is not a PEM file (no -----BEGIN line)".to_string())
     }
 }
 

@@ -253,10 +253,9 @@ fn only_a_tls_arm_is_tls() {
         TcpBind {
             addr: ([0, 0, 0, 0], 0).into(),
             configured: "0.0.0.0:0".into(),
-            tls: Some(TlsPem {
-                cert: Vec::new(),
-                key: Vec::new(),
-            }),
+            tls: Some(
+                TlsPem::parse(tls::testing::CERT.as_bytes(), tls::testing::KEY.as_bytes()).unwrap(),
+            ),
             public_url: "https://host.example:8443".into(),
             root: Root::new("tls-arm"),
             open: false,
@@ -295,6 +294,30 @@ async fn the_listener_binds_the_checked_address_not_the_name() {
         .expect("a TCP listener");
     assert_eq!(bound.ip(), std::net::Ipv4Addr::LOCALHOST);
     assert_ne!(bound.port(), 0);
+    swansong.shut_down().await;
+}
+
+/// A TLS listener binds from the checked pair: the TLS acceptor and the QUIC listener
+/// on the same port are both built from it.
+#[tokio::test]
+async fn a_tls_listener_binds_from_the_checked_pair() {
+    let listener = Listener {
+        addr: ([127, 0, 0, 1], 0).into(),
+        configured: "127.0.0.1:0".into(),
+        tls: Some(
+            TlsPem::parse(tls::testing::CERT.as_bytes(), tls::testing::KEY.as_bytes()).unwrap(),
+        ),
+        open: false,
+    };
+    let swansong = trillium_tokio::Swansong::new();
+    let handle = spawn(
+        &listener,
+        |conn: Conn| async move { conn.ok("bound") },
+        swansong.clone(),
+        (),
+    )
+    .expect("the checked pair binds");
+    assert!(handle.info().await.tcp_socket_addr().is_some());
     swansong.shut_down().await;
 }
 

@@ -187,28 +187,35 @@ async fn plaintext_off_loopback_is_refused() {
 }
 
 /// The HTTPS path has separate questions for the files, the browser URL and the
-/// listen address, refuses what a launch would refuse, and writes the four keys.
+/// listen address, refuses what a launch would refuse, and writes the four keys. The
+/// files are checked with the parse the host loads them with: a body that is not PEM, a
+/// file with no certificate, and a key that does not match the certificate are refused
+/// and asked again.
 #[tokio::test]
 async fn the_https_path_writes_a_table_the_host_accepts() {
+    use crate::listeners::tcp::tls::testing::{CERT, KEY, OTHER_KEY};
     let dir = crate::platform::testing::temp_dir("setup-listener-pem");
     let cert = dir.path().join("box.crt");
     let key = dir.path().join("box.key");
+    let other = dir.path().join("other.key");
+    let garbage = dir.path().join("garbage.crt");
     let junk = dir.path().join("junk.txt");
+    std::fs::write(&cert, CERT).unwrap();
+    std::fs::write(&key, KEY).unwrap();
+    std::fs::write(&other, OTHER_KEY).unwrap();
     std::fs::write(
-        &cert,
+        &garbage,
         "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n",
     )
     .unwrap();
-    std::fs::write(
-        &key,
-        "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n",
-    )
-    .unwrap();
     std::fs::write(&junk, "not a pem").unwrap();
-    let (cert, key, junk) = (
-        cert.to_str().unwrap().to_string(),
-        key.to_str().unwrap().to_string(),
-        junk.to_str().unwrap().to_string(),
+    let path = |path: &std::path::Path| path.to_str().unwrap().to_string();
+    let (cert, key, other, garbage, junk) = (
+        path(&cert),
+        path(&key),
+        path(&other),
+        path(&garbage),
+        path(&junk),
     );
     // The scripted answers are `&'static str`, so the paths are leaked for the run.
     let leak = |text: &String| -> &'static str { Box::leak(text.clone().into_boxed_str()) };
@@ -217,6 +224,12 @@ async fn the_https_path_writes_a_table_the_host_accepts() {
             Answer::Pick("HTTPS with a certificate"),
             Answer::Type("/nowhere/box.crt"),
             Answer::Type(leak(&junk)),
+            Answer::Type(leak(&garbage)),
+            Answer::Type(leak(&cert)),
+            // A certificate is not a key.
+            Answer::Type(leak(&cert)),
+            Answer::Type(leak(&other)),
+            // After a mismatched pair, setup asks for both files again.
             Answer::Type(leak(&cert)),
             Answer::Type(leak(&key)),
             Answer::Type("http://box.example.ts.net:7878"),
@@ -229,12 +242,26 @@ async fn the_https_path_writes_a_table_the_host_accepts() {
         "",
     )
     .await;
-    let transcript = script.transcript.join("\n");
+    let bad = |needle: &str| {
+        script
+            .transcript
+            .iter()
+            .any(|line| line.starts_with("Bad:") && line.contains(needle))
+    };
     assert!(
-        transcript.contains("/nowhere/box.crt: cannot be read"),
-        "{transcript}"
+        bad("/nowhere/box.crt: cannot be read"),
+        "{:?}",
+        script.transcript
     );
-    assert!(transcript.contains("is not a PEM file"), "{transcript}");
+    assert!(bad(&format!("{junk}: has no certificate")));
+    assert!(bad(&format!(
+        "{garbage}: is not a readable PEM certificate file"
+    )));
+    assert!(bad(&format!("{cert}: has no private key")));
+    assert!(bad(&format!(
+        "{cert} and {other}: the private key does not match the certificate"
+    )));
+    let transcript = script.transcript.join("\n");
     assert!(transcript.contains("terminates TLS itself"), "{transcript}");
     assert!(transcript.contains("did not resolve"), "{transcript}");
     let text = render("", &draft.unwrap()).unwrap();

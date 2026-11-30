@@ -441,7 +441,8 @@ either way ([update-check.md](update-check.md)).
 what a file without a listener gets), "Local browser" and "HTTPS with a certificate". The
 local path has one question, an address with `127.0.0.1:7878` suggested, and a bare port
 reads as loopback. The HTTPS path has four: the certificate chain and key files (each must
-read and look like PEM), the URL browsers open, and the address to listen on, which is
+read and parse as the host parses it, and the key must match the certificate, or both are
+asked again), the URL browsers open, and the address to listen on, which is
 suggested from that URL's name and port. Every address and URL is checked by
 `HostConfig::listener` (`src/config/user_config/host.rs`), the function `efference --host`
 resolves its bind with, so setup refuses plaintext off loopback, a TLS bind with no public

@@ -488,6 +488,63 @@ fn a_resolved_bind_carries_the_checked_address() {
     assert!(bind.tls.is_none());
 }
 
+/// A certificate and key the listener cannot use are refused when the bind is resolved,
+/// naming the file, rather than panicking the host when the listener binds; a matching
+/// pair resolves (docs/web-bind.md).
+#[test]
+fn a_tls_pair_the_listener_cannot_use_is_refused_at_resolution() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let cert = dir.path().join("box.crt");
+    let key = dir.path().join("box.key");
+    let other = dir.path().join("other.key");
+    std::fs::write(
+        &cert,
+        include_str!("../../listeners/tcp/tls/fixtures/cert.pem"),
+    )
+    .unwrap();
+    std::fs::write(
+        &key,
+        include_str!("../../listeners/tcp/tls/fixtures/key.pem"),
+    )
+    .unwrap();
+    std::fs::write(
+        &other,
+        include_str!("../../listeners/tcp/tls/fixtures/other-key.pem"),
+    )
+    .unwrap();
+    let flags = |cert: &Path, key: &Path| serve::BindFlags {
+        bind: Some("127.0.0.1:0".into()),
+        public_url: Some("https://box.example.ts.net".into()),
+        tls_cert: Some(cert.to_path_buf()),
+        tls_key: Some(key.to_path_buf()),
+        open: false,
+    };
+    let Err(err) = serve::resolve_bind(flags(&cert, &other), &Secrets::in_memory()) else {
+        panic!("a mismatched pair resolved");
+    };
+    let err = err.to_string();
+    assert!(err.contains("does not match the certificate"), "{err}");
+    assert!(err.contains(&other.display().to_string()), "{err}");
+
+    std::fs::write(
+        &other,
+        "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n",
+    )
+    .unwrap();
+    let Err(err) = serve::resolve_bind(flags(&cert, &other), &Secrets::in_memory()) else {
+        panic!("a garbage key resolved");
+    };
+    assert!(
+        err.to_string().contains("not a readable PEM private key"),
+        "{err}"
+    );
+
+    let bind = serve::resolve_bind(flags(&cert, &key), &Secrets::in_memory())
+        .unwrap()
+        .expect("a bind");
+    assert!(bind.tls.is_some());
+}
+
 /// A cleartext bind on a routable interface is refused, and the message says why
 /// in terms of what an attacker gets: a replayed device token drives the agent's
 /// tools. It also names both ways out.

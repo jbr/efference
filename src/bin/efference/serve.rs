@@ -58,13 +58,10 @@ pub(crate) fn resolve_bind(
     let checked = table
         .listener()?
         .expect("a non-empty bind describes a listener");
+    // Parsed and checked as a pair here, so a file the listener cannot use is an
+    // error before anything boots rather than a panic at bind.
     let tls = match (&table.tls_cert, &table.tls_key) {
-        (Some(cert), Some(key)) => Some(efference::listeners::tcp::TlsPem {
-            cert: std::fs::read(cert)
-                .map_err(|e| format!("could not read tls-cert {}: {e}", cert.display()))?,
-            key: std::fs::read(key)
-                .map_err(|e| format!("could not read tls-key {}: {e}", key.display()))?,
-        }),
+        (Some(cert), Some(key)) => Some(efference::listeners::tcp::TlsPem::read(cert, key)?),
         _ => None,
     };
     // The checked address, not the configured name: binding the name would resolve

@@ -31,10 +31,12 @@ use trillium_router::RouterConnExt;
 mod gate;
 mod headers;
 mod routes;
+pub mod tls;
 
 pub(crate) use gate::{Surface, gate};
 pub(crate) use headers::SecurityHeaders;
 pub(crate) use routes::{LICENSES_PATH, enrollment_routes, frontend, licenses_routes, pair_routes};
+pub use tls::TlsPem;
 
 /// What `--bind` resolved to — built by the CLI from flags, consumed
 /// by [`arm`]. Deliberately not part of the session config: the config file is
@@ -58,13 +60,6 @@ pub struct TcpBind {
     pub root: Root,
     /// Launch the operator's browser at the sign-in link once bound.
     pub open: bool,
-}
-
-/// A PEM cert chain and private key, read by the CLI so a bad path fails at flag
-/// resolution rather than mid-boot.
-pub struct TlsPem {
-    pub cert: Vec<u8>,
-    pub key: Vec<u8>,
 }
 
 /// The derived credential state the gate and the auth routes share. One per daemon,
@@ -175,15 +170,11 @@ where
         // builder auto-pairs with the TLS listener and advertises via `alt-svc:
         // h3` — browsers upgrade on their next request. The gate is
         // protocol-agnostic (the authority read handles h2/h3's pseudo-header).
+        // Both are built from the pair checked when the bind was resolved, so neither
+        // parses the files again here.
         Some(pem) => config
-            .bind_tls(
-                listener.addr,
-                trillium_rustls::RustlsAcceptor::from_single_cert(&pem.cert, &pem.key),
-            )?
-            .bind_quic(
-                listener.addr,
-                trillium_quinn::QuicConfig::from_single_cert(&pem.cert, &pem.key),
-            ),
+            .bind_tls(listener.addr, pem.acceptor())?
+            .bind_quic(listener.addr, pem.quic()),
         None => config.bind_tcp(listener.addr),
     }
 }
