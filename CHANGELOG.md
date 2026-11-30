@@ -29,6 +29,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Fixed
 
+- `lsp__definition` and `lsp__references` clear without review only when the place they start from (the working directory, or the `workspace` and `path` the call names) is readable under your grants; other starts go to review. Their results are not filtered, and `lsp__rename` is unchanged.
 - Third-party notices now include the dependencies bundled inside the built-in chart and diagram libraries. The scripts served to browsers point to `/licenses`.
 - An environment hook that prints shell startup chatter into a variable name now fails with a diagnostic instead of silently importing the wrong name.
 - rust-analyzer no longer runs at full CPU for tens of minutes in a project with a pnpm `node_modules` or session worktrees, printing `unable to start FSEvent stream`. The language servers now leave out directories that git ignores, hidden directories and efference's session directories.
