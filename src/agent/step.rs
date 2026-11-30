@@ -107,9 +107,20 @@ async fn run_ask(
     }
     let started = std::time::Instant::now();
     let (result, reply) = ask_result(shared, call, ask_at).await;
-    // Measured on the reply as it arrived: the audit row describes the call,
-    // and the retention record describes what the entry holds
-    // (docs/triage.md).
+    // A structured ask answer keeps its document and never becomes a retained
+    // preview (docs/triage.md): nothing downstream pages it out, so the cap
+    // the captured path used to apply is its bound — past it the reply the
+    // entry holds is a hard error naming the byte counts, and the operator
+    // can answer again smaller. A plain reply above the trigger is
+    // retention's to preview.
+    let result = if result.document.is_some() {
+        cap_tool_result(shared, call, result)
+    } else {
+        result
+    };
+    // A structured reply is capped above, so this observes what its entry
+    // holds; a plain reply is observed as it arrived, with the retention
+    // record left to state what its entry holds instead (docs/triage.md).
     let telemetry = Box::new(telemetry::observe(
         call,
         &result,

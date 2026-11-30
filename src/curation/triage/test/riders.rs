@@ -131,13 +131,20 @@ fn no_riders_means_no_riders_header() {
 /// The shape sentence names the result blocks by header in both answer shapes.
 #[test]
 fn both_shapes_name_the_result_blocks_by_header() {
-    let one = retain_instruction(&["r1".to_string()], &[], Reader::Main, Framing::FirstPerson);
+    let one = retain_instruction(
+        &["r1".to_string()],
+        &[],
+        &[],
+        Reader::Main,
+        Framing::FirstPerson,
+    );
     assert!(
         one.contains("The block headed `═══ result` above is the FULL"),
         "{one}"
     );
     let many = retain_instruction(
         &["r1".to_string(), "r2".to_string()],
+        &[],
         &[],
         Reader::Main,
         Framing::FirstPerson,

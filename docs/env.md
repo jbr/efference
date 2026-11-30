@@ -221,6 +221,15 @@ the point of the `Preamble` entry is that those two are byte-identical
 ([context.md](context.md)) — so boot masks the resolved `[context]` listing
 and the rendered system prompt, and the choke point's re-scan is then a no-op.
 
+One path masks *instead of* the append rather than beside it: retention's oversized
+capture (`session/retention.rs`). It masks the result once, saves the whole output's
+file from that pass, and appends through `Log::append_masked_submission`, which
+applies no filter of its own — so the file beside the log and the entry hold the
+same bytes even if an `[env]` edit is adopted mid-capture (`absorb_env_table`
+holds the masker's lock, not the log's, so adoption is not serialized behind
+either pass). A second scan at the append would be a scan under a possibly larger
+needle set: the entry could then hold text the file does not.
+
 ### It is not a `WireState`
 
 `WireState` ([log-and-projection.md](log-and-projection.md)) is **reversible

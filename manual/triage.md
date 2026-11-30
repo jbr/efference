@@ -96,11 +96,14 @@ agent with whatever text is kept. Triage reads the output after secret values ar
 
 - Triage reads the first 2,000 lines of a result. The agent is told how many lines past that
   were not read.
-- A result over 8 KiB is kept as a preview: its first and last lines stay in the log, and
+- A result over 8 KiB is kept as a preview: its first and last lines stay in the log —
+  whatever the byte budget sheds, some of each end is always kept — and
   the whole output is saved as a file beside the log, named in the entry — the agent reads
   it back with the ordinary tools. A save that fails still triages as a preview, with the
   entry saying the output was not saved and why. Past 2 MiB the saved file holds only the
-  head of the output, and the entry counts what no file holds.
+  head of the output, and the entry counts what no file holds. Two results are exempt: an
+  answer to a question the agent asked that carries attached references, which is capped
+  instead, and a result containing a retry token, which goes through as it is.
 - The terminal interface shows the first 16 KiB of a result; the web client can load the
   rest.
 - Some results are sent to the agent without triage: a reply to a question the agent asked, and a
@@ -108,7 +111,7 @@ agent with whatever text is kept. Triage reads the output after secret values ar
   or an unknown tool — has nothing to triage. A call you interrupt while it runs is
   recorded, and the agent is told it was interrupted instead of seeing its output.
 - A separate triage model's answers are capped at 16,384 tokens.
-<!-- src: src/record/project.rs::TRIAGE_LINE_CAP; src/session/retention.rs::RETAINED_TRIGGER_BYTES, PREVIEW_LINES, PREVIEW_BYTES, RETAINED_FILE_LIMIT; src/record/log/result.rs::Retained; src/agent.rs::MAX_TOOL_RESULT_BYTES (interrupt arms only); src/session/transcript.rs::MAX_INLINE_RESULT_BYTES; web/src/ui/ToolBlocks.tsx (fetchWhole); src/curation/triage/handles.rs::bypassed, SHAPES; src/agent/step.rs::run_call (Decision::Withheld); src/curation/triage.rs::TRIAGE_MAX_OUTPUT -->
+<!-- src: src/record/project.rs::TRIAGE_LINE_CAP; src/session/retention.rs::RETAINED_TRIGGER_BYTES, PREVIEW_LINES, PREVIEW_BYTES, RETAINED_FILE_LIMIT, plan_for (exemptions); src/record/log/result.rs::Retained; src/agent.rs::MAX_TOOL_RESULT_BYTES (interrupt arms, and structured ask replies in run_ask); src/session/transcript.rs::MAX_INLINE_RESULT_BYTES; web/src/ui/ToolBlocks.tsx (fetchWhole); src/curation/triage/handles.rs::bypassed, SHAPES, verbatim_handle; src/agent/step.rs::run_call (Decision::Withheld); src/curation/triage.rs::TRIAGE_MAX_OUTPUT -->
 
 ### Requests you may notice between turns
 

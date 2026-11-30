@@ -372,11 +372,33 @@ impl Log {
         // once, before it becomes a durable record. This is deliberately *not* a
         // `WireState`: there is no reversible verdict, because a raw copy on disk
         // is half of what masking exists to prevent (docs/log-and-projection.md).
+        // Retention's oversized capture is the one caller that does not funnel
+        // here masked-or-not: it masks once itself and appends through
+        // [`Self::append_masked_submission`], so the file it saves and the
+        // entry come from the same pass.
+        let mut payload = payload;
+        self.mask_payload(&mut payload);
+        self.append_masked_submission(turn, payload, submission_id, source)
+    }
+
+    /// [`append_submission`](Self::append_submission) for a payload the caller
+    /// has already masked (docs/env.md). The retention path's entrance: it
+    /// masks once, saves the retained file from that pass, and appends here so
+    /// nothing filters the text a second time — a second scan could run with
+    /// an `[env]` edit adopted in between (`absorb_env_table` holds the
+    /// masker's lock, not the log's) and leave the entry and the file beside
+    /// it from different passes. No other caller: everything else appends
+    /// through the choke point above.
+    pub fn append_masked_submission(
+        &mut self,
+        turn: Turn,
+        payload: Payload,
+        submission_id: Option<String>,
+        source: Option<String>,
+    ) -> io::Result<Seq> {
         if self.closed {
             return Err(io::Error::other("the log is closed: its session has ended"));
         }
-        let mut payload = payload;
-        self.mask_payload(&mut payload);
         let seq = self.entries.len() as Seq;
         let entry = LogEntry {
             seq,

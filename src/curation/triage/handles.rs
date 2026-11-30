@@ -55,7 +55,11 @@ const SHAPES: &[Shape] = &[Shape {
 
 /// The name of the first handle shape `text` carries, or `None` if it carries
 /// none — in which case the result is the fork's to triage as usual.
-pub(super) fn verbatim_handle(text: &str) -> Option<&'static str> {
+///
+/// Read by retention as well (`session/retention.rs`): a result whose full
+/// text has a handle is never paged out, so the text this check reads is
+/// the whole output, not a preview of it.
+pub(crate) fn verbatim_handle(text: &str) -> Option<&'static str> {
     SHAPES
         .iter()
         .find(|shape| shape.matches(text))

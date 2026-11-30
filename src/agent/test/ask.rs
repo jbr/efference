@@ -375,6 +375,137 @@ fn the_reply_projects_as_a_result_with_the_submitters_label() {
     assert_eq!(text(&unanswered), "[1] ask interrupted by user");
 }
 
+/// The `ask` harness the reply-shape tests below drive: a frontend and a
+/// spotter that refuse every path but the reply, so only the reply's shape
+/// can differ.
+struct ReplySilent;
+impl Frontend for ReplySilent {
+    async fn read_user_turn(&mut self) -> Option<SubmittedTurn> {
+        unreachable!()
+    }
+    async fn approve(&mut self, call: &ToolCall, _: GateOptions<'_>) -> Approval {
+        panic!("an ask reached the human gate: {}", call.name)
+    }
+    async fn interrupted(&mut self) -> crate::tools::Interrupt {
+        unreachable!()
+    }
+}
+struct ReplyNoSpotter;
+impl Spotter for ReplyNoSpotter {
+    async fn assess(
+        &self,
+        _: &crate::config::Config,
+        call: &ToolCall,
+        _: &crate::curation::spotter::Circumstances<'_>,
+    ) -> crate::curation::spotter::Spotting {
+        panic!("an ask reached the spotter: {}", call.name)
+    }
+}
+
+/// Run an `ask` on its own task and wait until it is pending, in the shape of
+/// the `start` helper above.
+async fn start_reply_ask(shared: &Arc<Session>) -> tokio::task::JoinHandle<Decision> {
+    let task = {
+        let shared = Arc::clone(shared);
+        tokio::spawn(async move {
+            let mut frontend = ReplySilent;
+            let spotter = ReplyNoSpotter;
+            run_call(
+                &mut frontend,
+                &shared,
+                &spotter,
+                &Toolbox::bash_only(),
+                1,
+                &ask_call("ask_1", "Which file?"),
+                ONE,
+                None,
+            )
+            .await
+            .unwrap()
+        })
+    };
+    for _ in 0..200 {
+        if shared.asking().is_some() {
+            return task;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    panic!("the ask never became pending");
+}
+
+/// A structured ask answer keeps its document and never becomes a retained
+/// preview (docs/triage.md): nothing downstream pages it out, so the hard cap
+/// is its bound — past it the reply the entry holds is an error naming the
+/// byte counts, with no document beside it.
+#[tokio::test(start_paused = true)]
+async fn a_structured_reply_over_the_cap_lands_as_a_capped_error() {
+    use crate::record::log::{ReferenceDefinition, UserContent, UserSegment};
+    use std::collections::BTreeMap;
+    let huge = "y".repeat(MAX_TOOL_RESULT_BYTES + 100);
+    // No production path builds a non-plain reply besides the submission's
+    // own document normalization, so the document is spelled out directly:
+    // prose over the cap, one agent reference.
+    let reply = UserContent {
+        content: vec![
+            UserSegment::Text(huge.clone()),
+            UserSegment::Reference("a".into()),
+        ],
+        references: BTreeMap::from([(
+            "a".into(),
+            ReferenceDefinition::agent("reviewer", "castback"),
+        )]),
+    };
+    let shared = session();
+    let runner = start_reply_ask(&shared).await;
+    shared.submit_turn(SubmittedTurn::structured(reply, "s1"));
+    match runner.await.unwrap() {
+        Decision::Ran { result, .. } => {
+            assert!(
+                result.is_error,
+                "the capped reply is an error: {}",
+                result.content
+            );
+            assert!(
+                result.document.is_none(),
+                "the capped reply keeps no document"
+            );
+            assert!(
+                result
+                    .content
+                    .contains(&format!("over the {MAX_TOOL_RESULT_BYTES}-byte limit")),
+                "the error names the bound: {}",
+                result.content
+            );
+        }
+        _ => panic!("an answered ask is a run result"),
+    }
+}
+
+/// A plain reply of the same size stays uncapped: retention previews it at
+/// capture instead (docs/triage.md).
+#[tokio::test(start_paused = true)]
+async fn a_plain_reply_over_the_cap_stays_whole_for_retention() {
+    let huge = "y".repeat(MAX_TOOL_RESULT_BYTES + 100);
+    let shared = session();
+    let runner = start_reply_ask(&shared).await;
+    shared.submit_turn(SubmittedTurn::new(huge.as_str(), "s2"));
+    match runner.await.unwrap() {
+        Decision::Ran { result, .. } => {
+            assert_eq!(
+                result.content.len(),
+                huge.len(),
+                "a plain reply above the cap stays whole for retention"
+            );
+            assert!(!result.is_error, "nothing refused it: {}", result.content);
+            assert!(
+                result.retained.is_none(),
+                "retention happens at capture, not at the step"
+            );
+        }
+        _ => panic!("an answered ask is a run result"),
+    }
+}
+
 /// `ask` is advertised and cataloged like `wait`, with the question required.
 #[test]
 fn ask_is_advertised_with_a_required_question() {

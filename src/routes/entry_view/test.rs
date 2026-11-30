@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::record::log::ToolCall;
-use crate::record::log::{ContentBlock, ContentElision, Timestamp, Triaged, WireState};
+use crate::record::log::{
+    ContentBlock, ContentElision, Retained, SaveOutcome, Timestamp, Triaged, WireState,
+};
 use serde_json::Value;
 
 fn entry(seq: u64, submission_id: Option<&str>, payload: Payload) -> LogEntry {
@@ -51,6 +53,25 @@ fn view_of_an_image_free_entry_is_the_derived_bytes() {
             3,
             None,
             Payload::tool_result("toolu_2", RawResult::error("gone"), WireState::Elided),
+        ),
+        // A retained result: the `retained` record serializes on the view in
+        // declaration order, so a client reading `/log` or a frame is shown
+        // that the content is a preview and where the rest is
+        // (docs/triage.md).
+        entry(
+            12,
+            None,
+            Payload::tool_result(
+                "toolu_ret",
+                RawResult::text("the preview's lines").with_retained(Some(Retained {
+                    original_bytes: 20_000,
+                    omitted_bytes: 5_000,
+                    save: SaveOutcome::Saved {
+                        path: ".efference/s/results/12.txt".into(),
+                    },
+                })),
+                WireState::Raw,
+            ),
         ),
     ];
     for case in &cases {

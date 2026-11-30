@@ -191,13 +191,18 @@ pub fn result_content(raw: &RawResult, wire: &WireState) -> (String, bool) {
         ),
         WireState::TriageFailed { why } => (render_triage_failure(why), true),
     };
-    // A retained result states its partialness wherever its own text is sent
-    // to the model (docs/triage.md) — appended after the content, whatever the
+    // A retained result states its partialness wherever the model meets its
+    // own text (docs/triage.md) — appended after the content, whatever the
     // verdict kept, so the model is told the text is a preview and where the
-    // rest is even when a verdict kept nothing. The arms that hold no text
-    // of the result state nothing: there is no partial text to qualify.
-    if matches!(wire, WireState::Raw | WireState::Triaged(_))
-        && let Some(retained) = &raw.retained
+    // rest is even when a verdict kept nothing. The undecided fallback elides
+    // the text outright, and there the notice is the only pointer to the
+    // output, so it is appended to the `[elided]` stand-in too. A pending result
+    // re-renders when its verdict lands, and the interrupted and failed arms
+    // hold no text of the result to qualify.
+    if matches!(
+        wire,
+        WireState::Raw | WireState::Triaged(_) | WireState::Elided
+    ) && let Some(retained) = &raw.retained
     {
         content.push_str("\n⟢ this result is a preview; ");
         content.push_str(&retained.remainder());

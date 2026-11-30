@@ -238,8 +238,14 @@ impl Serialize for RawResultView<'_> {
         // prefix never sits beside the full structured text it was cut from
         // (docs/control-api.md).
         let document = !elided && raw.document.is_some();
-        let fields =
-            2 + usize::from(elided) + usize::from(!raw.images.is_empty()) + usize::from(document);
+        // The retention record rides both arms — whole and elided — since it
+        // is the pointer to the output, not part of the content it describes
+        // (docs/triage.md).
+        let fields = 2
+            + usize::from(elided)
+            + usize::from(!raw.images.is_empty())
+            + usize::from(document)
+            + usize::from(raw.retained.is_some());
         let mut s = serializer.serialize_struct("RawResult", fields)?;
         match content {
             ContentView::Whole(text) => {
@@ -263,6 +269,9 @@ impl Serialize for RawResultView<'_> {
         }
         if !raw.images.is_empty() {
             s.serialize_field("images", &ImagesView(&raw.images))?;
+        }
+        if let Some(retained) = &raw.retained {
+            s.serialize_field("retained", retained)?;
         }
         s.end()
     }

@@ -109,6 +109,10 @@ described above; the result's `keep` and `note` are about the result alone.";
 /// `[n]` tags, so its scope sentence does not mention them.
 pub(super) fn retain_instruction(
     offered: &[String],
+    // Parallel to `offered`: whether that result's block is a retained
+    // preview (docs/triage.md). All-false keeps the wording below exactly
+    // what an ordinary triage has always asked.
+    retained: &[bool],
     riders: &[&str],
     reader: Reader,
     framing: Framing,
@@ -126,16 +130,32 @@ already decided, and their [n] tags are not result labels.",
         ),
     };
     let shape = match offered {
-        [_one] => format!(
+        [_one] if !retained.first().copied().unwrap_or(false) => format!(
             "The block headed `═══ result` above is the FULL, line-numbered output of the one call {who} \
 just made. {scope} Answer with a top-level `keep` and `note`: no `results` array and no label, since \
 there is only one result in question."
         ),
-        many => format!(
+        [_one] => format!(
+            "The block headed `═══ result` above is a line-numbered PREVIEW of the one call {who} \
+just made, not its full output: the block's `oversized:` line states where the full output is \
+saved. {scope} Answer with a top-level `keep` and `note`: no `results` array and no label, since \
+there is only one result in question."
+        ),
+        many if !many.iter().zip(retained).any(|(_, r)| *r) => format!(
             "The blocks headed `═══ result` above are the FULL, line-numbered output of the {n} calls \
 {who} just made, each under a header naming its label. Line numbers restart at 1 within each result, so ranges \
 are always relative to the result you are deciding. {scope} Answer with exactly {n} `results` \
 entries, one per label listed here and no others: {labels}.",
+            n = many.len(),
+            labels = many.join(", "),
+        ),
+        many => format!(
+            "The blocks headed `═══ result` above are the line-numbered output of the {n} calls \
+{who} just made, each under a header naming its label; a block whose header carries an \
+`oversized:` line is a PREVIEW, not that call's full output — the line states where the full \
+output is saved. Line numbers restart at 1 within each result, so ranges are always relative \
+to the result you are deciding. {scope} Answer with exactly {n} `results` entries, one per \
+label listed here and no others: {labels}.",
             n = many.len(),
             labels = many.join(", "),
         ),
@@ -442,6 +462,14 @@ pub(super) fn triage_parts(
     // A rider's field row is offered only when its section is actually shown.
     let labels = labels(pending);
     let offered: Vec<String> = labels.iter().flatten().cloned().collect();
+    // Parallel to `offered`: whether each offered block is a retained preview,
+    // so the instruction below calls a preview a preview (docs/triage.md).
+    let retained: Vec<bool> = pending
+        .iter()
+        .zip(&labels)
+        .filter(|(_, label)| label.is_some())
+        .map(|(p, _)| p.raw.retained.is_some())
+        .collect();
     let mut riders: Vec<&str> = Vec::new();
     if pending
         .iter()
@@ -466,7 +494,7 @@ pub(super) fn triage_parts(
     if roster_shown(roster) {
         riders.push(surface_field);
     }
-    let instruction = retain_instruction(&offered, &riders, reader, framing);
+    let instruction = retain_instruction(&offered, &retained, &riders, reader, framing);
 
     // A bypassed result answers with a stand-in rather than its output: the harness
     // already decided it (docs/triage.md), and the ask does not offer it.

@@ -118,8 +118,13 @@ fn roster_is_empty_without_a_preamble() {
 /// (docs/triage.md).
 #[test]
 fn a_single_result_gate_asks_for_the_flat_form_and_no_label() {
-    let instruction =
-        retain_instruction(&["r1".to_string()], &[], Reader::Main, Framing::FirstPerson);
+    let instruction = retain_instruction(
+        &["r1".to_string()],
+        &[],
+        &[],
+        Reader::Main,
+        Framing::FirstPerson,
+    );
     assert!(
         !instruction.contains("r1"),
         "nothing to copy: {instruction}"
@@ -136,7 +141,7 @@ fn a_single_result_gate_asks_for_the_flat_form_and_no_label() {
 #[test]
 fn a_multi_result_gate_lists_every_offered_label_and_the_count() {
     let offered = ["r1".to_string(), "r2".to_string()];
-    let instruction = retain_instruction(&offered, &[], Reader::Main, Framing::FirstPerson);
+    let instruction = retain_instruction(&offered, &[], &[], Reader::Main, Framing::FirstPerson);
     assert!(instruction.contains("no others: r1, r2."), "{instruction}");
     assert!(
         instruction.contains("exactly 2 `results` entries"),
@@ -156,7 +161,8 @@ fn every_retain_ask_excludes_the_transcript_behind_it() {
         vec!["r1".to_string()],
         vec!["r1".to_string(), "r2".to_string()],
     ] {
-        let instruction = retain_instruction(&offered, &[], Reader::Main, Framing::FirstPerson);
+        let instruction =
+            retain_instruction(&offered, &[], &[], Reader::Main, Framing::FirstPerson);
         assert!(
             instruction.contains("Nothing earlier in this conversation is being triaged"),
             "the ask must say what is out of scope: {instruction}"
@@ -180,7 +186,8 @@ fn the_ask_grounds_the_note_in_the_kept_lines_and_flags_a_partial_enumeration() 
         vec!["only".to_string()],
         vec!["a".to_string(), "b".to_string()],
     ] {
-        let instruction = retain_instruction(&offered, &[], Reader::Main, Framing::FirstPerson);
+        let instruction =
+            retain_instruction(&offered, &[], &[], Reader::Main, Framing::FirstPerson);
         assert!(
             instruction.contains("Ground it in\n              the lines you kept"),
             "the note must be answerable from what survives: {instruction}"
@@ -205,6 +212,7 @@ fn the_ask_is_bannered_and_opens_and_closes_on_the_imperative() {
     let instruction = retain_instruction(
         &["call_x".to_string()],
         &[],
+        &[],
         Reader::Main,
         Framing::FirstPerson,
     );
@@ -228,6 +236,7 @@ fn the_ask_says_this_turn_is_not_the_task() {
     let instruction = retain_instruction(
         &["call_x".to_string()],
         &[],
+        &[],
         Reader::Main,
         Framing::FirstPerson,
     );
@@ -247,7 +256,7 @@ fn the_ask_says_this_turn_is_not_the_task() {
 #[test]
 fn rider_fields_appear_only_when_their_section_does() {
     let offered = ["call_x".to_string()];
-    let bare = retain_instruction(&offered, &[], Reader::Main, Framing::FirstPerson);
+    let bare = retain_instruction(&offered, &[], &[], Reader::Main, Framing::FirstPerson);
     assert!(bare.contains("  keep "), "keep always rides: {bare}");
     for absent in ["surfaced", "inbox", "background"] {
         assert!(
@@ -257,6 +266,7 @@ fn rider_fields_appear_only_when_their_section_does() {
     }
     let with_roster = retain_instruction(
         &offered,
+        &[],
         &[SURFACE_FIELD],
         Reader::Main,
         Framing::FirstPerson,
@@ -337,6 +347,7 @@ fn the_ask_scopes_intent_feedback_to_the_intent_and_prefers_it_didnt() {
     let instruction = retain_instruction(
         &["only".to_string()],
         &[],
+        &[],
         Reader::Main,
         Framing::FirstPerson,
     );
@@ -370,14 +381,85 @@ fn title_instruction_quotes_the_standing_title() {
     assert!(kept.contains("Keep it verbatim"), "{kept}");
 }
 
+/// A retained result's block is a preview, and the ask states that: the
+/// block's own `oversized:` line is where its full output's path is recorded,
+/// and the FULL-output claim is gone (docs/triage.md).
+#[test]
+fn a_retained_result_block_is_called_a_preview_not_the_full_output() {
+    let instruction = retain_instruction(
+        &["r1".to_string()],
+        &[true],
+        &[],
+        Reader::Main,
+        Framing::FirstPerson,
+    );
+    assert!(
+        instruction.contains("is a line-numbered PREVIEW of the one call you just made"),
+        "{instruction}"
+    );
+    assert!(
+        instruction.contains("the block's `oversized:` line states where the full output is saved"),
+        "{instruction}"
+    );
+    assert!(
+        !instruction.contains("is the FULL"),
+        "a preview block is never called the full output: {instruction}"
+    );
+    assert!(
+        instruction.contains("no `results` array and no label"),
+        "the answer shape is unchanged: {instruction}"
+    );
+}
+
+/// A mixed batch states which blocks are previews and keeps the per-block
+/// rule: the `oversized:` line is what marks one, and line numbers stay
+/// per-result (docs/triage.md).
+#[test]
+fn a_mixed_batch_names_the_preview_blocks_and_keeps_the_rest() {
+    let offered = ["r1".to_string(), "r2".to_string()];
+    let instruction = retain_instruction(
+        &offered,
+        &[false, true],
+        &[],
+        Reader::Main,
+        Framing::FirstPerson,
+    );
+    assert!(
+        instruction.contains(
+            "a block whose header carries an `oversized:` line is a PREVIEW, \
+             not that call's full output"
+        ),
+        "{instruction}"
+    );
+    assert!(
+        instruction.contains("exactly 2 `results` entries"),
+        "the answer shape is unchanged: {instruction}"
+    );
+    assert!(
+        instruction.contains("no others: r1, r2."),
+        "the labels are unchanged: {instruction}"
+    );
+    assert!(
+        instruction.contains("Line numbers restart at 1 within each result"),
+        "the per-result numbering rule is unchanged: {instruction}"
+    );
+}
+
 /// Who answers decides what the note is (docs/triage.md): the agent's own model
 /// writes a note to self; a separate triage model writes a report that says what the
 /// output shows and never what to do next. Both keep the grounding rule.
 #[test]
 fn a_separate_triage_model_is_asked_for_a_report() {
-    let own = retain_instruction(&["r1".to_string()], &[], Reader::Main, Framing::FirstPerson);
+    let own = retain_instruction(
+        &["r1".to_string()],
+        &[],
+        &[],
+        Reader::Main,
+        Framing::FirstPerson,
+    );
     let separate = retain_instruction(
         &["r1".to_string()],
+        &[],
         &[],
         Reader::Triage,
         Framing::ThirdPerson,

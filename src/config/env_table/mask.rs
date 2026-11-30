@@ -1,11 +1,14 @@
 //! The mask half of the `[env]` table (docs/env.md): needles, the marker, and
 //! the single scan every string passes through on its way into the log.
 //!
-//! The choke point is **log append** ([`crate::record::persist::Log::append_submission`]),
-//! not the tool-result path — so tool results, the boot `Preamble`, `Ambient`
-//! notifications, user paste, and harness error text are all covered by one
-//! mechanism, and every downstream surface (the wire, the jsonl, the TUI, the
-//! `control transcript` and `entries` reads) reads an already-filtered record.
+//! The choke point is **log append** ([`crate::record::persist::Log::append_submission`])
+//! — so tool results, the boot `Preamble`, `Ambient` notifications, user paste,
+//! and harness error text are all covered by one mechanism, and every downstream
+//! surface (the wire, the jsonl, the TUI, the `control transcript` and `entries`
+//! reads) reads an already-filtered record. Retention's oversized capture
+//! (session/retention.rs) masks once itself and appends through
+//! [`Log::append_masked_submission`](crate::record::persist::Log::append_masked_submission),
+//! so the file it saves and its entry come from the same single scan.
 
 use crate::record::log::Telemetry;
 use std::borrow::Cow;

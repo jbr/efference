@@ -101,12 +101,25 @@ whole output in the entry. It stores a preview — the first and last
 `PREVIEW_LINES` (10) lines within `PREVIEW_BYTES` (4 KiB), with a marker line
 counting the lines left out — and saves the whole output as a file in the
 session's results directory (`.efference/<id>/results/`), named by the result's
-`seq` (`session/retention.rs`). The entry's `retained` record states the whole
-output's size, what no file holds, and where the rest is or why nothing was
-saved; every grain that shows the result — the wire, the triage view, the
-transcript — states the same line, so no reader mistakes the preview for the
-whole output. A verdict addresses the preview's own numbering: the marker counts
-lines and includes no original numbering, so `keep` has one coordinate system.
+`seq` (`session/retention.rs`). Whatever else the byte budget sheds, the preview
+keeps a share of the output's first and last lines, so a reader always sees
+where the output began and where it ended. The entry's `retained` record states
+the whole output's size, what no file holds, and where the rest is or why
+nothing was saved; every grain that shows the result — the wire, including the
+`[elided]` stand-in an undecided triage leaves, the triage view, the transcript —
+states the same line, so no reader mistakes the preview for the whole output. A
+verdict addresses the preview's own numbering: the marker counts lines and
+includes no original numbering, so `keep` has one coordinate system.
+
+Two results never become previews. A structured `ask` reply is exempt: its
+`content` is a readable rendering of an answer, not output to page through, and
+the hard cap (`MAX_TOOL_RESULT_BYTES`) is its bound instead — an oversized
+structured reply lands as a capped error the operator can answer again smaller,
+exactly as every reply did before retention existed. A result whose text
+has a verbatim handle (the [known-result-shape rule](#the-known-result-shape-rule--what-the-fork-is-not-asked-to-decide)
+above) is exempt too, whatever its size: the handle has to be on the wire byte
+for byte, and a preview could drop it into the omitted middle. Both land in the
+entry as they always did.
 
 The file is written before the entry that names it, under the log lock, so the
 `seq` a file is named by is the `seq` its entry lands at. A failed append after a
@@ -117,9 +130,11 @@ the output, the entry counts the bytes no file holds, and the preview's tail
 comes from the portion the file holds — every line the model sees is a line the
 file has.
 
-Masking runs before the save (`Log::mask_payload`), so the file holds what the
-log would have held under an unlimited cap — the same bytes shown to every other
-reader of the entry ([env.md](env.md)). Reads of the session's own results
+Masking runs once, before the save (`Log::mask_payload`), and the append that
+lands the entry is `append_masked_submission`, which applies no filter of its
+own — so the file holds what the log would have held under an unlimited cap,
+from the same pass the entry holds, and the two cannot differ
+([env.md](env.md)). Reads of the session's own results
 directory clear the self-surface deny ([permissions.md](permissions.md)); writes
 and every other session's directory stay gated. The file is kept for the
 session's life, through resume and archive: the metadata lives in the entry, so

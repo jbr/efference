@@ -637,7 +637,11 @@ mod test;
 
 mod ask_variant;
 mod digest_view;
+// The verbatim-handle check, re-exported for retention (session/retention.rs):
+// a handle-bearing result is never paged out, so the check runs on the full
+// text before any preview replaces it.
 mod handles;
+pub(crate) use handles::verbatim_handle;
 mod own;
 mod parse;
 mod primer;

@@ -340,6 +340,27 @@ fn a_retained_result_announces_its_preview_and_the_saved_file() {
     );
 }
 
+/// The undecided fallback elides the text outright, and there the notice is
+/// the only pointer to the output: it is appended to the `[elided]` stand-in,
+/// so the path survives a triage that produced no verdict (docs/triage.md).
+#[test]
+fn an_elided_retained_result_still_states_where_the_output_is() {
+    let log = retained_log(
+        Retained {
+            original_bytes: 200,
+            omitted_bytes: 0,
+            save: SaveOutcome::Saved {
+                path: ".efference/s/results/2.txt".into(),
+            },
+        },
+        WireState::Elided,
+    );
+    assert_eq!(
+        serde_json::to_string(&project(&log)).unwrap(),
+        r#"[{"role":"user","content":[{"type":"text","text":"hello"}]},{"role":"assistant","content":[{"type":"text","text":"let me check"},{"type":"tool_use","id":"toolu_1","name":"bash","input":{"command":"ls","timeout":5}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"[2] [elided]\n⟢ this result is a preview; the full output (200 bytes) is saved at .efference/s/results/2.txt"}]}]"#
+    );
+}
+
 /// The notice survives a verdict that kept nothing (docs/triage.md): the
 /// model is told the text was a preview and where the rest went even when it
 /// saw no line of it.
