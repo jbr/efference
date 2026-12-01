@@ -107,6 +107,7 @@ described above; the result's `keep` and `note` are about the result alone.";
 /// `framing` says whom the wording addresses: the shared triage's own transcript is
 /// first person, the text view third person ([`Framing`]). The text view carries no
 /// `[n]` tags, so its scope sentence does not mention them.
+#[cfg(test)]
 pub(super) fn retain_instruction(
     offered: &[String],
     // Parallel to `offered`: whether that result's block is a retained
@@ -117,7 +118,33 @@ pub(super) fn retain_instruction(
     reader: Reader,
     framing: Framing,
 ) -> String {
+    retain_instruction_described(offered, &[], retained, riders, reader, framing)
+}
+
+/// [`retain_instruction`] with a short account of each offered result's call, parallel
+/// to `offered` ([`call_gist`]). The ask lists them beside the labels when the
+/// `+label-calls` experiment is on (docs/triage.md); empty, or off, the labels stand alone.
+pub(super) fn retain_instruction_described(
+    offered: &[String],
+    gists: &[String],
+    retained: &[bool],
+    riders: &[&str],
+    reader: Reader,
+    framing: Framing,
+) -> String {
     let v = AskVariant::from_env();
+    let listed = |labels: &[String]| -> String {
+        if v.label_calls && gists.len() == labels.len() {
+            labels
+                .iter()
+                .zip(gists)
+                .map(|(label, gist)| format!("{label} ({gist})"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            labels.join(", ")
+        }
+    };
     let (who, scope) = match framing {
         Framing::FirstPerson => (
             "you",
@@ -147,7 +174,7 @@ there is only one result in question."
 are always relative to the result you are deciding. {scope} Answer with exactly {n} `results` \
 entries, one per label listed here and no others: {labels}.",
             n = many.len(),
-            labels = many.join(", "),
+            labels = listed(many),
         ),
         many => format!(
             "The blocks headed `═══ result` above are the line-numbered output of the {n} calls \
@@ -157,7 +184,7 @@ output is saved. Line numbers restart at 1 within each result, so ranges are alw
 to the result you are deciding. {scope} Answer with exactly {n} `results` entries, one per \
 label listed here and no others: {labels}.",
             n = many.len(),
-            labels = many.join(", "),
+            labels = listed(many),
         ),
     };
     // An experiment's replacement for the `keep`/`note` rows (backlog/inbox/triage-ground-truth),
@@ -442,6 +469,31 @@ pub(super) struct TriageResult {
     pub(super) is_error: bool,
 }
 
+/// A short account of the call behind a result, for an ask that says what each label is:
+/// the tool's name and its first path, command, pattern, query or URL argument, cut to 80
+/// characters.
+fn call_gist(call: &ToolCall) -> String {
+    let arg = ["paths", "path", "command", "pattern", "query", "url"]
+        .iter()
+        .find_map(|key| call.input.get(*key))
+        .map(|value| match value {
+            Value::String(s) => s.clone(),
+            Value::Array(items) => items
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", "),
+            other => other.to_string(),
+        });
+    match arg {
+        Some(arg) => {
+            let arg: String = arg.chars().take(80).collect();
+            format!("`{}` {arg}", call.name)
+        }
+        None => format!("`{}`", call.name),
+    }
+}
+
 /// The triage-scoped half of a triage request, shared by every view of the history: each
 /// result as triage reads it, and the trailing text carrying the riders (inbox,
 /// background, surfacing roster) and the retain instruction.
@@ -494,7 +546,14 @@ pub(super) fn triage_parts(
     if roster_shown(roster) {
         riders.push(surface_field);
     }
-    let instruction = retain_instruction(&offered, &retained, &riders, reader, framing);
+    let gists: Vec<String> = pending
+        .iter()
+        .zip(&labels)
+        .filter(|(_, label)| label.is_some())
+        .map(|(p, _)| call_gist(p.call))
+        .collect();
+    let instruction =
+        retain_instruction_described(&offered, &gists, &retained, &riders, reader, framing);
 
     // A bypassed result answers with a stand-in rather than its output: the harness
     // already decided it (docs/triage.md), and the ask does not offer it.

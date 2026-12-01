@@ -235,6 +235,19 @@ impl<'a> Sweep<'a> {
         // prose say whether it was continuing the task, re-reading what it had just
         // been shown, or never registered the ask at all — which is the diagnosis.
         if !attempt.compliant() {
+            // The printed lines are cut short; the out file has the whole text, for
+            // reading a batch of failures afterwards.
+            if let Some(sink) = &mut self.sink {
+                let failed = serde_json::json!({
+                    "seq": g.seq,
+                    "draw": draw,
+                    "failed": attempt.why,
+                    "called": attempt.called,
+                    "inputs": attempt.inputs,
+                    "said": attempt.said,
+                });
+                writeln!(sink, "{failed}")?;
+            }
             for (name, input) in attempt.called.iter().zip(&attempt.inputs) {
                 println!("           ↳ {name}({})", one_line(&input.to_string(), 160));
             }

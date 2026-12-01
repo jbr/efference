@@ -85,6 +85,8 @@ pub(super) struct AskVariant {
     verdict_channel: bool,
     /// Additive candidate: the output above is complete, nothing further is coming.
     output_final: bool,
+    /// Additive candidate: a multi-result ask names each label's call beside it.
+    pub(super) label_calls: bool,
 }
 
 impl Default for AskVariant {
@@ -99,6 +101,7 @@ impl Default for AskVariant {
             block: true,
             verdict_channel: true,
             output_final: false,
+            label_calls: false,
         }
     }
 }
@@ -136,6 +139,7 @@ impl AskVariant {
                 "no-verdict-channel" => v.verdict_channel = false,
                 "+verdict-channel" => v.verdict_channel = true,
                 "+output-final" => v.output_final = true,
+                "+label-calls" => v.label_calls = true,
                 other => panic!("EFFERENCE_TRIAGE_ASK: unknown variant {other:?}"),
             }
         }
@@ -189,6 +193,14 @@ further is coming, so decide on what is there."
         let mut out = String::new();
         if self.banner {
             out.push_str(ASK_BANNER);
+            out.push_str("\n\n");
+        }
+        // An experiment's text ahead of the imperative, read from a file so a wording is a
+        // text edit (docs/triage.md); unset, nothing is added.
+        if let Ok(path) = std::env::var("EFFERENCE_TRIAGE_ASK_PREFIX") {
+            let prefix = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("EFFERENCE_TRIAGE_ASK_PREFIX: {path}: {e}"));
+            out.push_str(prefix.trim_end());
             out.push_str("\n\n");
         }
         if self.lede {

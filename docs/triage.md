@@ -371,6 +371,15 @@ writes every row as JSON. Per-triage judgment against the same prefix is what th
 measures; a candidate triaging from turn one would build a different prefix, and only
 a live session measures that.
 
+**Trying an ask wording.** `EFFERENCE_TRIAGE_ASK` turns features of the ask off
+(`no-banner`, `no-lede`, `no-stance`, `no-block`, `no-verdict-channel`, `legacy`) or adds a
+candidate (`+output-final`, and `+label-calls`, which names each label's call beside it in
+a multi-result ask: ``r1 (`read` docs/triage.md)``). `EFFERENCE_TRIAGE_ASK_PREFIX=<file>`
+puts the file's text between the banner and the imperative. Both change only the triage's
+tail, so a replay keeps reading the session's cached prefix and each draw after the first
+costs little. With `--out`, a draw that fails writes its reason, the calls it made with
+their inputs, and its whole prose and reasoning as one JSON line beside the compared rows.
+
 **Comparing shared effort.** Run `dev triage` on the same session, model and result
 sequences with `--shared-effort default` (omit effort) and again with a named level.
 Both runs use the same capability-derived settings; neither reproduces the main
