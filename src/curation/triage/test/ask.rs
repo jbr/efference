@@ -122,6 +122,7 @@ fn a_single_result_gate_asks_for_the_flat_form_and_no_label() {
         &["r1".to_string()],
         &[],
         &[],
+        &[],
         Reader::Main,
         Framing::FirstPerson,
     );
@@ -141,7 +142,8 @@ fn a_single_result_gate_asks_for_the_flat_form_and_no_label() {
 #[test]
 fn a_multi_result_gate_lists_every_offered_label_and_the_count() {
     let offered = ["r1".to_string(), "r2".to_string()];
-    let instruction = retain_instruction(&offered, &[], &[], Reader::Main, Framing::FirstPerson);
+    let instruction =
+        retain_instruction(&offered, &[], &[], &[], Reader::Main, Framing::FirstPerson);
     assert!(instruction.contains("no others: r1, r2."), "{instruction}");
     assert!(
         instruction.contains("exactly 2 `results` entries"),
@@ -162,7 +164,7 @@ fn every_retain_ask_excludes_the_transcript_behind_it() {
         vec!["r1".to_string(), "r2".to_string()],
     ] {
         let instruction =
-            retain_instruction(&offered, &[], &[], Reader::Main, Framing::FirstPerson);
+            retain_instruction(&offered, &[], &[], &[], Reader::Main, Framing::FirstPerson);
         assert!(
             instruction.contains("Nothing earlier in this conversation is being triaged"),
             "the ask must say what is out of scope: {instruction}"
@@ -187,7 +189,7 @@ fn the_ask_grounds_the_note_in_the_kept_lines_and_flags_a_partial_enumeration() 
         vec!["a".to_string(), "b".to_string()],
     ] {
         let instruction =
-            retain_instruction(&offered, &[], &[], Reader::Main, Framing::FirstPerson);
+            retain_instruction(&offered, &[], &[], &[], Reader::Main, Framing::FirstPerson);
         assert!(
             instruction.contains("Ground it in\n              the lines you kept"),
             "the note must be answerable from what survives: {instruction}"
@@ -211,6 +213,7 @@ fn the_ask_grounds_the_note_in_the_kept_lines_and_flags_a_partial_enumeration() 
 fn the_ask_is_bannered_and_opens_and_closes_on_the_imperative() {
     let instruction = retain_instruction(
         &["call_x".to_string()],
+        &[],
         &[],
         &[],
         Reader::Main,
@@ -237,6 +240,7 @@ fn the_ask_says_this_turn_is_not_the_task() {
         &["call_x".to_string()],
         &[],
         &[],
+        &[],
         Reader::Main,
         Framing::FirstPerson,
     );
@@ -256,7 +260,7 @@ fn the_ask_says_this_turn_is_not_the_task() {
 #[test]
 fn rider_fields_appear_only_when_their_section_does() {
     let offered = ["call_x".to_string()];
-    let bare = retain_instruction(&offered, &[], &[], Reader::Main, Framing::FirstPerson);
+    let bare = retain_instruction(&offered, &[], &[], &[], Reader::Main, Framing::FirstPerson);
     assert!(bare.contains("  keep "), "keep always rides: {bare}");
     for absent in ["surfaced", "inbox", "background"] {
         assert!(
@@ -266,6 +270,7 @@ fn rider_fields_appear_only_when_their_section_does() {
     }
     let with_roster = retain_instruction(
         &offered,
+        &[],
         &[],
         &[SURFACE_FIELD],
         Reader::Main,
@@ -348,6 +353,7 @@ fn the_ask_scopes_intent_feedback_to_the_intent_and_prefers_it_didnt() {
         &["only".to_string()],
         &[],
         &[],
+        &[],
         Reader::Main,
         Framing::FirstPerson,
     );
@@ -388,6 +394,7 @@ fn title_instruction_quotes_the_standing_title() {
 fn a_retained_result_block_is_called_a_preview_not_the_full_output() {
     let instruction = retain_instruction(
         &["r1".to_string()],
+        &[],
         &[true],
         &[],
         Reader::Main,
@@ -419,6 +426,7 @@ fn a_mixed_batch_names_the_preview_blocks_and_keeps_the_rest() {
     let offered = ["r1".to_string(), "r2".to_string()];
     let instruction = retain_instruction(
         &offered,
+        &[],
         &[false, true],
         &[],
         Reader::Main,
@@ -454,11 +462,13 @@ fn a_separate_triage_model_is_asked_for_a_report() {
         &["r1".to_string()],
         &[],
         &[],
+        &[],
         Reader::Main,
         Framing::FirstPerson,
     );
     let separate = retain_instruction(
         &["r1".to_string()],
+        &[],
         &[],
         &[],
         Reader::Triage,

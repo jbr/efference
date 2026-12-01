@@ -107,24 +107,11 @@ described above; the result's `keep` and `note` are about the result alone.";
 /// `framing` says whom the wording addresses: the shared triage's own transcript is
 /// first person, the text view third person ([`Framing`]). The text view carries no
 /// `[n]` tags, so its scope sentence does not mention them.
-#[cfg(test)]
+///
+/// `gists` is parallel to `offered`: a short account of each result's call
+/// ([`call_gist`]), listed beside the labels when the `+label-calls` experiment is on
+/// (docs/triage.md). Empty, or with the experiment off, the labels stand alone.
 pub(super) fn retain_instruction(
-    offered: &[String],
-    // Parallel to `offered`: whether that result's block is a retained
-    // preview (docs/triage.md). All-false keeps the wording below exactly
-    // what an ordinary triage has always asked.
-    retained: &[bool],
-    riders: &[&str],
-    reader: Reader,
-    framing: Framing,
-) -> String {
-    retain_instruction_described(offered, &[], retained, riders, reader, framing)
-}
-
-/// [`retain_instruction`] with a short account of each offered result's call, parallel
-/// to `offered` ([`call_gist`]). The ask lists them beside the labels when the
-/// `+label-calls` experiment is on (docs/triage.md); empty, or off, the labels stand alone.
-pub(super) fn retain_instruction_described(
     offered: &[String],
     gists: &[String],
     retained: &[bool],
@@ -552,8 +539,7 @@ pub(super) fn triage_parts(
         .filter(|(_, label)| label.is_some())
         .map(|(p, _)| call_gist(p.call))
         .collect();
-    let instruction =
-        retain_instruction_described(&offered, &gists, &retained, &riders, reader, framing);
+    let instruction = retain_instruction(&offered, &gists, &retained, &riders, reader, framing);
 
     // A bypassed result answers with a stand-in rather than its output: the harness
     // already decided it (docs/triage.md), and the ask does not offer it.

@@ -135,6 +135,7 @@ fn both_shapes_name_the_result_blocks_by_header() {
         &["r1".to_string()],
         &[],
         &[],
+        &[],
         Reader::Main,
         Framing::FirstPerson,
     );
@@ -144,6 +145,7 @@ fn both_shapes_name_the_result_blocks_by_header() {
     );
     let many = retain_instruction(
         &["r1".to_string(), "r2".to_string()],
+        &[],
         &[],
         &[],
         Reader::Main,
