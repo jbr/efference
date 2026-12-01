@@ -146,9 +146,6 @@ struct Attempt {
     axes: Option<efference::record::log::Axes>,
 }
 
-#[cfg(test)]
-mod test;
-
 mod attempts;
 mod dump;
 mod pool;

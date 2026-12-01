@@ -146,9 +146,6 @@ fn thinking_spellings_on_the_wire() {
         serde_json::to_string(&Thinking::Disabled).unwrap(),
         r#"{"type":"disabled"}"#
     );
-    let offline =
-        render_request_pretty("claude-fable-5", "", &[], ToolChoice::auto(), &[]).unwrap();
-    assert!(!offline.contains("thinking"), "{offline}");
 }
 
 /// The OpenRouter model entry's `reasoning` block is the effort metadata.

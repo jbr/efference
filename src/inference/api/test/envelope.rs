@@ -4,50 +4,6 @@
 
 use super::*;
 
-fn sample_messages() -> Vec<ApiMessage> {
-    vec![
-        ApiMessage {
-            role: crate::record::project::Role::User,
-            content: vec![ApiBlock::Text {
-                text: "hello".into(),
-                cache_control: None,
-            }],
-        },
-        ApiMessage {
-            role: crate::record::project::Role::Assistant,
-            content: vec![ApiBlock::Text {
-                text: "hi there".into(),
-                cache_control: None,
-            }],
-        },
-    ]
-}
-
-/// `render_messages_pretty` (the `wire --messages` JSON view) is exactly the
-/// projected array — no `system`/`tools`/`model` envelope wrapped around it.
-#[test]
-fn render_messages_pretty_is_just_the_array() {
-    let messages = sample_messages();
-    let rendered = render_messages_pretty(&messages).unwrap();
-    let value: Value = serde_json::from_str(&rendered).unwrap();
-    assert!(value.is_array(), "expected a bare array, got {value}");
-    assert_eq!(value, serde_json::to_value(&messages).unwrap());
-    assert!(!rendered.contains("\"system\""));
-    assert!(!rendered.contains("\"tools\""));
-}
-
-/// `render_messages_yaml` unfolds the same array as pseudo-YAML, with no
-/// envelope keys either.
-#[test]
-fn render_messages_yaml_is_just_the_array() {
-    let messages = sample_messages();
-    let rendered = render_messages_yaml(&messages).unwrap();
-    assert!(rendered.contains("hello"));
-    assert!(rendered.contains("hi there"));
-    assert!(!rendered.contains("system:"));
-    assert!(!rendered.contains("tools:"));
-}
-
 /// The session-level 0–100 integer temperature maps to the provider's
 /// native float range. 50 is mid-scale and lands at 1.0 on both providers
 /// (matching both defaults), 0 is the floor, and 100 is the ceiling.

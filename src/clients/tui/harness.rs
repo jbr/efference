@@ -383,14 +383,6 @@ impl Screenplay<'_> {
         frame_grid(&buf, self.width, cursor)
     }
 
-    /// The live "dev screenshot" capture path (`Ctrl+S`), exercised headlessly: it
-    /// renders through [`InteractiveState::capture_screenshot_grid`] exactly as the
-    /// keybind does. Must equal [`render`](Self::render) byte-for-byte — that
-    /// equality is what makes a live screenshot diffable against a committed `.snap`.
-    pub(crate) fn screenshot_grid(&mut self) -> String {
-        self.state.capture_screenshot_grid(self.width, self.height)
-    }
-
     /// The `Alt-S` drawer-only capture path, headless — frames just the session
     /// drawer's columns (docs/tui.md), opened for the capture.
     pub(crate) fn sidebar_grid(&mut self) -> String {

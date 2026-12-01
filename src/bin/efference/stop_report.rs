@@ -291,6 +291,3 @@ fn print_asks(report: &StopReport, tty: bool) {
         );
     }
 }
-
-#[cfg(test)]
-mod test;

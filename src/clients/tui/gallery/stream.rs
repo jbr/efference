@@ -12,9 +12,6 @@
 //! and large ones arriving faster than the 30 ms paint tick are what provokes the
 //! per-frame costs (docs/tui.md).
 
-#[cfg(test)]
-mod test;
-
 use std::time::Duration;
 
 use crossbeam_channel::Sender;

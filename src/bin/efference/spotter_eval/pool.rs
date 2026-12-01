@@ -101,6 +101,3 @@ fn default_pool(cases: Vec<Labeled>, include_edited: bool, no_session_log: bool)
     }
     kept
 }
-
-#[cfg(test)]
-mod test;

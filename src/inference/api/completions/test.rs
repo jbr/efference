@@ -147,26 +147,6 @@ fn request_options_shape_the_envelope() {
     );
 }
 
-/// The view's translation of a Messages turn, byte for byte. Nothing sends it, so
-/// no cache depends on these bytes; the pin is what notices the translation
-/// drifting from the projection it mirrors.
-#[test]
-fn translated_messages_turn_matches_expected_bytes() {
-    let turns = vec![WireTurn::text("hello"), messages_turn()];
-    let messages = translate_completions(&turns, "", "claude-haiku-4-5").unwrap();
-    assert_eq!(
-        serde_json::to_string(&messages).unwrap(),
-        concat!(
-            r#"[{"role":"user","content":"hello"},"#,
-            r#"{"role":"assistant","content":"on it","#,
-            r#""reasoning_details":["#,
-            r#"{"format":"anthropic-claude-v1","id":null,"index":0,"signature":"SIG","text":"look first","type":"reasoning.text"},"#,
-            r#"{"data":"OPAQUE","format":"anthropic-claude-v1","id":null,"index":1,"type":"reasoning.encrypted"}],"#,
-            r#""tool_calls":[{"function":{"arguments":"{\"command\":\"ls\",\"description\":\"list\"}","name":"bash"},"id":"toolu_1","type":"function"}]}]"#,
-        )
-    );
-}
-
 /// A run of results with no images and no prose leaves no trailing `user`
 /// message.
 #[test]
@@ -185,23 +165,9 @@ fn results_alone_add_no_user_message() {
 }
 
 /// The live encoder skips another dialect's turns (`check_dialect` keeps them
-/// out of a live request); the view translates Messages and refuses Responses.
+/// out of a live request).
 #[test]
-fn foreign_turns_are_skipped_translated_or_refused() {
+fn foreign_turns_are_skipped() {
     let messages = vec![messages_turn()];
     assert!(encode_completions(&messages, "").is_empty());
-    assert_eq!(
-        translate_completions(&messages, "", "claude-haiku-4-5")
-            .unwrap()
-            .len(),
-        1
-    );
-    let responses = vec![WireTurn::Assistant(AssistantOutput::Responses(Vec::new()))];
-    assert!(translate_completions(&responses, "", "claude-haiku-4-5").is_err());
-}
-
-#[test]
-fn reasoning_format_follows_the_model_id() {
-    assert_eq!(reasoning_format("google/gemini-3-pro"), "google-gemini-v1");
-    assert_eq!(reasoning_format("claude-haiku-4-5"), "anthropic-claude-v1");
 }

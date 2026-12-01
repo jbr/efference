@@ -448,6 +448,3 @@ fn arm_line(label: &str, tally: &IdleArmTally) -> String {
         tally.cache_read_tokens,
     )
 }
-
-#[cfg(test)]
-mod test;

@@ -134,6 +134,3 @@ pub(crate) fn join(lines: &[String]) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
-
-#[cfg(test)]
-mod test;

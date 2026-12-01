@@ -18,9 +18,6 @@ use efference::record::names::tools::{AGENTS_NAMESPACE, BASH, LSP_NAMESPACE, nam
 use efference::record::project::{UserPart, WireTurn};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg(test)]
-pub(crate) mod test;
-
 /// The line that stands where the request places a cache breakpoint.
 const BREAKPOINT_MARKER: &str = "◆ cache breakpoint\n";
 

@@ -114,7 +114,7 @@ impl HostFlags {
 }
 
 /// The directory for a session id (`.efference/<id>`).
-#[cfg(any(feature = "dev", test))]
+#[cfg(feature = "dev")]
 pub(crate) fn session_dir(id: &str) -> PathBuf {
     Path::new(SESSION_BASE).join(id)
 }

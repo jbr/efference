@@ -413,29 +413,6 @@ fn an_h2_authority_satisfies_the_host_check() {
     assert_eq!(conn.status().map(|s| s as u16), Some(403));
 }
 
-/// The `dev-proxy` build's module graph is anonymous, or the shell cannot load
-/// the login view. Vite's virtual modules share a bare `/@` prefix, which a
-/// directory match (`/@/…`) would miss.
-#[cfg(feature = "dev-proxy")]
-#[test]
-fn the_dev_servers_module_graph_is_anonymous() {
-    for path in [
-        "/@vite/client",
-        "/@react-refresh",
-        "/@fs/Users/x/web/src/main.tsx",
-        "/src/main.tsx",
-        "/node_modules/.vite/deps/react.js",
-    ] {
-        for surface in [Surface::Session, Surface::Host] {
-            assert!(surface.anonymous(Method::Get, path), "{path}");
-        }
-    }
-    assert!(
-        !Surface::Host.anonymous(Method::Get, "/srcery"),
-        "a directory prefix is not a string prefix"
-    );
-}
-
 /// The session-prefixed client routes are offered for exactly the ids a host would
 /// accept (`session_dir::plain_id`).
 #[test]

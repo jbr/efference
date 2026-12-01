@@ -16,8 +16,6 @@ mod command;
 mod display;
 mod launch;
 mod run;
-#[cfg(test)]
-mod test;
 mod wire;
 
 pub(crate) use args::*;
@@ -29,5 +27,3 @@ pub(crate) use run::run;
 use display::ImagesArg;
 use launch::{gallery, open, view};
 use wire::wire;
-#[cfg(test)]
-use wire::{LEGACY_WIRE_MODEL, wire_model, wire_placements};

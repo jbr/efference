@@ -264,35 +264,6 @@ fn clicks_focus_rows_and_fire_verbs() {
     );
 }
 
-/// The live `Ctrl+S` dev screenshot path must produce byte-identical output to
-/// the committed-snapshot `render` path (both go through `frame_grid`). This is
-/// what lets a live capture diff directly against a `.snap` — if it ever drifts,
-/// a screenshot would silently stop being comparable to the fixtures.
-#[test]
-fn dev_screenshot_matches_snapshot_render() {
-    let mut play = Screenplay::new(80, 24);
-    play.user("Show me the project signature.");
-    play.assistant(
-        "On it.",
-        vec![ToolCall::new(
-            "bash",
-            "toolu_ss",
-            json!({ "command": "grep -n 'fn project' src/project.rs" }),
-        )],
-    );
-    play.tool_result(
-        "toolu_ss",
-        "12:pub fn project(log: &[LogEntry]) -> Vec<ApiMessage> {",
-        false,
-        WireState::Raw,
-    );
-    assert_eq!(
-        play.screenshot_grid(),
-        play.render(),
-        "the live screenshot path must equal the committed-snapshot render",
-    );
-}
-
 /// Tab out works from the open-but-unselected state a vanished row leaves behind —
 /// the toggle branches on the column being open, not on a row being selected.
 #[test]

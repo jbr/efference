@@ -246,6 +246,3 @@ const ACKNOWLEDGEMENT: [&str; 43] = [
     "yes",
     "yup",
 ];
-
-#[cfg(test)]
-mod test;

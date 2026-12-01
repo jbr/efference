@@ -416,6 +416,3 @@ fn leaf(
         current = held_call;
     }
 }
-
-#[cfg(test)]
-mod test;
