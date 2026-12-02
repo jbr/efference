@@ -1188,7 +1188,8 @@ typeset yet mounts. Such a formula is rendered by the `code` component as
 `code.language-math` and draws as `MathSource`: its TeX in the mono face, which on
 mount calls a function its enclosing `Markdown` provides through a context (not a
 global) to load the renderer.
-When the import resolves, that `Markdown` adds `rehype-katex` to its rehype list, and the
+When the import resolves, that `Markdown` adds the math plugin (`ui/rehypeMath.ts`, which
+wraps `rehype-katex`) to its rehype list, and the
 same tree walk that builds everything else replaces the formulas with KaTeX's
 elements. Text with no formula renders no such component, so a page that never
 displays one fetches neither the script nor the stylesheet; a test spies on both
@@ -1204,6 +1205,61 @@ sets and the number of macro expansions it runs; `strict` is `ignore`, which
 silences KaTeX's console warnings and has no effect on what it renders. A formula KaTeX
 cannot parse draws as KaTeX's error span: the TeX source, in the `--warn` colour, with
 the parse error as its `title`. It stays inside its own paragraph or block.
+
+**The allowlist over KaTeX's output** (`ui/mathCheck.ts`, `ui/rehypeMath.ts`). KaTeX is the
+one step that turns untrusted TeX into markup, so each formula's output is checked
+before it reaches the document. The plugin `loadMath` imports wraps `rehype-katex`: it
+finds each formula the parser left (`code.language-math`, or a `pre` holding one),
+runs `rehype-katex` on a detached tree that contains only that node, and replaces the
+node with the result when `formulaAllowed` accepts every node of it. Nothing else
+writes KaTeX's output into the document, so the order of rehype plugins does not
+matter. The check reads the hast and imports no KaTeX, and the plugin is in the same
+dynamic import as KaTeX, so plain Markdown loads neither. What it accepts:
+
+- Elements: `span`; the 25 MathML elements KaTeX constructs (`math`, `semantics`,
+  `annotation`, the token elements `mi mo mn mtext mspace`, the layout elements
+  `mrow mfrac msqrt mroot msup msub msubsup munder mover munderover mtable mtr mtd
+  mstyle mpadded mphantom menclose`); and `svg`, `path` and `line`. `a`, `img`,
+  `mglyph` (what `trust` would add for `\href` and `\includegraphics`), `foreignObject`
+  and everything else are not on the list, nor are comments, raw nodes and
+  `template` content.
+- Attributes, by element family: `span` takes `class`, `style` and `aria-hidden`;
+  MathML elements take `class`, `style` and the 31 attributes KaTeX sets on them
+  (`xmlns`, `encoding`, `display`, `mathvariant`, `mathcolor`, `mathbackground`,
+  `stretchy`, `fence`, `lspace`, `width`, `height`, `columnalign`, `notation`, and
+  the like); `svg` takes `xmlns`, `width`, `height`, `style`, `viewBox` and
+  `preserveAspectRatio`; `path` takes `d`; `line` takes `x1 y1 x2 y2 stroke-width`.
+  A class is a token of letters, digits, `-` and `_`. `title` is accepted on KaTeX's
+  `katex-error` span only. There is no `href`, `src`, `id`, `name`, `on*`, `data-*` or
+  `xlink:href`.
+- Style declarations: 24 properties (`height`, `width`, `min-width`, `top`, `bottom`,
+  `left`, the margins, `padding-left`, `vertical-align`, the border widths, styles
+  and colour, `border`, `color`, `background-color`, `text-shadow`, and `position`
+  with the value `relative` only), each with a value of the form KaTeX writes for it
+  (lengths, `solid`/`dashed`, a hex or named colour or the error colour
+  `var(--warn)`). A value with `url(`, `expression(`, `@`, a backslash, a comment or
+  `!` is not accepted whatever its property.
+
+The lists come from KaTeX's source: `mathMLTree.ts` for the elements, every
+`setAttribute` and `style.*` assignment under `src/` for the attributes and
+properties. One node outside them fails the whole formula, with no partial render:
+the document keeps the node the parser produced, which the `code` component draws as
+`MathSource`, the TeX the reader saw before KaTeX loaded. The source text comes from
+that node and not from KaTeX's `annotation`, and the error colour is absent. A
+formula that fails does not affect the formulas around it. With `trust` off KaTeX
+itself refuses `\href`, `\url`, `\htmlClass`, `\htmlData`, `\htmlId`, `\htmlStyle` and
+`\includegraphics`: it renders the command's name in the error colour and builds none
+of their elements or attributes, so the check does not see them.
+
+`ui/mathCheck.test.ts` renders a corpus of about 200 TeX strings in the feature
+families (fractions, roots, scripts, limits, integrals, matrices and other
+environments, stretchy delimiters, accents, arrows, fonts, colour, boxes, spacing,
+symbols), inline and display, and requires each to pass the check with neither
+`katex-error` nor the error colour in its output. A KaTeX upgrade that emits an
+element, attribute or style property the lists do not name fails there, and the lists
+or the corpus move with it. The same file feeds the check hand-built subtrees (a
+link, a script, an image, an event handler, `position: fixed`, a `url()`, a
+`foreignObject`) and requires each to fall back to the source.
 
 **Fonts and the stylesheet.** KaTeX's stylesheet names each face in three formats
 relative to itself. `katexCss.ts` (a Vite plugin) rewrites each `src` to one
@@ -2605,7 +2661,8 @@ React's `style` prop, which is CSSOM, and CSP governs inline `<style>` elements 
 `style=""` attributes parsed from markup rather than CSSOM mutations. Typeset math
 is the same: KaTeX's inline styles reach the page as style-object properties on
 elements React creates, and `trust` stays off so no formula can add a link, a class or a
-style of its own. Images add
+style of its own; the allowlist over KaTeX's output rejects a formula whose markup
+has an element, attribute or style outside KaTeX's. Images add
 one source to `'self'`: the client draws the bytes it fetches from the API
 (`useApiImage`) and the local preview of a file being attached through object
 URLs, which `'self'` does not match, so `img-src` names `blob:` beside it. `data:`

@@ -27,6 +27,18 @@ vi.mock("katex/dist/katex.min.css", () => {
   return {};
 });
 
+// A formula whose text contains `rejectme` fails the allowlist, whatever KaTeX
+// made of it: the hand-built subtrees are in ui/mathCheck.test.ts, and this
+// is the render of a rejection.
+vi.mock("./mathCheck.ts", async (original) => {
+  const real = await original<typeof import("./mathCheck.ts")>();
+  return {
+    ...real,
+    formulaAllowed: (nodes: Parameters<typeof real.formulaAllowed>[0]) =>
+      !JSON.stringify(nodes).includes("rejectme") && real.formulaAllowed(nodes),
+  };
+});
+
 const mounted: (() => void)[] = [];
 afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
@@ -117,6 +129,30 @@ test("KaTeX does not run the TeX commands that need trust", async () => {
   await view.loaded();
   expect(view.host.querySelector("a")).toBeNull();
   expect(view.host.querySelector(".evil")).toBeNull();
+});
+
+test("a formula that fails the allowlist shows its source and the others render", async () => {
+  const view = mount();
+  await view.render(
+    <Markdown>
+      {
+        "Before $a$ then $\\text{rejectme}$ and $b$.\n\n$$\n\\sqrt{rejectme}\n$$\n\n$$\nc\n$$"
+      }
+    </Markdown>,
+  );
+  await view.loaded();
+  const sources = view.host.querySelectorAll(".math-source");
+  expect(sources).toHaveLength(2);
+  expect(sources[0].textContent).toBe("\\text{rejectme}");
+  expect(sources[0].classList.contains("math-display")).toBe(false);
+  expect(sources[1].textContent).toBe("\\sqrt{rejectme}");
+  expect(sources[1].classList.contains("math-display")).toBe(true);
+  // The rejected formula's KaTeX output is nowhere on the page.
+  expect(view.host.querySelectorAll(".katex")).toHaveLength(3);
+  expect(view.host.textContent).not.toContain("x-tex");
+  // The formulas around them are typeset.
+  expect(view.host.querySelectorAll("p > .katex")).toHaveLength(2);
+  expect(view.host.querySelectorAll(".katex-display")).toHaveLength(1);
 });
 
 test("invalid TeX shows its source and leaves the rest of the reply", async () => {

@@ -1,13 +1,13 @@
 // Loading the math renderer (docs/web-client.md, "Math in prose"). KaTeX, its
-// stylesheet and the `rehype-katex` plugin are one dynamic import, started
+// stylesheet and the `rehype-katex` plugin with its allowlist
+// (ui/rehypeMath.ts) are one dynamic import, started
 // when a parsed formula that is not typeset yet mounts; a page that never
 // shows one never fetches them. The parse side (ui/mathSyntax.ts) is
 // synchronous and always present, so detection is the parse itself: a formula
 // the renderer has not typeset arrives at the `code` component as
 // `code.language-math`, and ui/MathSource.tsx calls `request` on mount. Once
 // the import has resolved, the plugin joins that `Markdown`'s rehype list, the
-// formulas are typeset into elements in the same tree walk as everything else,
-// and nothing is an HTML string.
+// formulas are typeset into elements in the same tree walk as everything else.
 
 import { createContext, useCallback, useState } from "react";
 import type { Options } from "react-markdown";
@@ -20,7 +20,7 @@ type RehypePlugins = NonNullable<Options["rehypePlugins"]>;
  * it runs. The
  * options `rehype-katex` owns (`displayMode`, `throwOnError`) are not
  * set here. */
-const KATEX_OPTIONS = {
+export const KATEX_OPTIONS = {
   trust: false,
   strict: "ignore",
   maxSize: 50,
@@ -40,7 +40,7 @@ let loading: Promise<RehypePlugins> | null = null;
  * next formula to mount tries again. */
 export function loadMath(): Promise<RehypePlugins> {
   loading ??= Promise.all([
-    import("rehype-katex"),
+    import("./rehypeMath.ts"),
     import("katex/dist/katex.min.css"),
   ]).then(
     ([plugin]) => {
