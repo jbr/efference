@@ -10,6 +10,7 @@ import type {
 import { SentAttachments, SentThumbnail } from "./Attachments.tsx";
 import { ReferenceChipFrame } from "./ComposerReferences.tsx";
 import { Disclosure } from "./Disclosure.tsx";
+import { workspaceFollowLink } from "./fileLinks.ts";
 import { Markdown } from "./Markdown.tsx";
 import {
   markdownAtomPrefix,
@@ -199,9 +200,17 @@ export function SentDocument({
     () => sentContent(document, workspace, onOpenReference),
     [document, workspace, onOpenReference],
   );
+  const followLink = useMemo(
+    () => workspaceFollowLink(onOpenReference),
+    [onOpenReference],
+  );
   return (
     <div className="sent-document">
-      {prose !== "" && <Markdown atoms={atoms}>{prose}</Markdown>}
+      {prose !== "" && (
+        <Markdown atoms={atoms} followLink={followLink}>
+          {prose}
+        </Markdown>
+      )}
       {trailing.length !== 0 && (
         <div className="sent-document-uploads">
           {trailing.map(({ id, definition, text }) => (

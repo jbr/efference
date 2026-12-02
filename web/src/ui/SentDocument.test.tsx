@@ -1,7 +1,19 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Arrival, UserContent } from "../api/types.ts";
 import { SentDocument } from "./SentDocument.tsx";
+
+vi.hoisted(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+});
+
+const mounted: (() => void)[] = [];
+afterEach(() => {
+  for (const unmount of mounted.splice(0)) unmount();
+});
 
 const upload: Arrival = {
   name: "trace.bin",
@@ -47,7 +59,9 @@ describe("sent structured Markdown", () => {
       { Text: " with @helper and notes/[draft].md." },
     ]);
     expect(html).toContain('<li><strong>Read <span class="reference-chip"');
-    expect(html).toContain('<a href="https://example.com">ask @helper</a>');
+    expect(html).toContain(
+      '<a href="https://example.com" target="_blank" rel="noopener noreferrer">ask @helper</a>',
+    );
     expect(html).toContain(" with @helper and notes/[draft].md.");
     expect(count(html, 'class="reference-chip"')).toBe(2);
     expect(count(html, "<code>/work/notes/[draft].md</code>")).toBe(1);
@@ -193,5 +207,40 @@ describe("sent structured Markdown", () => {
     expect(trailing).toContain("<code>example\n</code>");
     expect(trailing).toContain('class="sent-document-uploads"');
     expect(count(trailing, 'class="reference-chip"')).toBe(1);
+  });
+
+  it("follows a workspace link but leaves an attachment's download link to the browser", async () => {
+    const opened: string[] = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    mounted.push(() => act(() => root.unmount()));
+    await act(async () => {
+      root.render(
+        <SentDocument
+          document={{
+            content: [
+              { Text: "see [notes](notes.md) and " },
+              { Reference: "upload" },
+              { Text: "." },
+            ],
+            references,
+          }}
+          onOpenReference={(path) => opened.push(path)}
+        />,
+      );
+    });
+    const [link, chip] = [...host.querySelectorAll("a")];
+    expect(link.getAttribute("href")).toBe("/tree/notes.md");
+    expect(chip.getAttribute("href")).toBe("/v1/attachments/trace.bin");
+    expect(chip.getAttribute("download")).toBe("trace.bin");
+    link.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true }),
+    );
+    expect(opened).toEqual(["notes.md"]);
+    chip.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true }),
+    );
+    expect(opened).toEqual(["notes.md"]);
   });
 });

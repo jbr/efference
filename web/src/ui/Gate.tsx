@@ -17,6 +17,7 @@ import { coldLine as coldLineFor } from "./coldLine.ts";
 import { callView } from "./signature.ts";
 import { flatSignature } from "./signatureLayout.ts";
 import { jumpToTail, useDockOffset } from "./float.ts";
+import type { FollowLink } from "./Markdown.tsx";
 import { CallBlock } from "./ToolBlocks.tsx";
 import { SpotLine } from "./Transcript.tsx";
 import "./Gate.css";
@@ -181,6 +182,7 @@ export function GateSurface({
   slot,
   cold,
   resolve,
+  followLink,
 }: {
   gate: Gate;
   spot: Spot | null;
@@ -195,6 +197,9 @@ export function GateSurface({
    * (ui/coldLine.ts). */
   cold: Cold | null;
   resolve: (decision: Decision) => Promise<"applied" | "moved">;
+  /** The workspace links the floated call's intent and prose follow;
+   * `undefined` leaves them to the browser (docs/web-client.md). */
+  followLink?: FollowLink;
 }) {
   const [steer, setSteer] = useState("");
   const [busy, setBusy] = useState(false);
@@ -334,6 +339,7 @@ export function GateSurface({
                     name: gate.name,
                     input: gate.input,
                   }}
+                  followLink={followLink}
                 />
                 {reason}
               </div>

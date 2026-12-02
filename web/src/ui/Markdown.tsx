@@ -161,15 +161,92 @@ const stampChanged =
     }
   };
 
-/** A link the caller follows itself, or `null` for one it leaves to the
- * browser — the file viewer's relative links (ui/fileLinks.ts). */
-export type FollowLink = (href: string) => (() => void) | null;
+/** A link the caller follows: `follow` opens it in place, and `href`, when
+ * present, replaces the authored URL on the anchor so the browser's own
+ * affordances — a modified click, a middle click, copy-link, the context
+ * menu — name what the link opens rather than the page it is written on. */
+export type FollowedLink = { href?: string; follow: () => void };
+
+/** Resolves a link the caller follows itself, or `null` for one it leaves to
+ * the browser — the viewer's and the transcript's relative file links
+ * (ui/fileLinks.ts). */
+export type FollowLink = (href: string) => FollowedLink | null;
+
+/** The `a` override every render carries (docs/web-client.md). A link the
+ * caller follows opens in place on a plain click — a modified click, a
+ * middle click, copy-link and the context menu use the anchor's `href`,
+ * which a followed link may replace with the URL that names its target. A
+ * link left to the browser opens in a new tab when it is cross-origin, and
+ * in the viewer, which must not unload the session for a link it does not
+ * follow, whenever it is not followed. A `mailto:`-style URL has no origin
+ * and stays as written. An authored attribute (`title`) passes through.
+ */
+function linkComponents(
+  followLink: FollowLink | undefined,
+  unfollowedBlank: boolean,
+): Pick<Components, "a"> {
+  return {
+    // react-markdown adds its hast `node` to every component's props; it is
+    // stripped here because a DOM element takes only the anchor's own
+    // attributes, which pass through as `rest`. The binding exists to be
+    // removed from the spread, not used.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    a: ({ node, href, children, ...rest }) => {
+      const followed = href === undefined ? null : (followLink?.(href) ?? null);
+      if (followed !== null)
+        return (
+          <a
+            {...rest}
+            href={followed.href ?? href}
+            onClick={(e) => {
+              if (
+                e.button !== 0 ||
+                e.metaKey ||
+                e.ctrlKey ||
+                e.shiftKey ||
+                e.altKey
+              )
+                return;
+              e.preventDefault();
+              // A call's brief row renders its intent inside the row's own
+              // button: following the link is not also a click on the row.
+              e.stopPropagation();
+              followed.follow();
+            }}
+          >
+            {children}
+          </a>
+        );
+      let crossOrigin = false;
+      if (href !== undefined) {
+        try {
+          const origin = new URL(href, window.location.href).origin;
+          crossOrigin = origin !== "null" && origin !== window.location.origin;
+        } catch {
+          crossOrigin = false;
+        }
+      }
+      if (crossOrigin || unfollowedBlank)
+        return (
+          <a {...rest} href={href} target="_blank" rel="noopener noreferrer">
+            {children}
+          </a>
+        );
+      return (
+        <a {...rest} href={href}>
+          {children}
+        </a>
+      );
+    },
+  };
+}
 
 export function Markdown({
   children,
   changedLines,
   followLink,
   artifacts,
+  unfollowedBlank,
   streamingArtifacts = false,
   atoms,
 }: {
@@ -177,9 +254,15 @@ export function Markdown({
   /** 1-based source line ranges to stamp as changed (the file viewer);
    * absent everywhere else. */
   changedLines?: [number, number][];
-  /** Present in the file viewer, where a link the caller does not follow
-   * opens in a new tab rather than replacing the page the viewer is on. */
+  /** Resolves the links the caller follows in place — the file viewer's
+   * relative links and the transcript's workspace links (ui/fileLinks.ts);
+   * everything else is left to the browser. */
   followLink?: FollowLink;
+  /** The file viewer's regime: a link it does not follow opens in a new
+   * tab whatever its origin, because no link may unload the session the
+   * viewer sits on. Absent in the transcript, where only a cross-origin
+   * link does. */
+  unfollowedBlank?: boolean;
   /** Supplied only by the committed session transcript, for an entry whose
    * view carries artifact links. */
   artifacts?: ArtifactContext;
@@ -206,38 +289,16 @@ export function Markdown({
     ],
     [changedLines, links, streamingArtifacts],
   );
+  // Memoized because a fresh components object makes react-markdown
+  // reprocess on every render of the caller.
   const linked = useMemo<Components>(() => {
     const base = streamingArtifacts
       ? placeholderComponents
       : textBlock === undefined || links === undefined
         ? components
         : artifactComponents({ textBlock, links });
-    return followLink === undefined
-      ? base
-      : {
-          ...base,
-          a: ({ href, children }) => {
-            const follow = href === undefined ? null : followLink(href);
-            if (follow === null)
-              return (
-                <a href={href} target="_blank" rel="noopener noreferrer">
-                  {children}
-                </a>
-              );
-            return (
-              <a
-                href={href}
-                onClick={(e) => {
-                  e.preventDefault();
-                  follow();
-                }}
-              >
-                {children}
-              </a>
-            );
-          },
-        };
-  }, [followLink, links, streamingArtifacts, textBlock]);
+    return { ...base, ...linkComponents(followLink, unfollowedBlank ?? false) };
+  }, [followLink, links, streamingArtifacts, textBlock, unfollowedBlank]);
   return (
     <div className="prose">
       <ReactMarkdown
@@ -262,17 +323,32 @@ export function Markdown({
  * same safety defaults as [`Markdown`] hold. */
 const INLINE_ELEMENTS = ["p", "code", "em", "strong", "a", "del"];
 
-const inlineComponents: Components = {
-  p: ({ children }) => <>{children}</>,
-};
-
-export function InlineMarkdown({ children }: { children: string }) {
+export function InlineMarkdown({
+  children,
+  followLink,
+}: {
+  children: string;
+  /** Resolves the links the caller follows in place — the same workspace
+   * links the block renders follow (ui/fileLinks.ts); a link the caller
+   * leaves to the browser opens in a new tab when it is cross-origin, and
+   * stays with the browser otherwise (docs/web-client.md). */
+  followLink?: FollowLink;
+}) {
+  // Memoized because a fresh components object makes react-markdown
+  // reprocess on every render of the caller.
+  const components = useMemo<Components>(
+    () => ({
+      p: ({ children }) => <>{children}</>,
+      ...linkComponents(followLink, false),
+    }),
+    [followLink],
+  );
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
       allowedElements={INLINE_ELEMENTS}
       unwrapDisallowed
-      components={inlineComponents}
+      components={components}
     >
       {children}
     </ReactMarkdown>

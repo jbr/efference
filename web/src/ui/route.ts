@@ -9,7 +9,7 @@
 // browser would open elsewhere — a modified click, a `target`, a download.
 
 import { useSyncExternalStore } from "react";
-import { deriveRoute } from "../api/base.ts";
+import { clientRoute, deriveRoute } from "../api/base.ts";
 import { launchPage } from "./newSessionRoutes.ts";
 
 const listeners = new Set<() => void>();
@@ -48,6 +48,30 @@ export function useSearch(): string {
 export function isClientPath(pathname: string): boolean {
   if (pathname === "/") return true;
   return pathname.startsWith("/sessions/") && deriveRoute(pathname) === "/";
+}
+/** The tree route a page was loaded at, with any base already removed:
+ * `/tree` opens the viewer with nothing chosen, `/tree/<path>` opens it on
+ * that file, and a trailing slash names a directory — the address bar's
+ * spelling of a link to a file under the working directory
+ * (docs/web-client.md). `null` on the list and session routes. A path whose
+ * escapes do not decode, or `/tree/` with nothing after it, falls back to
+ * the bare tree rather than refusing: the route is an entry point, not a
+ * named resource. */
+export function treeRoute(
+  route: string = clientRoute(),
+): { path: string | null; directory: string | null } | null {
+  if (route !== "/tree" && !route.startsWith("/tree/")) return null;
+  const raw = route.slice("/tree/".length);
+  if (raw === "") return { path: null, directory: null };
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return { path: null, directory: null };
+  }
+  return decoded.endsWith("/")
+    ? { path: null, directory: decoded.slice(0, -1) }
+    : { path: decoded, directory: null };
 }
 
 const isClientRoute = (url: URL): boolean =>

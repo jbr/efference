@@ -31,7 +31,8 @@ const DEV = new URL(self.location.href).searchParams.has("dev");
 const CACHE_PREFIX = "efference-shell-";
 
 /** Client routes the index answers, relative to the client's base — mirrors
- * `SPA_ROUTES` (src/listeners/tcp/gate.rs). */
+ * `SPA_ROUTES` (src/listeners/tcp/gate.rs), whose one prefix rule is mirrored
+ * too: `/tree/` and anything under it opens the viewer on the named file. */
 const SHELL_ROUTES = ["/", "/tree"];
 
 /** A session prefix, which is the client's base when a host served the page
@@ -44,7 +45,10 @@ const SESSION_PREFIX = /^\/sessions\/[A-Za-z0-9._-]+(?=\/|$)/;
  * bindings: `/sessions/work/v1/state` -> `/v1/state`, `/sessions/work` -> `/`. */
 const unprefixed = (pathname) => pathname.replace(SESSION_PREFIX, "") || "/";
 
-const isShellRoute = (pathname) => SHELL_ROUTES.includes(unprefixed(pathname));
+const isShellRoute = (pathname) => {
+  const route = unprefixed(pathname);
+  return SHELL_ROUTES.includes(route) || route.startsWith("/tree/");
+};
 
 /** Public assets whose names the build does not hash, so they can be named
  * here. Everything else cacheable is a hashed `/assets/…` file, which is

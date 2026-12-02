@@ -25,7 +25,8 @@ import { upstreamFailureWhy, upstreamOf } from "../session/tree.ts";
 import { assistantView } from "../session/assistant.ts";
 import type { CallId } from "../api/types.ts";
 import { askMarkText, askStanding } from "./askMark.ts";
-import { Markdown } from "./Markdown.tsx";
+import { Markdown, type FollowLink } from "./Markdown.tsx";
+import { workspaceFollowLink } from "./fileLinks.ts";
 import { Ambient } from "./Ambient.tsx";
 import { interruptFrom } from "./interrupt.ts";
 import { resumedLine } from "./resumed.ts";
@@ -192,10 +193,12 @@ function configLine(edit: ConfigEdit): string {
  * context stops carrying the raw log. */
 function SummaryRule({
   summary,
+  followLink,
   replaces,
 }: {
   summary: Summary;
   replaces: number | undefined;
+  followLink?: FollowLink;
 }) {
   const verb = summary.made_by === undefined ? "consolidated" : "compacted";
   const label =
@@ -214,7 +217,7 @@ function SummaryRule({
         )}
       </div>
       <Entry label={null}>
-        <Markdown>{summary.text}</Markdown>
+        <Markdown followLink={followLink}>{summary.text}</Markdown>
       </Entry>
       <div className="summary-rule closing" />
     </div>
@@ -253,6 +256,10 @@ function Leaf({
 }) {
   const { entry } = node;
   const p = entry.payload;
+  const followLink = useMemo(
+    () => workspaceFollowLink(onOpenReference),
+    [onOpenReference],
+  );
   // An `ask` reads as a turn ending: the question is the assistant's prose
   // with a small mark, and the reply the operator's message (docs/web-client.md).
   if (node.ask !== undefined) {
@@ -262,7 +269,7 @@ function Leaf({
         <p className={`ask-mark ask-${standing}`}>
           {askMarkText(node.ask, standing)}
         </p>
-        <Markdown>{node.ask.question}</Markdown>
+        <Markdown followLink={followLink}>{node.ask.question}</Markdown>
       </Entry>
     );
   }
@@ -276,7 +283,7 @@ function Leaf({
     }
     return (
       <UserEntry source={entry.source}>
-        <Markdown>{p.ToolResult.raw.content}</Markdown>
+        <Markdown followLink={followLink}>{p.ToolResult.raw.content}</Markdown>
       </UserEntry>
     );
   }
@@ -289,7 +296,7 @@ function Leaf({
         <Entry label="handed off" as="ambient">
           <span className="ambient-source">from {predecessor}</span> — its
           brief:
-          <Markdown>{text(p.User)}</Markdown>
+          <Markdown followLink={followLink}>{text(p.User)}</Markdown>
         </Entry>
       );
     }
@@ -298,7 +305,7 @@ function Leaf({
       <UserEntry source={entry.source}>
         {document === null ? (
           <>
-            <Markdown>{text(p.User)}</Markdown>
+            <Markdown followLink={followLink}>{text(p.User)}</Markdown>
             <SentAttachments attachments={attachmentsOf(p.User)} />
           </>
         ) : (
@@ -346,7 +353,12 @@ function Leaf({
             if (source === "") return null;
             return (
               <div className="assistant-text-block" key={textBlock}>
-                <Markdown artifacts={{ textBlock, links }}>{source}</Markdown>
+                <Markdown
+                  followLink={followLink}
+                  artifacts={{ textBlock, links }}
+                >
+                  {source}
+                </Markdown>
               </div>
             );
           })}
@@ -355,12 +367,18 @@ function Leaf({
     }
     return (
       <Entry label={null}>
-        <Markdown>{text(view.text)}</Markdown>
+        <Markdown followLink={followLink}>{text(view.text)}</Markdown>
       </Entry>
     );
   }
   if ("Summary" in p) {
-    return <SummaryRule summary={p.Summary} replaces={node.replaces} />;
+    return (
+      <SummaryRule
+        summary={p.Summary}
+        replaces={node.replaces}
+        followLink={followLink}
+      />
+    );
   }
   if ("Ambient" in p) {
     return (
@@ -430,6 +448,7 @@ const Call = memo(function Call({
   gateSlot,
   onInspect,
   onOpenFile,
+  followLink,
 }: {
   node: CallNode;
   /** Set while this call is held at the approval gate: the element the gate
@@ -440,6 +459,9 @@ const Call = memo(function Call({
   liveOutput?: string;
   onInspect: (callId: CallId) => void;
   onOpenFile: (path: string, callId: CallId) => void;
+  /** The workspace links the call's intent, prose bodies and result note
+   * follow; `undefined` leaves them to the browser (docs/web-client.md). */
+  followLink?: FollowLink;
 }) {
   const call = useMemo(() => {
     const issued = node.issued.payload;
@@ -480,7 +502,13 @@ const Call = memo(function Call({
   }
   return (
     <div className="call clickable" onClick={open}>
-      {call !== null && <CallBlock call={call} onOpenFile={onOpenFile} />}
+      {call !== null && (
+        <CallBlock
+          call={call}
+          onOpenFile={onOpenFile}
+          followLink={followLink}
+        />
+      )}
       {gateSlot !== undefined && <div className="gate-slot" ref={gateSlot} />}
       {node.result === null && liveOutput !== undefined && (
         <LiveResult text={liveOutput} />
@@ -501,6 +529,7 @@ const Call = memo(function Call({
             raw={result.raw}
             wire={result.wire}
             selection={result.selection}
+            followLink={followLink}
           />
         ))}
     </div>
@@ -520,18 +549,25 @@ const MemoLeaf = memo(Leaf);
 function LiveBlockView({
   block,
   artifactEnabled,
+  followLink,
 }: {
   block: LiveBlock;
   artifactEnabled: boolean;
+  /** The workspace links the transcript follows; absent in embedded
+   * specimens (docs/web-client.md). */
+  followLink?: FollowLink;
 }) {
-  if (block.kind === "thinking") return <LiveThinking text={block.text} />;
+  if (block.kind === "thinking")
+    return <LiveThinking text={block.text} followLink={followLink} />;
   if (block.kind === "text") {
     // An artifact fence still being written shows as a line saying so: its
     // frame needs the committed entry's link, and the page's source scrolling
     // past says little to someone waiting for a chart (docs/artifacts.md).
     return (
       <Entry label={null}>
-        <Markdown streamingArtifacts={artifactEnabled}>{block.text}</Markdown>
+        <Markdown followLink={followLink} streamingArtifacts={artifactEnabled}>
+          {block.text}
+        </Markdown>
       </Entry>
     );
   }
@@ -543,7 +579,11 @@ function LiveBlockView({
   return (
     <div className="t-entry t-call">
       <div className="call">
-        <LiveCallBlock name={block.name ?? ""} input={block.text} />
+        <LiveCallBlock
+          name={block.name ?? ""}
+          input={block.text}
+          followLink={followLink}
+        />
       </div>
     </div>
   );
@@ -578,6 +618,7 @@ function OutputPeek({ chunk }: { chunk: string }) {
  * the calls among them have no results to contain and no verdicts to carry.
  * The committed entry supersedes the whole set at once. */
 function StreamingTail({
+  followLink,
   streaming,
   committed,
   artifactEnabled,
@@ -586,6 +627,9 @@ function StreamingTail({
   /** Calls already in the tree: their output renders in their own result
    * slot, so only output for a call not yet committed peeks here. */
   committed: Set<CallId>;
+  /** The workspace links the streaming blocks follow; absent in embedded
+   * specimens (docs/web-client.md). */
+  followLink?: FollowLink;
   /** As for committed entries: only the session transcript draws artifacts. */
   artifactEnabled: boolean;
 }) {
@@ -601,6 +645,7 @@ function StreamingTail({
           <LiveBlockView
             key={block.index}
             block={block}
+            followLink={followLink}
             artifactEnabled={artifactEnabled}
           />
         ))}
@@ -632,13 +677,17 @@ function PendingTurns({
   workspace?: string;
   onOpenReference?: OpenReference;
 }) {
+  const followLink = useMemo(
+    () => workspaceFollowLink(onOpenReference),
+    [onOpenReference],
+  );
   return (
     <>
       {pending.map((turn) => (
         <Entry key={`pending:${turn.id}`} label="you" as="user pending">
           {turn.document === null ? (
             <>
-              <Markdown>{turn.text}</Markdown>
+              <Markdown followLink={followLink}>{turn.text}</Markdown>
               <SentAttachments attachments={turn.attachments} />
             </>
           ) : (
@@ -728,12 +777,17 @@ export function TranscriptContent({
       ),
     [nodes],
   );
+  const followLink = useMemo(
+    () => workspaceFollowLink(onOpenReference),
+    [onOpenReference],
+  );
   return (
     <div className="transcript col">
       <TranscriptItems
         nodes={shown}
         thinking={thinking}
         gatedCall={gatedCall}
+        followLink={followLink}
         renderLeaf={(node) => (
           <MemoLeaf
             node={node}
@@ -750,12 +804,14 @@ export function TranscriptContent({
             gateSlot={node.callId === gatedCall ? onGateSlot : undefined}
             onInspect={onInspect}
             onOpenFile={onOpenFile}
+            followLink={followLink}
           />
         )}
       />
       <StreamingTail
         streaming={streaming}
         committed={committed}
+        followLink={followLink}
         artifactEnabled={artifactEnabled}
       />
       <PendingTurns

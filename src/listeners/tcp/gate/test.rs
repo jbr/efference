@@ -41,8 +41,18 @@ async fn the_web_client_is_anonymous_and_the_api_is_not() {
     // The SPA index answers the named client routes and nothing else; an
     // unmatched GET that reaches it is a 404, not a scanner-probe `200`.
     server.get("/tree").await.assert_status(200);
+    server.get("/tree/deeper").await.assert_status(200);
+    // A dotted name is not an asset: the whole subtree is the shell.
+    server
+        .get("/tree/a/b.md")
+        .await
+        .assert_status(200)
+        .assert_header_with(KnownHeaderName::ContentType, |ct| {
+            assert!(ct.as_str().is_some_and(|ct| ct.starts_with("text/html")));
+        });
+    // A name that only begins with the route is nothing the shell answers.
+    server.get("/treehouse").await.assert_status(401);
     server.get("/nonexistent").await.assert_status(401);
-    server.get("/tree/deeper").await.assert_status(401);
     // A `/sessions/…` path is a host's, and this bind is not one — but only
     // `GET /sessions` reaches the router here, because that is the probe the web
     // client tells the two bindings apart with (`web/src/session/entry.ts`). It
@@ -77,6 +87,12 @@ fn the_anonymous_surface_is_named() {
         // sign-in exchange, and the probe the client reads a `404` from.
         (Surface::Session, Method::Get, "/", anonymous),
         (Surface::Session, Method::Get, "/tree", anonymous),
+        // The tree's own subtree is the shell too: it names the file the viewer
+        // opens, whose bytes are still fetched through `/files`, priced below.
+        (Surface::Session, Method::Get, "/tree/a/b.md", anonymous),
+        (Surface::Session, Method::Get, "/tree/inbox/", anonymous),
+        // A name that only begins with the route is not under it.
+        (Surface::Session, Method::Get, "/treehouse", credential),
         (
             Surface::Session,
             Method::Get,
@@ -130,6 +146,20 @@ fn the_anonymous_surface_is_named() {
         (Surface::Host, Method::Get, "/", anonymous),
         (Surface::Host, Method::Get, "/sessions/work", anonymous),
         (Surface::Host, Method::Get, "/sessions/work/tree", anonymous),
+        // The same subtree under a session prefix; a name that only begins
+        // with the route is not under it.
+        (
+            Surface::Host,
+            Method::Get,
+            "/sessions/work/tree/a/b.md",
+            anonymous,
+        ),
+        (
+            Surface::Host,
+            Method::Get,
+            "/sessions/work/treehouse",
+            credential,
+        ),
         (
             Surface::Host,
             Method::Get,

@@ -1,11 +1,21 @@
 import type { SummaryPreviewNode } from "../session/tree.ts";
 import type { Streaming } from "../session/store.ts";
+import type { FollowLink } from "./Markdown.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { LiveThinking, PinnedBox } from "./Thinking.tsx";
 import { useViewSettings } from "./viewSettings.ts";
 import "./SideStreams.css";
 
-export function SummaryPreview({ node }: { node: SummaryPreviewNode }) {
+/** A workspace link the summary being written follows — the transcript's
+ * own behaviour, since the summary is prose like any other; `undefined`
+ * renders its links the browser's way (docs/web-client.md). */
+export function SummaryPreview({
+  node,
+  followLink,
+}: {
+  node: SummaryPreviewNode;
+  followLink?: FollowLink;
+}) {
   const { thinking } = useViewSettings();
   const extent =
     node.from === 0 ? `through #${node.upto}` : `#${node.from}–#${node.upto}`;
@@ -21,12 +31,14 @@ export function SummaryPreview({ node }: { node: SummaryPreviewNode }) {
           {extent}…
         </span>
       </div>
-      {thinking && node.thinking && <LiveThinking text={node.thinking} />}
+      {thinking && node.thinking && (
+        <LiveThinking text={node.thinking} followLink={followLink} />
+      )}
       {node.text ? (
         <div className="entry">
           <div className="label" />
           <div className="content">
-            <Markdown>{node.text}</Markdown>
+            <Markdown followLink={followLink}>{node.text}</Markdown>
           </div>
         </div>
       ) : (
@@ -37,7 +49,16 @@ export function SummaryPreview({ node }: { node: SummaryPreviewNode }) {
   );
 }
 
-export function TriagePreview({ tails }: { tails: Streaming["triage"] }) {
+/** The triager's thinking, streamed in the composer's dock. Its workspace
+ * links follow like the transcript's — the triager reads the same files
+ * (docs/web-client.md); `undefined` renders them the browser's way. */
+export function TriagePreview({
+  tails,
+  followLink,
+}: {
+  tails: Streaming["triage"];
+  followLink?: FollowLink;
+}) {
   const { thinking } = useViewSettings();
   return (
     <>
@@ -54,7 +75,7 @@ export function TriagePreview({ tails }: { tails: Streaming["triage"] }) {
           </div>
           {thinking && tail.thinking && (
             <PinnedBox grows={tail.thinking} className="t-thinking">
-              <Markdown>{tail.thinking}</Markdown>
+              <Markdown followLink={followLink}>{tail.thinking}</Markdown>
             </PinnedBox>
           )}
           {tail.text && (

@@ -18,6 +18,7 @@ import { assistantView } from "../session/assistant.ts";
 import { CommandView } from "./inspector/CommandView.tsx";
 import { ForkPanel, TelemetryPanel } from "./inspector/DetailPanels.tsx";
 import { ArgsTab } from "./ArgsTab.tsx";
+import type { FollowLink } from "./Markdown.tsx";
 import { CallSignature } from "./CallHead.tsx";
 import { ResultBody, ResultImages } from "./ToolBlocks.tsx";
 import { resultRender } from "../render/parse.ts";
@@ -118,6 +119,7 @@ export function Inspector({
   onSlideOut,
   onClose,
   onOpenFile,
+  followLink,
   hidden = false,
   liveOutput,
   processId: suppliedProcessId,
@@ -136,6 +138,9 @@ export function Inspector({
     callId: CallId,
     anchor?: DiffAnchor | null,
   ) => void;
+  /** The workspace links a call's intent follows; `undefined` leaves them
+   * to the browser (docs/web-client.md). */
+  followLink?: FollowLink;
   /** `streaming.toolOutput[callId]`: the live tail of a call still running. */
   liveOutput: string | undefined;
   /** The process this call spawned, from the call↔process mapping. */
@@ -364,7 +369,12 @@ export function Inspector({
           tab === "args" &&
           call !== null &&
           view !== null && (
-            <ArgsTab name={call.name} input={call.input} intent={view.intent} />
+            <ArgsTab
+              name={call.name}
+              input={call.input}
+              intent={view.intent}
+              followLink={followLink}
+            />
           )}
         {!commandInspection && !fileInspection && tab === "raw" && (
           <>
@@ -407,7 +417,12 @@ export function Inspector({
       )}
       <Disclosure className="inspector-details" label="Details">
         {fileInspection && call && view && (
-          <ArgsTab name={call.name} input={call.input} intent={view.intent} />
+          <ArgsTab
+            name={call.name}
+            input={call.input}
+            intent={view.intent}
+            followLink={followLink}
+          />
         )}
         {/* A finished command's result is already the drawer's body; the
             raw disclosure is for a result that is not the output (a

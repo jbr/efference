@@ -418,9 +418,11 @@ or a session's own view is a `pushState` and a re-render, and every other click 
 one, a `target`, `/tree`, `/auth/…`) is left to the browser — so the links stay real anchors.
 `popstate` re-renders the same way. A card is an article whose title link is stretched over it,
 so the whole card opens the session while the supervisor links and the menu stay separately
-clickable. The one client route besides `/` is `/tree`, and it is `/sessions/<id>/tree` under
-a host: the same route with the base in front of it, which is why the route is read with the
-base removed.
+clickable. The client routes besides `/` are `/tree` and its `/tree/<path>`
+subtree — the load-only routes a relative workspace link's `href` uses, the
+subtree naming the file or directory the viewer opens — and they are
+`/sessions/<id>/tree/…` under a host: the same routes with the base in front
+of them, which is why the routes are read with the base removed.
 
 What makes a switch safe is that a session's base is fixed for the life of its view. The api
 layer derives the base from `location` on every call (`api/base.ts`), so `connect` captures it
@@ -1084,6 +1086,17 @@ sweep that no prefix ever settles a value the whole document contradicts.
 summary text as markdown (`react-markdown` + `remark-gfm`). Tool
 output does not come through it — the cordon gives it per-tool
 representations — and that exclusion is the point of the split.
+
+Markdown links are classified at render time. A relative link under the
+working directory is resolved by the client from the session working directory
+(`ui/fileLinks.ts`) and opens in the Files viewer — a file as a file, a
+directory as the tree — and the anchor carries the file's `/tree/<path>` route
+as its `href`, so a modified click, a middle click, copy-link and the context
+menu all name the file. The viewer's own renders resolve the same link against
+the open file's directory instead. A link the client does not follow opens in a
+new tab when it is cross-origin (`target="_blank" rel="noopener
+noreferrer"`), and in the viewer whenever it is not followed, since no link may
+unload the session view.
 
 Committed assistant text can opt into a separate browser document with an
 `html-artifact` fence, or a drawn diagram with a `mermaid` fence. Ordinary `html`
@@ -2272,16 +2285,20 @@ move the viewer.
 
 Entry is the session header's files button (`ui/TopBar.tsx`), which opens the
 sidebar on the tree with no file chosen and closes it again, or the `/tree`
-route — the one client route besides `/`, which opens the viewer the same way.
+routes — the client's routes besides `/`, which open the viewer the same way.
 The tree and the file share the sidebar one at a time, so choosing a file leaves
 the tree. The sidebar's head is the path (`ui/FilePath.tsx`): the working
 directory's name, then each directory down to the open file, where every segment
 but the file returns to the tree opened at that directory. On the tree the head
-is the name alone. A relative link in
-rendered markdown resolves against the open file's directory and opens in the
-viewer (`ui/fileLinks.ts`), a directory link in the tree; every other link opens
-in a new tab, since following it in place would unload the session view. Both routes are named in `SPA_ROUTES` (`src/listeners/tcp/gate.rs`), which is
-also what the service worker's offline fallback mirrors.
+is the name alone. A relative link in rendered markdown is followed to the
+viewer — resolved against the open file's directory (`ui/fileLinks.ts`), a
+directory link into the tree — and the anchor carries the target's
+`/tree/<path>` route, so a modified click, a middle click, copy-link and the
+context menu name the file too; every other link opens in a new tab, since
+following it in place would unload the session view. `/tree` and its
+`/tree/<path>` subtree are named in `SPA_ROUTES`
+(`src/listeners/tcp/gate.rs`), which is also what the service worker's offline
+fallback mirrors.
 
 The listing's ignore set is gitignore-derived and lives on the server
 ([web-bind.md](web-bind.md)); a file git cannot see is not discoverable here,

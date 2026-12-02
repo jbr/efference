@@ -9,7 +9,7 @@ import { useHistoricalCall } from "./inspector/useHistoricalCall.ts";
 // `/sessions/<id>/`; `App.tsx` decides which of the two it is.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { apiBase, clientRoute, sessionHref, sessionId } from "../api/base.ts";
+import { apiBase, sessionHref, sessionId } from "../api/base.ts";
 import { recallDocuments } from "../api/document.ts";
 import type { CallId } from "../api/types.ts";
 import { resumeSession } from "../api/http.ts";
@@ -35,8 +35,9 @@ import { Inspector } from "./Inspector.tsx";
 import { JumpToLatest } from "./JumpToLatest.tsx";
 import { LightboxHost } from "./Lightbox.tsx";
 import { closeLightbox, useLightboxImage } from "./lightbox.ts";
+import { workspaceFollowLink } from "./fileLinks.ts";
 import { useOverlayHistory } from "./overlayHistory.ts";
-import { navigate, useSearch } from "./route.ts";
+import { navigate, treeRoute, useSearch } from "./route.ts";
 import { TopBar } from "./TopBar.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { SwitchModelPage } from "./SwitchModelPage.tsx";
@@ -55,13 +56,21 @@ interface OpenRequest {
 }
 
 /** The client's routing, such as it is: the paths the server's SPA index
- * answers (`SPA_ROUTES`, src/listeners/tcp/gate.rs), read with the base removed so
- * `/tree` and `/sessions/<id>/tree` are one route. `/tree` opens the viewer on
- * the working directory with no file chosen — the entry point for reaching a
- * file no call has named, and the one worth a link of its own. Read once at
- * mount; the overlays own history from there (ui/overlayHistory.ts). */
-function bootRoute(): "session" | "tree" {
-  return clientRoute() === "/tree" ? "tree" : "session";
+ * answers (`SPA_ROUTES`, src/listeners/tcp/gate.rs), read with the base removed
+ * so `/tree` and `/sessions/<id>/tree` are one route. `/tree` opens the viewer
+ * on the working directory with no file chosen — the entry point for reaching
+ * a file no call has named — and `/tree/<path>` is the spelling a followed
+ * link carries, so the viewer boots on the file it names. Read once at mount;
+ * the overlays own history from there (ui/overlayHistory.ts). */
+function bootFile(): OpenRequest | null {
+  const route = treeRoute();
+  if (route === null) return null;
+  return {
+    path: route.path,
+    directory: route.directory ?? undefined,
+    callId: null,
+    key: 0,
+  };
 }
 
 export function SessionView() {
@@ -143,7 +152,7 @@ export function SessionView() {
   // click on "show me this" reading as "stop showing me this" is the toggle
   // idiom. A different call switches without closing.
   const [viewingFile, setViewingFile] = useState<OpenRequest | null>(
-    bootRoute() === "tree" ? { path: null, callId: null, key: 0 } : null,
+    bootFile(),
   );
   const onInspect = useCallback((id: CallId) => {
     setViewingFile(null);
@@ -316,6 +325,12 @@ export function SessionView() {
       key: (prev?.key ?? 0) + 1,
     }));
   }, []);
+  // The gate float, the triage preview and the inspector have no transcript
+  // around them to derive this from, so the view derives it once.
+  const followLink = useMemo(
+    () => workspaceFollowLink(onOpenReference),
+    [onOpenReference],
+  );
   const closeFile = useCallback(() => setViewingFile(null), []);
   // The header's files toggle: the tree with nothing chosen, as `/tree` opens
   // it, or closing whatever the sidebar holds.
@@ -426,6 +441,7 @@ export function SessionView() {
               resolve={(decision) =>
                 actions.resolveGate(gate.call_id, decision)
               }
+              followLink={followLink}
             />
           </div>
         )}
@@ -460,6 +476,7 @@ export function SessionView() {
             cold={session.topics.cold ?? null}
             compactionFailure={session.topics.compaction_failure ?? null}
             triage={session.streaming.triage}
+            followLink={followLink}
             operations={session.topics.current_operations ?? null}
             model={session.topics.session_identity?.model ?? "the model"}
             newerVersion={session.topics.newer_version ?? null}
@@ -495,6 +512,7 @@ export function SessionView() {
           onSlideOut={done}
           onClose={() => setInspecting(null)}
           onOpenFile={onOpenFile}
+          followLink={followLink}
           // The three ways a call's own output can be reached when its
           // `ToolResult` is not it (docs/process-monitor.md): the live tail while it
           // runs, and — through the call↔process mapping — the process monitor's

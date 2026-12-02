@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installLinkNavigation, isClientPath } from "./route.ts";
+import { installLinkNavigation, isClientPath, treeRoute } from "./route.ts";
 
 describe("which paths the client navigates itself", () => {
   it("takes the list and a session's own view", () => {
@@ -74,5 +74,39 @@ describe("plain link clicks", () => {
   it("leaves a non-client link alone", () => {
     const event = click("/auth/link");
     expect(event.defaultPrevented).toBe(false);
+  });
+});
+
+describe("the tree route a page loaded at", () => {
+  it("reads /tree and /tree/<path> under either binding", () => {
+    expect(treeRoute("/tree")).toEqual({ path: null, directory: null });
+    expect(treeRoute("/tree/a/b.md")).toEqual({
+      path: "a/b.md",
+      directory: null,
+    });
+    expect(treeRoute("/tree/inbox/")).toEqual({
+      path: null,
+      directory: "inbox",
+    });
+    // The base is already removed, so the same route answers at a host.
+    expect(treeRoute("/tree/%E4%B8%AD.md")).toEqual({
+      path: "中.md",
+      directory: null,
+    });
+  });
+
+  it("is null on the list and session routes", () => {
+    expect(treeRoute("/")).toBeNull();
+    expect(treeRoute("/sessions/a-b/tree")).toBeNull();
+    expect(treeRoute("/v1/state")).toBeNull();
+  });
+
+  it("falls back to the bare tree on malformed escapes", () => {
+    expect(treeRoute("/tree/%zz")).toEqual({ path: null, directory: null });
+    expect(treeRoute("/tree/")).toEqual({ path: null, directory: null });
+  });
+
+  it("does not mistake a nearby route for the tree", () => {
+    expect(treeRoute("/treehouse")).toBeNull();
   });
 });

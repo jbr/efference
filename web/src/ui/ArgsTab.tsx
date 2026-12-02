@@ -14,7 +14,7 @@
 
 import { useMemo, useState } from "react";
 import { Code } from "./Code.tsx";
-import { InlineMarkdown } from "./Markdown.tsx";
+import { InlineMarkdown, type FollowLink } from "./Markdown.tsx";
 import { callArgs, splitToolName, type ArgField } from "../render/parse.ts";
 import {
   argsAgainstSchema,
@@ -161,6 +161,7 @@ export function ArgsTab({
   name,
   input,
   intent,
+  followLink,
 }: {
   /** The call's wire name — the address the definition is fetched by. */
   name: string;
@@ -168,6 +169,9 @@ export function ArgsTab({
   /** The call's `intent`, which leads the tab as it leads the transcript entry;
    * it is filtered out of the arguments on both the sent and declared sides. */
   intent: string | null;
+  /** The workspace links the intent follows; `undefined` leaves them to
+   * the browser (docs/web-client.md). */
+  followLink?: FollowLink;
 }) {
   const entry = useToolEntry(name);
   // The tab's own view of the input, not the header's: `callView`'s bodies
@@ -192,7 +196,7 @@ export function ArgsTab({
       )}
       {intent !== null && (
         <div className="intent">
-          <InlineMarkdown>{intent}</InlineMarkdown>
+          <InlineMarkdown followLink={followLink}>{intent}</InlineMarkdown>
         </div>
       )}
       {sent.length > 0 ? (

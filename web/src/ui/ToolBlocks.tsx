@@ -32,7 +32,7 @@ import { CallHead } from "./CallHead.tsx";
 import { useColumns } from "./columns.ts";
 import { bodyOf, callView, type CallBody, type CallView } from "./signature.ts";
 import { layoutSignature, type SigLayout } from "./signatureLayout.ts";
-import { InlineMarkdown, Markdown } from "./Markdown.tsx";
+import { InlineMarkdown, Markdown, type FollowLink } from "./Markdown.tsx";
 import { truncateBody, truncateText } from "./truncate.ts";
 import { imageAttrs, useApiImage } from "./useApiImage.ts";
 import { useNarrow } from "./useNarrow.ts";
@@ -75,11 +75,15 @@ function useSignature(
 function CallBodies({
   bodies,
   truncate,
+  followLink,
 }: {
   bodies: CallBody[];
   /** The narrow flag when bodies truncate (a committed call); null renders
    * them whole (one still streaming, which is short by construction). */
   truncate: boolean | null;
+  /** The workspace links a prose body follows; `undefined` leaves them to
+   * the browser (docs/web-client.md). */
+  followLink?: FollowLink;
 }) {
   if (bodies.length === 0) return null;
   return (
@@ -96,7 +100,7 @@ function CallBodies({
                 head would have. */}
             <dd className={body.key === null ? "shell-command" : undefined}>
               {body.prose === true ? (
-                <Markdown>{text}</Markdown>
+                <Markdown followLink={followLink}>{text}</Markdown>
               ) : body.lang === null ? (
                 <div className="call-body-text">{text}</div>
               ) : (
@@ -114,9 +118,13 @@ function CallBodies({
 export function CallBlock({
   call,
   onOpenFile,
+  followLink,
 }: {
   call: ToolCall;
   onOpenFile?: (path: string, callId: CallId) => void;
+  /** The workspace links the intent and prose bodies follow; `undefined`
+   * leaves them to the browser (docs/web-client.md). */
+  followLink?: FollowLink;
 }) {
   const view = useMemo(() => callView(call.name, call.input), [call]);
   const { measure, layout, bodies } = useSignature(view, call.name);
@@ -130,7 +138,7 @@ export function CallBlock({
           recency"): what it was for, then what it was. */}
       {view.intent !== null && (
         <div className="intent">
-          <InlineMarkdown>{view.intent}</InlineMarkdown>
+          <InlineMarkdown followLink={followLink}>{view.intent}</InlineMarkdown>
         </div>
       )}
       {/* The chip table decides which arguments render as more than their
@@ -143,7 +151,7 @@ export function CallBlock({
           <ArgValue call={call} arg={arg} text={text} onOpenFile={onOpenFile} />
         )}
       />
-      <CallBodies bodies={bodies} truncate={narrow} />
+      <CallBodies bodies={bodies} truncate={narrow} followLink={followLink} />
     </div>
   );
 }
@@ -175,9 +183,13 @@ function MoreLines({ hidden }: { hidden: number }) {
 export function LiveCallBlock({
   name,
   input,
+  followLink,
 }: {
   name: string;
   input: string;
+  /** The workspace links the intent and prose bodies follow; `undefined`
+   * leaves them to the browser (docs/web-client.md). */
+  followLink?: FollowLink;
 }) {
   const parsed = useMemo(() => partialInput(input), [input]);
   const structured = parsed !== null && hasStructure(parsed);
@@ -209,11 +221,11 @@ export function LiveCallBlock({
     <div className="block">
       {intent !== null && (
         <div className="intent">
-          <InlineMarkdown>{intent}</InlineMarkdown>
+          <InlineMarkdown followLink={followLink}>{intent}</InlineMarkdown>
         </div>
       )}
       <CallHead layout={layout} measure={measure} arriving />
-      <CallBodies bodies={bodies} truncate={null} />
+      <CallBodies bodies={bodies} truncate={null} followLink={followLink} />
       {arriving !== null &&
         arriving.key !== "intent" &&
         (arriving.text.includes("\n") ? (
@@ -324,6 +336,7 @@ export function ResultBlock({
   raw,
   wire,
   selection,
+  followLink,
 }: {
   tool: string | null;
   /** The result entry's seq — the address images resolve through. */
@@ -331,6 +344,9 @@ export function ResultBlock({
   raw: RawResult;
   wire: WireState;
   selection?: SelectionLines;
+  /** The workspace links the triager's note follows; `undefined` leaves
+   * them to the browser (docs/web-client.md). */
+  followLink?: FollowLink;
 }) {
   // An oversized result arrives truncated (docs/control-api.md); the whole one
   // is one fetch away, on demand rather than eagerly — most truncated
@@ -427,7 +443,7 @@ export function ResultBlock({
         <div className="note">
           <span className="note-glyph">✧</span>
           <span className="note-text">
-            <InlineMarkdown>{view.note}</InlineMarkdown>
+            <InlineMarkdown followLink={followLink}>{view.note}</InlineMarkdown>
           </span>
         </div>
       )}

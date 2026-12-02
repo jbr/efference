@@ -13,6 +13,7 @@ import type { CallNode, LeafNode, TranscriptNode } from "../session/tree.ts";
 import { resultRender } from "../render/parse.ts";
 import { callView } from "./signature.ts";
 import { InlineMarkdown, Markdown } from "./Markdown.tsx";
+import type { FollowLink } from "./Markdown.tsx";
 import {
   flatten,
   isThinking,
@@ -38,7 +39,17 @@ const joinText = (blocks: ContentBlock[]) =>
  * the recent tier stays in the box it streamed in, stopped at its last line,
  * so committing it moves nothing; older tiers preview it or fold it to a
  * pill. */
-function Thinking({ text, level }: { text: string; level: Level }) {
+function Thinking({
+  text,
+  level,
+  followLink,
+}: {
+  text: string;
+  level: Level;
+  /** The workspace links the transcript follows; absent in embedded
+   * specimens (docs/web-client.md). */
+  followLink?: FollowLink;
+}) {
   const [open, setOpen] = useState(false);
   const words = wordCount(text);
   const effective = open || words <= THINKING_FLOOR ? "whole" : level;
@@ -57,7 +68,7 @@ function Thinking({ text, level }: { text: string; level: Level }) {
         onExpand={() => setOpen(true)}
       >
         <div className="t-thinking">
-          <Markdown>{text}</Markdown>
+          <Markdown followLink={followLink}>{text}</Markdown>
         </div>
       </Capped>
     );
@@ -72,14 +83,14 @@ function Thinking({ text, level }: { text: string; level: Level }) {
           </button>
         </div>
         <PinnedBox grows={text} className="t-thinking">
-          <Markdown>{text}</Markdown>
+          <Markdown followLink={followLink}>{text}</Markdown>
         </PinnedBox>
       </>
     );
   }
   return (
     <div className="t-thinking">
-      <Markdown>{text}</Markdown>
+      <Markdown followLink={followLink}>{text}</Markdown>
     </div>
   );
 }
@@ -102,7 +113,15 @@ export function LiveResult({ text }: { text: string }) {
 }
 
 /** The call's head in words: its tool, then what it acted on. */
-function ActionHead({ node }: { node: CallNode }) {
+function ActionHead({
+  node,
+  followLink,
+}: {
+  node: CallNode;
+  /** The workspace links the intent follows; `undefined` leaves them to
+   * the browser (docs/web-client.md). */
+  followLink?: FollowLink;
+}) {
   const view = useMemo(() => {
     const issued = node.issued.payload;
     const call =
@@ -139,7 +158,7 @@ function ActionHead({ node }: { node: CallNode }) {
     <>
       {view.intent !== null && (
         <span className="t-intent">
-          <InlineMarkdown>{view.intent}</InlineMarkdown>
+          <InlineMarkdown followLink={followLink}>{view.intent}</InlineMarkdown>
         </span>
       )}
       {/* A shell command reads after its prompt, as a full call's does,
@@ -164,11 +183,19 @@ function noteOf(node: CallNode): string | null {
   return resultRender(node.name, raw, wire, selection).note;
 }
 
-function Note({ node }: { node: CallNode }) {
+function Note({
+  node,
+  followLink,
+}: {
+  node: CallNode;
+  /** The workspace links the triager's note follows; `undefined` leaves
+   * them to the browser (docs/web-client.md). */
+  followLink?: FollowLink;
+}) {
   const note = noteOf(node);
   return note === null ? null : (
     <div className="t-note">
-      <InlineMarkdown>{note}</InlineMarkdown>
+      <InlineMarkdown followLink={followLink}>{note}</InlineMarkdown>
     </div>
   );
 }
@@ -223,6 +250,7 @@ function CallItem({
   level,
   gated,
   renderFull,
+  followLink,
 }: {
   node: CallNode;
   level: Level;
@@ -230,6 +258,9 @@ function CallItem({
    * with the decision inside it (ui/Gate.tsx). */
   gated: boolean;
   renderFull: (node: CallNode) => ReactNode;
+  /** The workspace links the row's intent and the result's note follow;
+   * `undefined` leaves them to the browser (docs/web-client.md). */
+  followLink?: FollowLink;
 }) {
   const [open, setOpen] = useState(false);
   if (gated) {
@@ -253,8 +284,8 @@ function CallItem({
         className="t-entry t-row"
         onClick={() => setOpen(true)}
       >
-        <ActionHead node={node} />
-        <Note node={node} />
+        <ActionHead node={node} followLink={followLink} />
+        <Note node={node} followLink={followLink} />
       </button>
     );
   }
@@ -265,7 +296,7 @@ function CallItem({
       <Capped label="Show the whole result" onExpand={() => setOpen(true)}>
         {renderFull(node)}
       </Capped>
-      <Note node={node} />
+      <Note node={node} followLink={followLink} />
     </div>
   );
 }
@@ -274,12 +305,16 @@ export function TranscriptItems({
   nodes,
   thinking,
   gatedCall,
+  followLink,
   renderLeaf,
   renderFullCall,
 }: {
   nodes: TranscriptNode[];
   /** The density switch: whether thinking shows at all. */
   thinking: boolean;
+  /** The workspace links the transcript follows; absent in embedded
+   * specimens (docs/web-client.md). */
+  followLink?: FollowLink;
   /** The call the approval gate holds, if any. */
   gatedCall: CallId | null;
   renderLeaf: (node: LeafNode) => ReactNode;
@@ -304,11 +339,18 @@ export function TranscriptItems({
               level={level}
               gated={item.node.callId === gatedCall}
               renderFull={renderFullCall}
+              followLink={followLink}
             />
           );
         }
         if (item.kind === "summary-preview") {
-          return <SummaryPreview key={item.node.key} node={item.node} />;
+          return (
+            <SummaryPreview
+              key={item.node.key}
+              node={item.node}
+              followLink={followLink}
+            />
+          );
         }
         const payload = item.node.entry.payload;
         if (isThinking(item.node) && "Assistant" in payload) {
@@ -320,6 +362,7 @@ export function TranscriptItems({
             >
               <Thinking
                 text={joinText(assistantView(payload.Assistant).thinking)}
+                followLink={followLink}
                 level={level}
               />
             </div>

@@ -70,14 +70,18 @@ present is an `Option`, which trillium runs as a pass-through when `None`, and t
   every conn passes the gate first; the trailing frontend handler serves the
   embedded web client ([web-client.md](web-client.md)) for the GETs no route
   claims. The SPA
-  index answers a **named list** of client routes (`SPA_ROUTES`: `/` and
-  `/tree`) rather than every unmatched path, which would hand scanner probes a
-  `200`; the service worker's offline navigation fallback mirrors that list, and
-  new client routing is added there rather than by loosening the predicate. The
-  list is relative to the client's base, so on a host the same routes are also
-  answered under a `/sessions/<id>` prefix ([web-client.md](web-client.md)) and the
-  predicate is a function of the listener's `Surface`; on this bind the base is
-  empty and a `/sessions/…` path names nothing.
+  index answers the routes the client names (`SPA_ROUTES`: `/` and `/tree`)
+  rather than every unmatched path, which would hand scanner probes a `200`.
+  One prefix rule stands beside the list, spelled out on both sides: the
+  `/tree/<path>` subtree is the shell too — the URL a workspace link names,
+  which opens the viewer on that file (`src/listeners/tcp/gate.rs`). The
+  service worker's offline navigation fallback mirrors the list and the same
+  subtree, and new client routing is added there rather than by loosening the
+  predicate. The routes are relative to the client's base, so on a host the
+  same routes are also answered under a `/sessions/<id>` prefix
+  ([web-client.md](web-client.md)) and the predicate is a function of the listener's
+  `Surface`; on this bind the base is empty and a `/sessions/…` path names
+  nothing.
 
 `head` is `trillium_head::head()`, mounted ahead of everything: HEAD requests are
 rewritten to GET on the way in (so the gate and routers only ever see GET) and the

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Markdown } from "./Markdown.tsx";
+import { Markdown, type FollowLink } from "./Markdown.tsx";
 
 /** A box of fixed height pinned to its newest line: a long body scrolls
  * inside itself instead of pushing the page. The top fades only while lines
@@ -40,12 +40,20 @@ export function PinnedBox({
 }
 
 /** The live thinking tail, in the box it will stay in once committed. */
-export function LiveThinking({ text }: { text: string }) {
+export function LiveThinking({
+  text,
+  followLink,
+}: {
+  text: string;
+  /** The workspace links the live reply follows; absent in embedded
+   * specimens (docs/web-client.md). */
+  followLink?: FollowLink;
+}) {
   return (
     <div className="t-entry">
       <div className="t-box-head">Thinking…</div>
       <PinnedBox grows={text} className="t-thinking">
-        <Markdown>{text}</Markdown>
+        <Markdown followLink={followLink}>{text}</Markdown>
       </PinnedBox>
     </div>
   );

@@ -1,4 +1,5 @@
 import { TriagePreview } from "./SideStreams.tsx";
+import type { FollowLink } from "./Markdown.tsx";
 import type { Streaming } from "../session/store.ts";
 // The composer area (docs/web-client.md): where loop state is controlled.
 // Gates arrive here, so the dials that decide how the loop moves — pace,
@@ -107,6 +108,7 @@ export function Composer({
   model,
   status = null,
   triage = [],
+  followLink,
   newerVersion = null,
 }: {
   submit: (
@@ -147,6 +149,9 @@ export function Composer({
   /** Session startup, connection, or inspection condition occupying the readout. */
   status?: ComposerStatusMessage | null;
   triage?: Streaming["triage"];
+  /** The workspace links the triage preview's thinking follows; `undefined`
+   * leaves them to the browser (docs/web-client.md). */
+  followLink?: FollowLink;
   /** The `newer_version` topic (docs/update-check.md): a release newer than the
    * host, stated beside the turn readout. */
   newerVersion?: NewerVersion | null;
@@ -455,7 +460,7 @@ export function Composer({
               <span className="composer-grabber" aria-hidden />
             </div>
           )}
-          <TriagePreview tails={triage} />
+          <TriagePreview tails={triage} followLink={followLink} />
           {noticeShown && (
             <CompactNotice
               cold={cold}

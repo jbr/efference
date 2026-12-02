@@ -27,7 +27,7 @@ import { FilePath } from "./FilePath.tsx";
 import { FileTreePane } from "./FileTree.tsx";
 import { splitFrontmatter } from "./frontmatter.ts";
 import { Markdown, type FollowLink } from "./Markdown.tsx";
-import { resolveLink } from "./fileLinks.ts";
+import { resolveLink, treeHref } from "./fileLinks.ts";
 
 interface Shown {
   text: string;
@@ -398,13 +398,19 @@ export function FileView({
     [reveal],
   );
   // A relative link in a rendered file opens its target here: a file in the
-  // viewer, a directory in the tree (ui/fileLinks.ts).
+  // viewer, a directory in the tree (ui/fileLinks.ts). The anchor carries the
+  // tree route as its href, so a modified click, a middle click, copy-link and
+  // the context menu name the target too.
   const followLink = useCallback<FollowLink>(
     (href) => {
       if (current === null) return null;
       const link = resolveLink(current, href);
       if (link === null) return null;
-      return () => (link.dir ? showTree(link.path) : onOpenFromTree(link.path));
+      return {
+        href: treeHref(apiBase(), link.path, link.dir),
+        follow: () =>
+          link.dir ? showTree(link.path) : onOpenFromTree(link.path),
+      };
     },
     [current, onOpenFromTree, showTree],
   );
@@ -493,6 +499,7 @@ export function FileView({
                   )}
                   <Markdown
                     followLink={followLink}
+                    unfollowedBlank
                     changedLines={
                       shown.anchored !== null
                         ? shown.anchored.kind === "exact"
