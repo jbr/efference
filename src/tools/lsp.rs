@@ -30,6 +30,20 @@ pub fn enabled(role: &crate::config::Config) -> bool {
     wire_names().any(|name| role.tool_enabled(&name))
 }
 
+/// The environment a session's binding gives its project root's language servers: the
+/// session's resolved child environment, which is what `bash` starts with before its
+/// per-session `TMPDIR` (docs/tools.md, docs/env.md).
+pub(crate) fn session_environment(
+    policy: &crate::config::env_table::EnvPolicy,
+) -> std::collections::HashMap<std::ffi::OsString, std::ffi::OsString> {
+    policy
+        .child_env()
+        .resolved()
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect()
+}
+
 /// The mounted provider: structural's tool set over one session's binding, and the
 /// session's interest in that binding's project root.
 ///
@@ -48,12 +62,13 @@ impl Lsp {
         servers: Arc<LanguageServers>,
         id: &str,
         cwd: PathBuf,
+        env: std::collections::HashMap<std::ffi::OsString, std::ffi::OsString>,
     ) -> anyhow::Result<Self> {
         let agent = AgentId::new(id);
         let session = tokio::task::spawn_blocking({
             let servers = Arc::clone(&servers);
             let agent = agent.clone();
-            move || servers.bind(agent, &cwd)
+            move || servers.bind(agent, &cwd, &env)
         })
         .await?;
         Ok(Self {

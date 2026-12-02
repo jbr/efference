@@ -64,9 +64,14 @@ async fn a_bound_session_mounts_the_tools_and_answers_without_a_server() {
     std::fs::create_dir_all(&dir).unwrap();
     let servers = language_servers();
 
-    let lsp = Lsp::bind(Arc::clone(&servers), "s1", dir.clone())
-        .await
-        .unwrap();
+    let lsp = Lsp::bind(
+        Arc::clone(&servers),
+        "s1",
+        dir.clone(),
+        std::env::vars_os().collect(),
+    )
+    .await
+    .unwrap();
     let mut toolbox = Toolbox::bash_and_mcps(dir.clone(), None).unwrap();
     toolbox.mount_lsp(lsp);
 
@@ -112,9 +117,14 @@ async fn a_kill_abandons_the_call() {
     let dir = std::env::temp_dir().join(format!("eff-lsp-kill-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let lsp = Lsp::bind(language_servers(), "s1", dir.clone())
-        .await
-        .unwrap();
+    let lsp = Lsp::bind(
+        language_servers(),
+        "s1",
+        dir.clone(),
+        std::env::vars_os().collect(),
+    )
+    .await
+    .unwrap();
     let call = ToolCall::new(
         "lsp__references",
         "c1",
@@ -167,4 +177,85 @@ fn the_workspace_config_adds_the_session_base_to_the_projects_own_patterns() {
     .unwrap();
     let configured = workspace_config(dir.path()).unwrap();
     assert_eq!(configured.ignore, ["/fixtures/large/", ".efference/"]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn lsp_starts_server_with_session_environment() {
+    use crate::config::env_table::{EnvEntry, EnvPolicy, EnvSnapshot, ResolvedValue, Resolver};
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt;
+
+    std::fs::create_dir_all("tmp").unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("lsp-env-")
+        .tempdir_in("tmp")
+        .unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    std::fs::create_dir(root.join(".git")).unwrap();
+    let bin = root.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let server = bin.join("snapshot-lsp");
+    let marker = root.join("started");
+    std::fs::write(
+        &server,
+        format!(
+            "#!/bin/sh\nprintf '%s|%s' \"$SESSION_INJECTED\" \"${{HOST_CREDENTIAL-unset}}\" > '{}'\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
+    std::fs::write(root.join("structural.toml"), "[servers.rust-analyzer]\ndisabled = true\n[servers.snapshot]\ncommand = [\"snapshot-lsp\"]\nlanguages = [\"rust\"]\n").unwrap();
+    let entries: BTreeMap<_, _> = [(
+        "SESSION_INJECTED".to_string(),
+        EnvEntry {
+            value: Some("injected".into()),
+            ..Default::default()
+        },
+    )]
+    .into();
+    let base = EnvSnapshot::new(
+        [
+            ("PATH".into(), bin.to_string_lossy().into_owned()),
+            ("HOST_CREDENTIAL".into(), "secret".into()),
+        ]
+        .into(),
+    )
+    .unwrap();
+    let policy = EnvPolicy::build_session(
+        &entries,
+        &["HOST_CREDENTIAL".into()],
+        base,
+        &[ResolvedValue {
+            name: "SESSION_INJECTED".into(),
+            value: "injected".into(),
+            secret: false,
+        }],
+        Arc::new(Resolver::default()),
+    )
+    .policy;
+    let environment = session_environment(&policy);
+    assert_eq!(
+        environment
+            .get(std::ffi::OsStr::new("SESSION_INJECTED"))
+            .unwrap(),
+        "injected"
+    );
+    assert!(!environment.contains_key(std::ffi::OsStr::new("HOST_CREDENTIAL")));
+    let servers = language_servers();
+    let lsp = Lsp::bind(Arc::clone(&servers), "env-test", root, environment)
+        .await
+        .unwrap();
+    crate::session::testing::until(
+        "language server starts with the session environment",
+        Vec::new,
+        Some(std::time::Duration::from_millis(20)),
+        || std::fs::read_to_string(&marker).is_ok_and(|contents| contents == "injected|unset"),
+        || format!("server marker: {:?}", std::fs::read_to_string(&marker)),
+    )
+    .await;
+    drop(lsp);
+    shut_down(servers).await;
 }

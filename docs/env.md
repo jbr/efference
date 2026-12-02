@@ -455,6 +455,7 @@ and applied at every place the harness starts a subprocess:
 | the foreground `bash` tool | `src/tools/bash.rs` |
 | a backgrounded `bash` command | `src/session/background.rs` |
 | a stdio MCP server | `src/tools/mcp/stdio.rs` |
+| a language server, using the first binding's environment | `src/tools/lsp.rs` |
 | a `[context]` `exec` entry at boot | `src/config/context.rs` |
 
 At the MCP site the table is applied *before* the stanza's own `env` map: a

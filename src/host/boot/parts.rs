@@ -95,6 +95,7 @@ pub(super) async fn mount_toolbox(inputs: ToolboxInputs<'_>) -> Result<MountedTo
                 std::sync::Arc::clone(host.language_servers()),
                 session_id,
                 cwd.to_path_buf(),
+                crate::tools::lsp::session_environment(env_policy),
             )
             .await?;
             toolbox.mount_lsp(lsp);

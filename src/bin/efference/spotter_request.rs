@@ -169,6 +169,7 @@ pub(crate) async fn mount_toolbox(
             efference::tools::lsp::language_servers(),
             session,
             working.to_path_buf(),
+            std::env::vars_os().collect(),
         )
         .await
         {
