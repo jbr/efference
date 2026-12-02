@@ -14,6 +14,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 - Agents and connected MCP clients can coordinate in chat rooms. Sessions and mounts in the same registered project share a default room across worktrees. Claude Code can follow room activity with Monitor.
 - Agents can send direct messages to connected MCP clients using the readable handles shown in chat rooms, such as `claude-code/busy-harbor`. Mounts can read them with `wait` or follow direct messages and joined-room activity together in Claude Code Monitor.
 - Hover or focus a running-task shortcut in the web client to preview its command and recent output without opening the inspector.
+- Relative Markdown links in the web client, such as `[notes](docs/notes.md)` in a reply, open the file in the Files viewer. Each file has an address, `/sessions/<id>/tree/<path>`, so opening a link in a new tab or copying it works. Links to other sites open in a new tab.
 - OpenCode Go can be configured as a custom Chat Completions connection with a stable session header and advertised model limits.
 - A delegate’s turn-done notice reminds the supervisor to archive it when no further work is needed.
 - `efference licenses` prints the licence notices for the third-party software built into efference: Rust crates, the web client's packages, grammars and fonts, and the built-in artifact libraries, themes and syntax definitions. Each release archive includes them as `THIRD-PARTY-LICENSES.txt`, and the web client's app settings link to the same text at `/licenses`.
@@ -35,6 +36,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Fixed
 
+- Language servers start in the environment of the session that first uses a project, the same one its shell commands get, instead of the host's. A host started by launchd or from another shell no longer fails to find them on `PATH`.
+- Result triage accepts a verdict that lists its results without their labels when the count leaves no doubt which is which, and a triage of several results names the call each one came from. `retain` and `triage` are now first in the tool list, where models in long sessions find them more reliably.
 - The web listener binds the address its `bind` name resolved to when it was checked, so a DNS change at launch cannot move a plain-HTTP listener off loopback.
 - A TLS certificate or key the host cannot use (malformed, or a key that does not match the certificate) is refused by `efference setup`, and the host reports it as an error naming the file instead of crashing at launch.
 - `public-url` must be a plain origin: a missing host, an invalid port, a user, a path, a query or a fragment is refused.
