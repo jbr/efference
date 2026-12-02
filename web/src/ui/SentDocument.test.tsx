@@ -60,7 +60,7 @@ describe("sent structured Markdown", () => {
     ]);
     expect(html).toContain('<li><strong>Read <span class="reference-chip"');
     expect(html).toContain(
-      '<a href="https://example.com" target="_blank" rel="noopener noreferrer">ask @helper</a>',
+      '<a title="https://example.com" href="https://example.com" target="_blank" rel="noopener noreferrer">ask @helper</a>',
     );
     expect(html).toContain(" with @helper and notes/[draft].md.");
     expect(count(html, 'class="reference-chip"')).toBe(2);

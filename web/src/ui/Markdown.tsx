@@ -20,7 +20,10 @@ import remarkGfm from "remark-gfm";
 import type { ArtifactKind, ArtifactLink } from "../api/types.ts";
 import { Artifact, ArtifactPlaceholder } from "./Artifact.tsx";
 import { Code } from "./Code.tsx";
+import { MathRequest, useMath } from "./math.ts";
+import { MathSource } from "./MathSource.tsx";
 import type { MarkdownAtoms } from "./markdownAtoms.tsx";
+import { remarkProseMath } from "./mathSyntax.ts";
 
 /** A fenced block goes through the same highlighter as a tool result body,
  * so prose code and tool code are coloured by one language map rather than
@@ -35,6 +38,10 @@ const components: Components = {
 function fencedCode(className: string | undefined, children: ReactNode) {
   const lang = /language-(\w+)/.exec(className ?? "")?.[1];
   if (lang === undefined) return <code>{children}</code>;
+  // A formula the renderer has not typeset yet (ui/math.ts); typeset ones no
+  // longer arrive here.
+  if (lang === "math")
+    return <MathSource className={className}>{children}</MathSource>;
   return <Code text={String(children).replace(/\n$/, "")} lang={lang} />;
 }
 
@@ -165,7 +172,22 @@ const stampChanged =
  * present, replaces the authored URL on the anchor so the browser's own
  * affordances — a modified click, a middle click, copy-link, the context
  * menu — name what the link opens rather than the page it is written on. */
-export type FollowedLink = { href?: string; follow: () => void };
+export type FollowedLink = {
+  href?: string;
+  /** What the link opens, in words a reader recognizes — a workspace path. It
+   * is shown on hover, since an installed app has no status bar for a URL. */
+  names?: string;
+  follow: () => void;
+};
+
+/** An anchor's hover text: where the link goes, under the authored title when
+ * the Markdown gave one. */
+function hoverTitle(authored: unknown, goes: string | undefined) {
+  const title =
+    typeof authored === "string" && authored !== "" ? authored : null;
+  if (goes === undefined || goes === "") return title ?? undefined;
+  return title === null ? goes : `${title}\n${goes}`;
+}
 
 /** Resolves a link the caller follows itself, or `null` for one it leaves to
  * the browser — the viewer's and the transcript's relative file links
@@ -179,7 +201,9 @@ export type FollowLink = (href: string) => FollowedLink | null;
  * link left to the browser opens in a new tab when it is cross-origin, and
  * in the viewer, which must not unload the session for a link it does not
  * follow, whenever it is not followed. A `mailto:`-style URL has no origin
- * and stays as written. An authored attribute (`title`) passes through.
+ * and stays as written. Every link's hover text says where it goes — a
+ * followed link's workspace path, otherwise its `href` — under the authored
+ * `title` when there is one.
  */
 function linkComponents(
   followLink: FollowLink | undefined,
@@ -197,6 +221,7 @@ function linkComponents(
         return (
           <a
             {...rest}
+            title={hoverTitle(rest.title, followed.names ?? href)}
             href={followed.href ?? href}
             onClick={(e) => {
               if (
@@ -228,18 +253,28 @@ function linkComponents(
       }
       if (crossOrigin || unfollowedBlank)
         return (
-          <a {...rest} href={href} target="_blank" rel="noopener noreferrer">
+          <a
+            {...rest}
+            title={hoverTitle(rest.title, href)}
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             {children}
           </a>
         );
       return (
-        <a {...rest} href={href}>
+        <a {...rest} title={hoverTitle(rest.title, href)} href={href}>
           {children}
         </a>
       );
     },
   };
 }
+
+/** Block prose parses math as well as GFM; the one-line [`InlineMarkdown`]
+ * does not. */
+const remarkPlugins = [remarkGfm, remarkProseMath];
 
 export function Markdown({
   children,
@@ -276,6 +311,7 @@ export function Markdown({
   // code block, reloading each artifact frame on every streamed token.
   const textBlock = artifacts?.textBlock;
   const links = artifacts?.links;
+  const math = useMath(children);
   // Memoized because a fresh plugin array makes react-markdown reprocess on
   // every render of the caller.
   const rehypePlugins = useMemo(
@@ -286,8 +322,9 @@ export function Markdown({
       ...(changedLines === undefined || changedLines.length === 0
         ? []
         : [stampChanged(changedLines)]),
+      ...math.plugins,
     ],
-    [changedLines, links, streamingArtifacts],
+    [changedLines, links, streamingArtifacts, math.plugins],
   );
   // Memoized because a fresh components object makes react-markdown
   // reprocess on every render of the caller.
@@ -301,17 +338,21 @@ export function Markdown({
   }, [followLink, links, streamingArtifacts, textBlock, unfollowedBlank]);
   return (
     <div className="prose">
-      <ReactMarkdown
-        remarkPlugins={
-          atoms === undefined ? [remarkGfm] : [remarkGfm, atoms.plugin]
-        }
-        rehypePlugins={rehypePlugins}
-        components={
-          atoms === undefined ? linked : { ...linked, span: atoms.span }
-        }
-      >
-        {children}
-      </ReactMarkdown>
+      <MathRequest value={math.request}>
+        <ReactMarkdown
+          remarkPlugins={
+            atoms === undefined
+              ? remarkPlugins
+              : [...remarkPlugins, atoms.plugin]
+          }
+          rehypePlugins={rehypePlugins}
+          components={
+            atoms === undefined ? linked : { ...linked, span: atoms.span }
+          }
+        >
+          {children}
+        </ReactMarkdown>
+      </MathRequest>
     </div>
   );
 }

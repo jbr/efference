@@ -34,11 +34,14 @@
     "@tiptap/extensions": "^3.34.0",
     "@tiptap/pm": "^3.34.0",
     "@tiptap/react": "^3.34.0",
+    "katex": "^0.16.47",
     "partial-json": "^0.1.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "shiki": "^4.5.0"
   },
   "devDependencies": {
@@ -53,6 +56,7 @@
     "eslint-plugin-react-refresh": "^0.5.7",
     "jsdom": "^30.1.3",
     "json-schema-to-typescript": "16.0.0",
+    "micromark-util-types": "^2.0.3",
     "prettier": "^3.9.10",
     "rollup-plugin-license": "3.7.2",
     "tm-grammars": "1.32.22",

@@ -1138,6 +1138,88 @@ defaults, which are sized for documents: a transcript is a sequence of short
 turns, and default heading and paragraph margins put more space *inside* one turn
 than the entry separation puts *between* two.
 
+## Math in prose
+
+`Markdown` (not the one-line `InlineMarkdown`) parses formulas and typesets them
+with KaTeX. The TUI shows the TeX as written; the log and the model's projection
+hold the text unchanged, so a formula is a rendering of prose and not a different
+kind of content. Every caller of `Markdown` has it: user turns, assistant text,
+thinking, the viewer's rendered Markdown files. The model sees nothing of it, and
+artifacts do not use it.
+
+**What parses as a formula** (`ui/mathSyntax.ts`, a remark plugin):
+
+- `$$` on a line of its own (after at most the indentation of a container), with a
+  closing `$$` line later in the text: display math. The source is read for those
+  pairs before parsing (`mathBlockOpeners`, which skips code fences), because
+  micromark's document pass opens block quotes and lists inside an open block
+  before the block's closer is known. A `$$` with no closer is two characters, and the lines
+  after it are ordinary Markdown (a PID in shell text, a list under it). A `$$` line
+  that has more text after it opens a block when a closer follows.
+- `` ```math `` fences: display math. A fence still open at the end of the text is
+  read as text.
+- `` $`…`$ ``, GitHub's explicit inline form.
+- `$…$` and `$$…$$` inside a line, by Pandoc's rule with word boundaries: the
+  characters just inside the delimiters are not white space; the character before the
+  opening `$` is the start of the text, white space or punctuation, and not a
+  letter, a digit, `$` or `\`; the character after the closing `$` is the end of the
+  text, white space or punctuation, and not a letter, a digit, `$` or an opening
+  bracket (`(`, `[`, `{`); the formula holds no backtick and no line ending. "Punctuation"
+  is any character that is not a letter or digit, so `**$x$**` and `| $x$ |` are
+  formulas. For `$…$`, the first unescaped `$` after the opener has to be a valid
+  closer; when it is not, the opener is text (`$4 or $10`, `$5–$10`, `$HOME/$USER`,
+  `$PATH:$HOME/bin`, `print $1, $2`, `${a}-${b}`). `$i$th` and `2$\times$3` are text
+  as well. The rule is one micromark construct on `$`; it replaces the inline
+  constructs of `remark-math`, whose grammar has none of these conditions
+  (`remark-math` supplies the `$$` block construct and the mdast nodes). A `\$` is
+  a literal dollar outside a formula and a TeX dollar inside one, and a code span is
+  not parsed, so a `$` in code neither opens nor closes a formula.
+- A formula still being written is text: it has no closer yet, and the same parse of
+  the completed text is a formula, so a streaming reply changes from source to
+  typeset at the token that completes it.
+
+A formula leaves the parser as a `code` element with `language-math` and, for inline
+math, `math-inline`; those are the classes `rehype-katex` reads.
+
+**What is loaded when.** The parse half (`remark-math`, the construct) is in the main
+bundle and runs for every render; KaTeX, `rehype-katex` and KaTeX's stylesheet are one
+dynamic import (`ui/math.ts`, `loadMath`) that starts when a formula that is not
+typeset yet mounts. Such a formula is rendered by the `code` component as
+`code.language-math` and draws as `MathSource`: its TeX in the mono face, which on
+mount calls a function its enclosing `Markdown` provides through a context (not a
+global) to load the renderer.
+When the import resolves, that `Markdown` adds `rehype-katex` to its rehype list, and the
+same tree walk that builds everything else replaces the formulas with KaTeX's
+elements. Text with no formula renders no such component, so a page that never
+displays one fetches neither the script nor the stylesheet; a test spies on both
+imports. After the first load, a `Markdown` whose text contains a `$` or a `math`
+fence starts with the plugin, so a remounted entry draws typeset on its first render.
+An import that fails leaves the source on the page and is retried by the next
+formula to mount. Parsing costs a 10 kB block of ordinary prose about 6% more render
+time than before the plugin (23.8 ms against 22.4 ms in the suite's environment).
+
+**KaTeX's options.** `trust` is off, so `\href`, `\url`, `\includegraphics` and
+`\htmlClass` render as their source; `maxSize` and `maxExpand` limit the size of a box a formula
+sets and the number of macro expansions it runs; `strict` is `ignore`, which
+silences KaTeX's console warnings and has no effect on what it renders. A formula KaTeX
+cannot parse draws as KaTeX's error span: the TeX source, in the `--warn` colour, with
+the parse error as its `title`. It stays inside its own paragraph or block.
+
+**Fonts and the stylesheet.** KaTeX's stylesheet names each face in three formats
+relative to itself. `katexCss.ts` (a Vite plugin) rewrites each `src` to one
+same-origin URL under `/fonts/katex/`, and the twenty woff2 faces are checked in
+under `public/fonts/katex/`, unmodified, with their licence beside them
+(`OFL-KaTeX.txt`; the code is MIT). Without the rewrite Vite would bundle all three
+formats and inline the small files as `data:` URIs, which the CSP does not allow. A
+test compares the checked-in faces with the installed package, and the rewrite
+refuses a stylesheet whose text it does not recognise. `rehype-katex` renders to an
+HTML string and parses it back to hast in its own step (a detached `<template>`
+element's `innerHTML`, then a walk over the resulting nodes); the result goes to
+React as elements through `react-markdown`, and KaTeX's inline `style` values are
+set through the style object (CSSOM), as the highlighter's token colours are
+([Untrusted content](#untrusted-content)). A display formula wider than its column
+scrolls inside its own box (`ui/Math.css`).
+
 ## Syntax highlighting
 
 `ui/highlight.ts` owns one Shiki highlighter; `ui/Code.tsx` renders through it.
@@ -1340,7 +1422,10 @@ pinned by `highlight.test.ts`.
 Fonts are self-hosted: official OFL builds, unmodified, in `web/public/fonts/`
 with their license texts beside them (the README there lists the files —
 Newsreader variable roman + italic; IBM Plex Mono 400, 400 italic, 500; IBM
-Plex Sans is deliberately absent and `--font-ui` falls back to `system-ui`).
+Plex Sans is deliberately absent and `--font-ui` falls back to `system-ui`). The
+math faces are a separate set under `public/fonts/katex/`, declared by KaTeX's own
+stylesheet rather than `theme/fonts.css`, and loaded with it ([Math in
+prose](#math-in-prose)).
 Self-hosting is forced rather than chosen: the CSP is `default-src 'self'`, so
 a Google Fonts link cannot load. The files ship whole because subsetting counts
 as modification under the OFL's reserved-name clause. The serif is the voice of
@@ -2512,9 +2597,15 @@ hand-copied test stack is what lets the two drift.
 The embedded build loads one external module script and one external stylesheet,
 both same-origin and hashed, with the grammar chunks imported dynamically from the
 same origin — so `default-src 'self'` needs no hash, nonce, or `unsafe-` escape.
+The math renderer is one more dynamic import of the same kind: a script chunk and
+a stylesheet chunk, hashed, and KaTeX's woff2 faces from `/fonts/katex/`, none of
+them `data:` ([Math in prose](#math-in-prose)).
 Highlighting needs no `style-src` accommodation: token colours are set through
 React's `style` prop, which is CSSOM, and CSP governs inline `<style>` elements and
-`style=""` attributes parsed from markup rather than CSSOM mutations. Images add
+`style=""` attributes parsed from markup rather than CSSOM mutations. Typeset math
+is the same: KaTeX's inline styles reach the page as style-object properties on
+elements React creates, and `trust` stays off so no formula can add a link, a class or a
+style of its own. Images add
 one source to `'self'`: the client draws the bytes it fetches from the API
 (`useApiImage`) and the local preview of a file being attached through object
 URLs, which `'self'` does not match, so `img-src` names `blob:` beside it. `data:`

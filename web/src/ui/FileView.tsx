@@ -27,7 +27,7 @@ import { FilePath } from "./FilePath.tsx";
 import { FileTreePane } from "./FileTree.tsx";
 import { splitFrontmatter } from "./frontmatter.ts";
 import { Markdown, type FollowLink } from "./Markdown.tsx";
-import { resolveLink, treeHref } from "./fileLinks.ts";
+import { linkName, resolveLink, treeHref } from "./fileLinks.ts";
 
 interface Shown {
   text: string;
@@ -408,6 +408,7 @@ export function FileView({
       if (link === null) return null;
       return {
         href: treeHref(apiBase(), link.path, link.dir),
+        names: linkName(link.path, link.dir),
         follow: () =>
           link.dir ? showTree(link.path) : onOpenFromTree(link.path),
       };

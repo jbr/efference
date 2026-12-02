@@ -159,6 +159,41 @@ const UNRECORDED: { name: string; sha: string; notice: Notice }[] = [
   },
 ];
 
+/** The MIT text of the `remarkjs/remark-math` repository, whose root holds the
+ * one licence file for its packages. */
+const REMARK_MATH_MIT = `(The MIT License)
+
+Copyright (c) 2017 Junyoung Choi <fluke8259@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`;
+
+/** Packages whose published files hold no licence file, with the text their
+ * repository states at the commit npm records for the release. Keyed by
+ * version as well, so an upgrade fails the build until the file is read
+ * again. */
+const SUPPLIED: { name: string; version: string; text: string }[] = [
+  // https://github.com/remarkjs/remark-math/blob/88a9497e1ede93b958237c85edbf5651faeca7af/license
+  { name: "rehype-katex", version: "7.0.1", text: REMARK_MATH_MIT },
+  // https://github.com/remarkjs/remark-math/blob/d5d0660b150810a535bbb07eac6cc96a4510aa24/license
+  { name: "remark-math", version: "6.0.0", text: REMARK_MATH_MIT },
+];
+
 /** A grammar or theme in the bundle: its canonical name, the upstream file it
  * was generated from, and its NOTICE entry. */
 interface Collected {
@@ -297,10 +332,17 @@ function render(
   // One block per distinct text: most packages of one project share a file.
   const texts = new Map<string, { license: string; packages: string[] }>();
   for (const dependency of sorted) {
-    if (!dependency.licenseText) {
+    const licenseText =
+      dependency.licenseText ||
+      SUPPLIED.find(
+        (entry) =>
+          entry.name === dependency.name &&
+          entry.version === dependency.version,
+      )?.text;
+    if (!licenseText) {
       throw new Error(`${label(dependency)} has no licence file to reproduce`);
     }
-    const text = [dependency.licenseText, dependency.noticeText]
+    const text = [licenseText, dependency.noticeText]
       .filter((part): part is string => !!part)
       .map(normalized)
       .join("\n\n");

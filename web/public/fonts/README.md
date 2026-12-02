@@ -13,5 +13,10 @@ reasoning):
   `OFL-IBMPlex.txt`
 - `plex-sans-regular.woff2` / `plex-sans-medium.woff2` — IBM Plex Sans
   400 / 500, IBM — `OFL-IBMPlex.txt` (one license covers the Plex family)
+- `katex/KaTeX_*.woff2` — the twenty faces KaTeX's stylesheet names, unmodified
+  from the `katex` package (Design Science and Khan Academy) — `OFL-KaTeX.txt`.
+  They are not declared in src/theme.css: `web/katexCss.ts` rewrites the
+  package's own stylesheet to point here, and `web/katexCss.test.ts` compares
+  each file with the installed package.
 
 Adding a face means dropping the file here and declaring it in src/theme.css.

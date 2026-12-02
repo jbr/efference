@@ -105,15 +105,22 @@ test("a link to the directory itself opens the tree, not a file named empty", as
   ]);
 });
 
-test("an authored title rides the anchor the renderer replaces", async () => {
+test("a link's hover text says where it goes, under an authored title", async () => {
   const { followLink } = opener();
   const { host, render } = mount();
   await render(
-    <Markdown followLink={followLink}>[a](docs/x.md "the file")</Markdown>,
+    <Markdown followLink={followLink}>
+      {
+        '[a](docs/x.md "the file") [b](docs/y.md) [c](docs/) [d](https://example.com/p)'
+      }
+    </Markdown>,
   );
-  const anchor = anchorOf(host);
-  expect(anchor.getAttribute("title")).toBe("the file");
-  expect(anchor.getAttribute("href")).toBe("/tree/docs/x.md");
+  const [titled, plain, directory, external] = [...host.querySelectorAll("a")];
+  expect(titled.getAttribute("title")).toBe("the file\ndocs/x.md");
+  expect(titled.getAttribute("href")).toBe("/tree/docs/x.md");
+  expect(plain.getAttribute("title")).toBe("docs/y.md");
+  expect(directory.getAttribute("title")).toBe("docs/");
+  expect(external.getAttribute("title")).toBe("https://example.com/p");
 });
 
 test("a modified click uses the URL and the browser keeps it", async () => {

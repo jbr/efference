@@ -62,6 +62,13 @@ export function treeHref(base: string, path: string, dir: boolean): string {
  * viewer — a file as a file, a directory as the tree — and the anchor
  * carries the tree route as its `href`. `undefined` where the caller has no
  * opener, which the renderer leaves to the browser. */
+/** A resolved link's target as a reader would write it: the path from the
+ * working directory, a directory with its trailing slash, the root as `./`. */
+export function linkName(path: string, dir: boolean): string {
+  if (!dir) return path;
+  return path === "" ? "./" : `${path}/`;
+}
+
 export function workspaceFollowLink(
   open: OpenReference | undefined,
 ): FollowLink | undefined {
@@ -71,6 +78,7 @@ export function workspaceFollowLink(
     if (link === null) return null;
     return {
       href: treeHref(apiBase(), link.path, link.dir),
+      names: linkName(link.path, link.dir),
       follow: () => open(link.path, link.dir),
     };
   };

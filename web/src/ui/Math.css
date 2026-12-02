@@ -1,0 +1,21 @@
+/* The TeX of a formula before the renderer has typeset it, and the room a
+   typeset display formula has on a narrow screen. KaTeX's own stylesheet loads
+   with the renderer (ui/math.ts). */
+
+.prose .math-source {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  white-space: pre-wrap;
+}
+
+.prose .math-source.math-display {
+  display: block;
+  margin: 0.5rem 0;
+}
+
+/* A display formula wider than the column scrolls inside its own box instead
+   of widening the page. */
+.prose .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
