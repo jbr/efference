@@ -52,6 +52,7 @@ mod images;
 mod keepalive;
 mod live;
 mod partials;
+mod recorded_stream;
 mod retry;
 mod stages;
 mod thinking_off;
