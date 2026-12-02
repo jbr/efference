@@ -1,7 +1,10 @@
 //! Tests for the advertised tool surface and the loop-owned tools.
 use super::*;
 
-use crate::record::names::tools::{CHECK_INBOX, CONSOLIDATE, READ_PROCESS, WAIT, is_triage_tool};
+use crate::record::names::tools::{
+    ASK, BASH, CHECK_INBOX, CONSOLIDATE, KILL_PROCESS, LIST_PROCESSES, READ_PROCESS, RETAIN,
+    TRIAGE, WAIT, WATCH_PROCESS, is_triage_tool,
+};
 
 /// `tool_catalog` covers every name `tool_definitions` advertises — the gap
 /// review found: a catalog built from `Toolbox::tool_catalog` alone answered
@@ -19,6 +22,35 @@ fn tool_catalog_covers_every_advertised_name() {
     assert_eq!(
         advertised, cataloged,
         "every wire name in tools[] has a catalog entry, and vice versa"
+    );
+}
+/// The triage tools lead every advertised array, `retain` then `triage`, ahead of the
+/// mounted toolbox and the loop-owned tail (docs/tools.md): a model reading a long
+/// `tools[]` has answered a triage believing `retain` was not among its tools. The whole
+/// sequence is pinned, so a dropped or duplicated toolbox tool fails here too.
+#[test]
+fn the_triage_tools_are_the_first_two_advertised() {
+    let toolbox = Toolbox::bash_only();
+    let names: Vec<String> = tool_definitions(&toolbox)
+        .iter()
+        .filter_map(|d| d.get("name")?.as_str().map(str::to_string))
+        .collect();
+    assert_eq!(
+        names.iter().map(String::as_str).collect::<Vec<_>>(),
+        vec![
+            RETAIN,
+            TRIAGE,
+            BASH,
+            CONSOLIDATE,
+            LIST_PROCESSES,
+            READ_PROCESS,
+            KILL_PROCESS,
+            WATCH_PROCESS,
+            CHECK_INBOX,
+            WAIT,
+            ASK,
+        ],
+        "triage tools first, then the mounted toolbox in mount order, then the loop-owned tail"
     );
 }
 

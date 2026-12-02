@@ -134,6 +134,11 @@ the loop asks for `consolidate` under pressure, a backgrounded command is read t
 process tools, and the triage tools stand in every array for cache lineage. `enabled` on one
 fails the config; `granted` works as on any tool.
 
+`agent::tool_definitions` builds each turn's array: `retain` and `triage` first, then the
+mounted toolbox, then `consolidate` and the process-monitor/inbox family. The triage tools
+lead because a model reading a long `tools[]` has answered a triage believing `retain` was
+not among its tools; filtering keeps mount order only for the toolbox that follows.
+
 A tool that is not mounted is unknown to the loop: a call naming it gets the unknown-tool
 correction (below), which points at `bash` only when `bash` is mounted.
 
@@ -850,7 +855,10 @@ project root, with its own servers, as it has its own build directory.
   binding starts every server the project's tree calls for, without waiting for them, so
   binding first and filtering after would start servers for a session that never sees
   the tools. Finding the project root reads the filesystem, so the bind runs on the
-  blocking pool.
+  blocking pool. The first session to bind a project root supplies its resolved child
+  environment for that root's servers, without the per-session `TMPDIR` override used
+  by `bash`. Later sessions share those servers and their environment until the last
+  binding is released; the servers can outlive the first session's scratch directory.
 - **Release.** The provider holds the session's interest in its workspace and drops it
   with the toolbox. When it was the last interest on that root, the root's servers stop,
   and stopping joins their threads after a bounded graceful exit, so the release runs on

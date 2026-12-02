@@ -138,17 +138,65 @@ fn a_single_result_gate_asks_for_the_flat_form_and_no_label() {
 }
 
 /// A multi-result triage asks for the keyed form and interpolates exactly the labels this
-/// triage offered — the tail is discarded with the fork, so nothing here is cache-keyed.
+/// triage offered, each beside the call it came from — the tail is discarded with the
+/// fork, so nothing here is cache-keyed.
 #[test]
-fn a_multi_result_gate_lists_every_offered_label_and_the_count() {
+fn a_multi_result_gate_lists_every_offered_label_with_its_call() {
     let offered = ["r1".to_string(), "r2".to_string()];
-    let instruction =
-        retain_instruction(&offered, &[], &[], &[], Reader::Main, Framing::FirstPerson);
-    assert!(instruction.contains("no others: r1, r2."), "{instruction}");
+    let gists = ["`read` src/a.rs".to_string(), "`read` src/b.rs".to_string()];
+    let instruction = retain_instruction(
+        &offered,
+        &gists,
+        &[],
+        &[],
+        Reader::Main,
+        Framing::FirstPerson,
+    );
+    assert!(
+        instruction.contains("no others: r1 (`read` src/a.rs), r2 (`read` src/b.rs)."),
+        "{instruction}"
+    );
     assert!(
         instruction.contains("exactly 2 `results` entries"),
         "{instruction}"
     );
+}
+
+/// Naming each label's call is the shipped ask; `no-label-calls` and `legacy` remove
+/// it, and `+label-calls` is accepted without changing anything (docs/triage.md). The
+/// test drives the rendered ask, so a token that silently did nothing fails here.
+#[test]
+fn label_calls_ship_on_and_the_ablation_tokens_remove_them() {
+    let offered = ["r1".to_string(), "r2".to_string()];
+    let gists = ["`read` src/a.rs".to_string(), "`read` src/b.rs".to_string()];
+    for (spec, named) in [
+        (None, true),
+        (Some("shipped"), true),
+        (Some("+label-calls"), true),
+        (Some("no-label-calls"), false),
+        (Some("legacy"), false),
+    ] {
+        let v = spec.map_or_else(AskVariant::default, AskVariant::from_spec);
+        let instruction = retain_instruction_with(
+            &offered,
+            &gists,
+            &[],
+            &[],
+            Reader::Main,
+            Framing::FirstPerson,
+            &v,
+        );
+        assert_eq!(
+            instruction.contains("r1 (`read` src/a.rs), r2 (`read` src/b.rs)"),
+            named,
+            "{spec:?}: {instruction}"
+        );
+        assert_eq!(
+            instruction.contains("no others: r1, r2."),
+            !named,
+            "{spec:?}: {instruction}"
+        );
+    }
 }
 
 /// Both shapes bound the ask to *this* triage. Every prior `tool_result` on the canonical
@@ -424,9 +472,13 @@ fn a_retained_result_block_is_called_a_preview_not_the_full_output() {
 #[test]
 fn a_mixed_batch_names_the_preview_blocks_and_keeps_the_rest() {
     let offered = ["r1".to_string(), "r2".to_string()];
+    let gists = [
+        "`read` docs/a.md".to_string(),
+        "`read` docs/b.md".to_string(),
+    ];
     let instruction = retain_instruction(
         &offered,
-        &[],
+        &gists,
         &[false, true],
         &[],
         Reader::Main,
@@ -444,8 +496,8 @@ fn a_mixed_batch_names_the_preview_blocks_and_keeps_the_rest() {
         "the answer shape is unchanged: {instruction}"
     );
     assert!(
-        instruction.contains("no others: r1, r2."),
-        "the labels are unchanged: {instruction}"
+        instruction.contains("no others: r1 (`read` docs/a.md), r2 (`read` docs/b.md)."),
+        "the labels name their calls: {instruction}"
     );
     assert!(
         instruction.contains("Line numbers restart at 1 within each result"),

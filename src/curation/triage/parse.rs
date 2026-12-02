@@ -34,7 +34,11 @@ pub(super) struct ParsedRetain {
 /// One entry of the `results` array the schema asks for.
 #[derive(Deserialize)]
 pub(super) struct ResultInput {
-    pub(super) result: String,
+    /// The label the entry addresses. Absent when the model listed results without
+    /// transcribing the labels; [`parse_retain`] places such entries by order when the
+    /// counts line up (docs/triage.md).
+    #[serde(default)]
+    pub(super) result: Option<String>,
     pub(super) keep: String,
     #[serde(default)]
     pub(super) note: Option<String>,
@@ -141,16 +145,17 @@ pub(super) fn collect_dispositions(
 /// Pull the `retain` verdict out of the triage's completion. `None` when the turn
 /// didn't call `retain` (or called something else).
 ///
-/// `offered` is the labels the triage actually showed, in order. It is used only to
-/// resolve verdicts that carry no usable label, both of which are unambiguous exactly when
-/// one result is in flight and are ignored otherwise:
+/// `offered` is the labels the triage actually showed, in order. It resolves verdicts
+/// that carry no usable label:
 ///
-/// - a bare top-level `keep`/`note` — the **flat form**, which is what the tail
-///   instruction asks for on a single-result triage;
-/// - a lone `results` entry whose `result` doesn't match, which is re-keyed to the one
-///   offered label. With a single target there is nothing to mis-attribute *to*, so
-///   rejecting a decided verdict over a mistyped label would withhold output the model
-///   plainly triaged (docs/triage.md).
+/// - an entry whose `result` is absent takes the offered labels no labelled entry
+///   named, in order, when the two counts match; on any other count it is left
+///   unplaced, and coverage reports the labels it is missing (docs/triage.md);
+/// - on a single-result triage, a bare top-level `keep`/`note` — the **flat form**,
+///   which is what the tail instruction asks for there — or a lone `results` entry
+///   whose `result` doesn't match, which is re-keyed to the one offered label. With a
+///   single target there is nothing to mis-attribute *to*, so rejecting a decided
+///   verdict over a mistyped label would withhold output the model plainly triaged.
 ///
 /// Verdicts naming a label that was never offered are otherwise left in place — the
 /// caller reconciles, the same harness-side guard used for invented notification ids
@@ -174,6 +179,7 @@ pub(super) fn parse_retain(completion: &Completion, offered: &[String]) -> Optio
     }
 
     let mut verdicts: Vec<ResultVerdict> = Vec::new();
+    let mut unlabelled: Vec<ResultVerdict> = Vec::new();
     let mut flat = None;
     let (mut dispositions, mut bg) = (Vec::new(), Vec::new());
     let mut surfaced: Vec<String> = Vec::new();
@@ -187,13 +193,28 @@ pub(super) fn parse_retain(completion: &Completion, offered: &[String]) -> Optio
             background,
             surfaced: named,
         } = input;
-        verdicts.extend(results.into_iter().map(|r| ResultVerdict {
-            label: r.result,
-            keep: parse_keep(&r.keep),
-            note: r.note,
-            intent_feedback: r.intent_feedback,
-            raw_keep: r.keep,
-        }));
+        for r in results {
+            let ResultInput {
+                result,
+                keep,
+                note,
+                intent_feedback,
+            } = r;
+            let mut verdict = ResultVerdict {
+                label: String::new(),
+                keep: parse_keep(&keep),
+                note,
+                intent_feedback,
+                raw_keep: keep,
+            };
+            match result {
+                Some(label) => {
+                    verdict.label = label;
+                    verdicts.push(verdict);
+                }
+                None => unlabelled.push(verdict),
+            }
+        }
         if flat.is_none() {
             flat = keep.map(|keep| (keep, note, intent_feedback));
         }
@@ -201,6 +222,23 @@ pub(super) fn parse_retain(completion: &Completion, offered: &[String]) -> Optio
         dispositions.extend(ibx);
         bg.extend(b);
         surfaced.extend(named);
+    }
+    // An entry that names no label takes an offered label no labelled entry named, in
+    // order, when the two counts match: the model listed the results but transcribed
+    // none of the labels, and there are exactly as many entries as labels left to
+    // name (docs/triage.md). On any other count they are ignored: `require_coverage`
+    // names the labels they left missing, and passes when the labelled entries answered
+    // them all — extra unlabelled entries change nothing.
+    let available: Vec<String> = offered
+        .iter()
+        .filter(|id| !verdicts.iter().any(|v| &v.label == *id))
+        .cloned()
+        .collect();
+    if !unlabelled.is_empty() && unlabelled.len() == available.len() {
+        for (mut verdict, label) in unlabelled.into_iter().zip(available) {
+            verdict.label = label;
+            verdicts.push(verdict);
+        }
     }
     // Both id-free shapes resolve only against a single-result triage, and only when the
     // array didn't already answer it.

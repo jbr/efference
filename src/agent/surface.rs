@@ -8,23 +8,28 @@ use crate::record::names::tools::{
     is_triage_tool,
 };
 
-/// The exact `tools[]` a turn advertises: the world tools (`toolbox`) plus the
-/// harness tools handled structurally in the loop — `consolidate` (docs/consolidate.md)
-/// and the process-monitor/inbox tools (docs/process-monitor.md). One source of truth so the
-/// keepalive ping (docs/log-and-projection.md) and the real turns send a byte-identical prefix;
-/// drift here silently breaks the tools cache tier.
+/// The exact `tools[]` a turn advertises: the two triage tools (`retain`, then
+/// `triage`) lead, then the world tools (`toolbox`), then the rest of the harness
+/// tools handled structurally in the loop — `consolidate` (docs/consolidate.md) and
+/// the process-monitor/inbox tools (docs/process-monitor.md). One source of truth so
+/// the keepalive ping (docs/log-and-projection.md) and the real turns send a
+/// byte-identical prefix; drift here silently breaks the tools cache tier.
 pub fn tool_definitions(toolbox: &Toolbox) -> Vec<Value> {
-    let mut tools = toolbox.definitions();
-    tools.push(consolidate::definition());
-    tools.extend(process_monitor::tool_definitions());
-    // The triage tools (docs/triage.md) stand in every turn's array even though
+    // The triage tools (docs/triage.md) lead the array: a model reading a long
+    // `tools[]` has answered a triage believing `retain` was not among its tools, and
+    // a head position keeps it findable. They stand in every turn's array even though
     // only a triage's tail instruction ever asks for them: with the tools array,
     // `tool_choice`, and thinking policy identical, the triage is the same
     // conversation continued with a different tail and reads the agent lineage's cache
     // instead of keying its own (docs/log-and-projection.md). Their schemas are static
     // for the same reason. An un-asked call is paired with a nudge result in the loop.
-    tools.push(crate::curation::triage::retain_tool());
-    tools.push(crate::curation::triage::triage_tool());
+    let mut tools = vec![
+        crate::curation::triage::retain_tool(),
+        crate::curation::triage::triage_tool(),
+    ];
+    tools.extend(toolbox.definitions());
+    tools.push(consolidate::definition());
+    tools.extend(process_monitor::tool_definitions());
     tools
 }
 

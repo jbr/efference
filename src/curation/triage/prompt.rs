@@ -109,8 +109,8 @@ described above; the result's `keep` and `note` are about the result alone.";
 /// `[n]` tags, so its scope sentence does not mention them.
 ///
 /// `gists` is parallel to `offered`: a short account of each result's call
-/// ([`call_gist`]), listed beside the labels when the `+label-calls` experiment is on
-/// (docs/triage.md). Empty, or with the experiment off, the labels stand alone.
+/// ([`call_gist`]), listed beside the labels in a multi-result ask when the two are
+/// parallel (docs/triage.md). Empty or shorter, the labels stand alone.
 pub(super) fn retain_instruction(
     offered: &[String],
     gists: &[String],
@@ -119,7 +119,28 @@ pub(super) fn retain_instruction(
     reader: Reader,
     framing: Framing,
 ) -> String {
-    let v = AskVariant::from_env();
+    retain_instruction_with(
+        offered,
+        gists,
+        retained,
+        riders,
+        reader,
+        framing,
+        &AskVariant::from_env(),
+    )
+}
+
+/// [`retain_instruction`] under a chosen variant, so a test can exercise one
+/// `EFFERENCE_TRIAGE_ASK` token without mutating the process environment.
+pub(super) fn retain_instruction_with(
+    offered: &[String],
+    gists: &[String],
+    retained: &[bool],
+    riders: &[&str],
+    reader: Reader,
+    framing: Framing,
+    v: &AskVariant,
+) -> String {
     let listed = |labels: &[String]| -> String {
         if v.label_calls && gists.len() == labels.len() {
             labels

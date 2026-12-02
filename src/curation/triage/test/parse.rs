@@ -242,6 +242,153 @@ fn a_lone_mis_keyed_verdict_is_re_keyed_only_for_a_single_result_triage() {
     .unwrap();
     assert!(!p.results.iter().any(|v| v.label == "a" || v.label == "b"));
 }
+/// An entry with no `result` takes the offered labels no labelled entry named, in order,
+/// when there are exactly as many entries as such labels (docs/triage.md). Mixed with a
+/// labelled entry, the named one keeps its label and the unlabelled ones fill the rest.
+#[test]
+fn unlabelled_entries_take_the_unnamed_labels_in_order() {
+    let offered = ["a".to_string(), "b".to_string(), "c".to_string()];
+    let p = parse_retain(
+        &retain_completion(
+            RETAIN,
+            json!({ "results": [
+                { "result": "b", "keep": "all" },
+                { "keep": "1-2" },
+                { "keep": "none" },
+            ] }),
+        ),
+        &offered,
+    )
+    .unwrap();
+    let keep_for = |label: &str| {
+        p.results
+            .iter()
+            .find(|v| v.label == label)
+            .map(|v| v.keep.clone())
+    };
+    assert_eq!(keep_for("a"), Some(Keep::Ranges(vec![(1, 2)])));
+    assert_eq!(keep_for("b"), Some(Keep::All));
+    assert_eq!(keep_for("c"), Some(Keep::None));
+    assert!(require_coverage(p, &offered).is_ok());
+}
+
+/// Placement happens only on an exact count. Too few or too many unlabelled entries
+/// leave them all unplaced, so coverage reports the labels it is missing.
+#[test]
+fn unlabelled_entries_stay_unplaced_on_a_count_mismatch() {
+    let offered = ["a".to_string(), "b".to_string()];
+
+    // One entry for two unnamed labels.
+    let p = parse_retain(
+        &retain_completion(RETAIN, json!({ "results": [{ "keep": "all" }] })),
+        &offered,
+    )
+    .unwrap();
+    assert!(p.results.is_empty());
+    let err = require_coverage(p, &offered)
+        .err()
+        .expect("one entry cannot cover two labels");
+    assert!(err.contains("[a], [b]"), "{err}");
+
+    // Three entries for two unnamed labels.
+    let p = parse_retain(
+        &retain_completion(
+            RETAIN,
+            json!({ "results": [
+                { "keep": "all" },
+                { "keep": "none" },
+                { "keep": "1-2" },
+            ] }),
+        ),
+        &offered,
+    )
+    .unwrap();
+    assert!(p.results.is_empty());
+    let err = require_coverage(p, &offered)
+        .err()
+        .expect("three entries cannot cover two labels");
+    assert!(err.contains("[a], [b]"), "{err}");
+}
+
+/// A label that was never offered names no offered label, so it does not consume a
+/// placement target: an unlabelled entry beside it is left unplaced rather than being
+/// used to paper over the bad label.
+#[test]
+fn an_unknown_label_does_not_consume_a_placement_target() {
+    let offered = ["a".to_string(), "b".to_string()];
+    let p = parse_retain(
+        &retain_completion(
+            RETAIN,
+            json!({ "results": [
+                { "result": "invented", "keep": "all" },
+                { "keep": "none" },
+            ] }),
+        ),
+        &offered,
+    )
+    .unwrap();
+    assert_eq!(p.results.len(), 1);
+    assert_eq!(p.results[0].label, "invented");
+    let err = require_coverage(p, &offered)
+        .err()
+        .expect("the invented label covers neither offered label");
+    assert!(err.contains("[a], [b]"), "{err}");
+}
+
+/// Every offered label is already named and one unlabelled entry is left over: the
+/// counts differ (one entry, no unnamed labels), so the extra entry is dropped and
+/// coverage passes — it is ignored like a label that was never offered
+/// (docs/triage.md).
+#[test]
+fn an_extra_unlabelled_entry_beside_full_coverage_is_dropped() {
+    let offered = ["a".to_string(), "b".to_string()];
+    let p = parse_retain(
+        &retain_completion(
+            RETAIN,
+            json!({ "results": [
+                { "result": "a", "keep": "all" },
+                { "result": "b", "keep": "none" },
+                { "keep": "1-2" },
+            ] }),
+        ),
+        &offered,
+    )
+    .unwrap();
+    assert_eq!(p.results.len(), 2);
+    assert_eq!(p.results[0].label, "a");
+    assert_eq!(p.results[1].label, "b");
+    assert!(require_coverage(p, &offered).is_ok());
+}
+
+/// Two unlabelled entries beside a labelled one whose label was never offered: both
+/// offered labels remain unnamed, so the entries take one each in order; the invented
+/// label stays and is ignored downstream as any unknown label is (docs/triage.md).
+#[test]
+fn two_unlabelled_entries_take_both_labels_beside_an_unknown_one() {
+    let offered = ["a".to_string(), "b".to_string()];
+    let p = parse_retain(
+        &retain_completion(
+            RETAIN,
+            json!({ "results": [
+                { "result": "invented", "keep": "all" },
+                { "keep": "none" },
+                { "keep": "1-2" },
+            ] }),
+        ),
+        &offered,
+    )
+    .unwrap();
+    let keep_for = |label: &str| {
+        p.results
+            .iter()
+            .find(|v| v.label == label)
+            .map(|v| v.keep.clone())
+    };
+    assert_eq!(keep_for("invented"), Some(Keep::All));
+    assert_eq!(keep_for("a"), Some(Keep::None));
+    assert_eq!(keep_for("b"), Some(Keep::Ranges(vec![(1, 2)])));
+    assert!(require_coverage(p, &offered).is_ok());
+}
 
 /// A `Completion` whose assistant turn is prose only — the title peek's answer
 /// shape (docs/session-title.md).

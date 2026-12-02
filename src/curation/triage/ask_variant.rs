@@ -85,7 +85,9 @@ pub(super) struct AskVariant {
     verdict_channel: bool,
     /// Additive candidate: the output above is complete, nothing further is coming.
     output_final: bool,
-    /// Additive candidate: a multi-result ask names each label's call beside it.
+    /// A multi-result ask names each label's call beside it, so the label an entry
+    /// addresses stays tied to the call it came from. Ships on; `no-label-calls`
+    /// ablates it.
     pub(super) label_calls: bool,
 }
 
@@ -101,7 +103,7 @@ impl Default for AskVariant {
             block: true,
             verdict_channel: true,
             output_final: false,
-            label_calls: false,
+            label_calls: true,
         }
     }
 }
@@ -116,6 +118,12 @@ impl AskVariant {
         let Ok(spec) = std::env::var("EFFERENCE_TRIAGE_ASK") else {
             return Self::default();
         };
+        Self::from_spec(&spec)
+    }
+
+    /// Apply a comma-separated spec — the parse behind [`Self::from_env`], split out so a
+    /// test can exercise one token without mutating the process environment.
+    pub(super) fn from_spec(spec: &str) -> Self {
         let mut v = Self::default();
         for token in spec.split(',').map(str::trim).filter(|t| !t.is_empty()) {
             match token {
@@ -126,6 +134,7 @@ impl AskVariant {
                     v.stance = false;
                     v.block = false;
                     v.verdict_channel = false;
+                    v.label_calls = false;
                 }
                 "no-banner" => v.banner = false,
                 "no-lede" => v.lede = false,
@@ -139,7 +148,10 @@ impl AskVariant {
                 "no-verdict-channel" => v.verdict_channel = false,
                 "+verdict-channel" => v.verdict_channel = true,
                 "+output-final" => v.output_final = true,
+                // Accepted and inert: this token names a feature that ships on, so a
+                // recorded invocation that spells it still replays unchanged.
                 "+label-calls" => v.label_calls = true,
+                "no-label-calls" => v.label_calls = false,
                 other => panic!("EFFERENCE_TRIAGE_ASK: unknown variant {other:?}"),
             }
         }

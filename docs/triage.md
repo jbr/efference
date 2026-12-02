@@ -372,9 +372,11 @@ measures; a candidate triaging from turn one would build a different prefix, and
 a live session measures that.
 
 **Trying an ask wording.** `EFFERENCE_TRIAGE_ASK` turns features of the ask off
-(`no-banner`, `no-lede`, `no-stance`, `no-block`, `no-verdict-channel`, `legacy`) or adds a
-candidate (`+output-final`, and `+label-calls`, which names each label's call beside it in
-a multi-result ask: ``r1 (`read` docs/triage.md)``). `EFFERENCE_TRIAGE_ASK_PREFIX=<file>`
+(`no-banner`, `no-lede`, `no-stance`, `no-block`, `no-verdict-channel`, `no-label-calls`,
+`legacy`) or adds a candidate (`+output-final`). A multi-result ask names each label's
+call beside it by default, ``r1 (`read` docs/triage.md)``; `no-label-calls` removes the
+names, and `+label-calls` is accepted and changes nothing.
+`EFFERENCE_TRIAGE_ASK_PREFIX=<file>`
 puts the file's text between the banner and the imperative. Both change only the triage's
 tail, so a replay keeps reading the session's cached prefix and each draw after the first
 costs little. With `--out`, a draw that fails writes its reason, the calls it made with
@@ -556,7 +558,12 @@ per session and per triage model is a reading of how often intents are degenerat
   listed in the ask.
 
 Neither field is `required`; the harness accepts either shape for either size, because
-nothing enforces the schema and a parse failure causes a result to be withheld. On a
+nothing enforces the schema and a parse failure causes a result to be withheld. An entry
+that omits `result` takes the offered labels no labelled entry named, in order, when there
+are exactly as many such entries as unnamed labels; on any other count it is ignored,
+and coverage then fails — naming the labels it is missing — only if some offered label is
+still unanswered. An extra unlabelled entry beside entries that already name every label
+therefore changes nothing. On a
 single-result triage two id-free shapes resolve unambiguously and are adopted: a bare
 top-level `keep`, and a **lone** `results` entry whose `result` doesn't match, which is
 re-keyed onto the one offered label — with a single target there is nothing to
