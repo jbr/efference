@@ -119,8 +119,11 @@ with the ts.net cert. `public-url` (`--public-url`) is the address browsers open
 fragment, as the `url` crate parses it; kept as a browser serializes the origin, with a
 default port left out): the base of printed links, and by its host the Host
 allowlist entry. It defaults to `http://localhost:<port>` on a plaintext loopback bind and
-is required with TLS, where it must be `https`. It is given rather than derived because a
-proxy terminating TLS in front of a loopback listener — `tailscale serve`, verified
+is required with TLS, where it must be `https`. A plaintext listener accepts an `http`
+public URL only when its host is `localhost` or a literal loopback address; any other
+host must be `https`, the address of the proxy in front of it. It is given rather
+than derived because a proxy terminating TLS in front of a loopback listener —
+`tailscale serve`, verified
 2026-09-26 — puts browsers at an address the listener cannot infer: `https` on the proxy's
 port. The proxy must forward the client's `Host` (serve does), and the Origin check compares
 hosts only, so both hold behind it. The certificate and key are a pair,

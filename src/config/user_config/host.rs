@@ -139,8 +139,11 @@ pub fn loopback_addr(addr: &str) -> String {
 /// A public URL is an origin — `http(s)://name[:port]`: a host, a port only if valid,
 /// and no user, path, query or fragment — and one the host serves over TLS itself is
 /// `https`. A plaintext listener may sit behind an `https` one (a proxy terminating
-/// TLS), so the reverse is allowed. The result is the origin as a browser serializes
-/// it: lowercased, and without a port that is the scheme's default.
+/// TLS), so the reverse is allowed. Its own `http` origin is accepted only when the
+/// host is `localhost` or a literal loopback address, since any other browser would
+/// send the device token over the network in the clear; the check reads the literal
+/// host and never resolves it. The result is the origin as a browser serializes it:
+/// lowercased, and without a port that is the scheme's default.
 pub fn checked_public_url(url: &str, terminates_tls: bool) -> Result<String, String> {
     let url = url.trim();
     let parsed = trillium_client::Url::parse(url).map_err(|error| {
@@ -174,6 +177,30 @@ pub fn checked_public_url(url: &str, terminates_tls: bool) -> Result<String, Str
             "public-url {url:?} is http, but this host terminates TLS itself: browsers reach \
              it at https"
         ));
+    }
+    // A plaintext listener is reached over the network only through a proxy, and a
+    // public URL that names `http` would have browsers send the device token there in
+    // the clear. Only a browser on this machine — `localhost`, or a loopback address
+    // written literally — may be given a plaintext origin. The host is not resolved, so
+    // a name that happens to point at loopback gets no exception.
+    if parsed.scheme() == "http" {
+        let loopback = match parsed.host() {
+            Some(trillium_client::url::Host::Domain(name)) => {
+                name.eq_ignore_ascii_case("localhost")
+            }
+            Some(trillium_client::url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(trillium_client::url::Host::Ipv6(ip)) => ip.is_loopback(),
+            None => false,
+        };
+        if !loopback {
+            return Err(format!(
+                "public-url {url:?} is http for {host:?}, which is not loopback: browsers \
+                 would reach this host over plain HTTP, where anyone on the network can read \
+                 the device token. Use an https public URL, terminating TLS at the proxy in \
+                 front of this listener",
+                host = parsed.host_str().unwrap_or_default()
+            ));
+        }
     }
     Ok(parsed.origin().ascii_serialization())
 }

@@ -93,6 +93,8 @@ fn a_public_url_is_refused_unless_it_is_an_origin() {
         ("https://example.com/?", "has a query"),
         ("https://example.com#fragment", "has a fragment"),
         ("http://example.com", "terminates TLS itself"),
+        // A TLS listener wants https even from a browser on this machine.
+        ("http://localhost:7878", "terminates TLS itself"),
     ] {
         let error = checked_public_url(url, true).unwrap_err();
         assert!(error.contains(why), "{url}: {error}");
@@ -129,5 +131,34 @@ fn a_public_url_origin_is_accepted_as_a_browser_serializes_it() {
         ),
     ] {
         assert_eq!(checked_public_url(url, tls).unwrap(), origin, "{url}");
+    }
+}
+
+/// A plaintext listener serves browsers that reach it through a proxy, so its own
+/// public URL may be `http` only when the browser is on this machine: `localhost`, or a
+/// loopback address written literally. A name that happens to resolve to loopback is
+/// refused, because the check reads the host and does not resolve it.
+#[test]
+fn a_plaintext_listener_accepts_http_only_on_localhost_or_loopback() {
+    for (url, origin) in [
+        ("http://localhost:7878", "http://localhost:7878"),
+        ("http://LocalHost", "http://localhost"),
+        ("http://127.0.0.1:7878", "http://127.0.0.1:7878"),
+        ("http://127.0.0.2:7878", "http://127.0.0.2:7878"),
+        ("http://[::1]:7878", "http://[::1]:7878"),
+    ] {
+        assert_eq!(checked_public_url(url, false).unwrap(), origin, "{url}");
+    }
+
+    for url in [
+        "http://example.com",
+        "http://box.example.ts.net:7878",
+        "http://192.0.2.1:7878",
+        "http://[2001:db8::1]:7878",
+        "http://localhost.example.com",
+    ] {
+        let error = checked_public_url(url, false).unwrap_err();
+        assert!(error.contains("not loopback"), "{url}: {error}");
+        assert!(error.contains("https"), "{url}: {error}");
     }
 }

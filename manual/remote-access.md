@@ -13,7 +13,8 @@ your machine; browser access stays off until you turn it on.
   HTTPS itself, or a proxy such as `tailscale serve` does it in front of a loopback
   listener. efference refuses to start a plain-HTTP listener on anything but loopback,
   because anyone who could reach it could replay a browser's sign-in and drive the agent's
-  tools.
+  tools. With such a proxy, `public-url` is the HTTPS address it serves; a plaintext
+  listener accepts an `http` URL only for `localhost` or a loopback address.
 - **Tailscale** is the arrangement this manual describes for other devices: it gives your
   devices a private network, and gives this machine a certificate they trust.
 <!-- src: src/bin/efference/serve.rs::resolve_bind, loopback_addr, checked_public_url -->
@@ -132,7 +133,7 @@ shows. If the page answers 403, `public-url` does not match the name in the addr
 | Key | Flag beside `efference --host` | Meaning |
 | --- | --- | --- |
 | `bind` | `--bind` | `ADDR:PORT` to listen on. A bare port means `127.0.0.1`; port `0` lets the system choose. `--bind ""` turns the listener off for one launch. |
-| `public-url` | `--public-url` | The origin browsers use, `https://name[:port]`, no path. The base of printed links, and the host name the listener answers to. Required with TLS; defaults to `http://localhost:<port>` without it. |
+| `public-url` | `--public-url` | The origin browsers use, `https://name[:port]`, no path. The base of printed links, and the host name the listener answers to. Required with TLS; defaults to `http://localhost:<port>` without it. A plaintext listener accepts an `http` origin only for `localhost` or a loopback address; any other host must be `https`. |
 | `tls-cert`, `tls-key` | `--tls-cert`, `--tls-key` | PEM certificate chain and private key. Both or neither. In the table, a leading `~/` is your home directory. |
 <!-- src: src/config/user_config/host.rs::HostConfig, expand_home; src/bin/efference/cli.rs::HostFlags; src/bin/efference/serve.rs::resolve_bind, checked_public_url, loopback_addr, BindFlags::over -->
 

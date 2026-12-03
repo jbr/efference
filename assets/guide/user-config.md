@@ -321,7 +321,8 @@ bind = "127.0.0.1:7878"
 - **`bind`** — `ADDR:PORT`. Plain HTTP is refused on any address but loopback.
 - **`public-url`** — the address browsers open, `https://name[:port]`: the link the host
   prints, and the host name requests must carry. Required with TLS; on a loopback bind it defaults to
-  `http://localhost:<port>`.
+  `http://localhost:<port>`. A plaintext listener accepts an `http` URL only for `localhost`
+  or a loopback address; any other host must be `https`, the proxy's address.
 - **`tls-cert`**, **`tls-key`** — PEM files, both or neither; a leading `~/` is the home
   directory.
 
