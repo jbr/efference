@@ -850,6 +850,13 @@ whose workspaces are keyed by the project root above a working directory, so the
 in one project share one set of language servers. A session in its own worktree is its own
 project root, with its own servers, as it has its own build directory.
 
+After tool filtering, `Toolbox::has_lsp_lookup` checks that the built-in provider
+advertises both `lsp__definition` and `lsp__references`. The fresh-session preamble
+(`src/config/env.rs`) then recommends starting known-symbol lookups with the
+appropriate tool, while keeping text search for literals, discovery, and unresolved
+symbols. External MCP tools do not satisfy this check. Resuming a session preserves
+its frozen preamble.
+
 - **Binding.** Boot binds the session, by its id, at its working directory
   (`Lsp::bind`), and only when `lsp::enabled` says the config mounts an `lsp` tool:
   binding starts every server the project's tree calls for, without waiting for them, so

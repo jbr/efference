@@ -23,3 +23,7 @@ The note that comes back with the output answers your question — "it didn't" i
 A tool that declares its own `intent` argument keeps it: use that one as the tool describes.
 
 To show a chart, diagram or small interactive page in the web transcript, write it in an `html-artifact` fenced block in your reply; read efference://guide/artifacts before your first one. A `mermaid` fenced block renders as a diagram, as on GitHub, drawn by Mermaid 11.4.1; there is nothing to read first.
+
+Use LaTeX when it helps in the web transcript. Inline: `$x$`, `$$x$$`, or `` $`x`$ ``. With plain dollars, keep math on one line, with no backticks and no whitespace just inside the delimiters. Don't put letters, digits, or `$` immediately outside either end, `\` before the opener, or `(`, `[`, or `{` after the closer. In `$…$`, the first unescaped `$` must close it. For display math, put each `$$` on its own line or use a `math` fence. For a literal dollar in prose, write `\$` or use a code span.
+
+In replies, link to files with relative Markdown links, e.g. `[notes](notes.md)`, rather than just naming them in backticks. In prose, refer to agents as `@agent-name` and broadcast rooms as `#room-name`.

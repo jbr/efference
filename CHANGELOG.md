@@ -22,6 +22,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Changed
 
+- New sessions prompt agents to use LaTeX math and relative Markdown file links in replies, and `@agent-name` and `#room-name` when referring to agents and rooms.
+- New sessions with both built-in symbol lookup tools prompt agents to start known-symbol lookups with the language server. Resumed sessions keep their original preamble.
 - `efference setup` asks its questions with the same terminal prompts as the new-session picker, so Ctrl-N/Ctrl-P, the line-editing keys and your TUI theme work the same in both.
 - A running session picks up edits to `spotter-notes` in its config file for the spotter's next decision, including removing notes and clearing the list.
 - The permission spotter is shown your `[commands]` rules when it judges a shell call. It holds a call that runs a command a `deny` rule covers unless you or a supervising agent asked for that action, and a `clear` rule counts only for the command it matches.

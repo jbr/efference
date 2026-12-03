@@ -326,6 +326,7 @@ async fn prepare_minting(
                 created_branch: worktree_added.as_ref().map(|added| added.branch.as_str()),
             })
             .with_unmounted(unmounted_section.as_deref())
+            .with_lsp_lookup(toolbox.has_lsp_lookup())
             .with_room(room.as_deref()),
     )?;
     let parts::FrozenPreamble {

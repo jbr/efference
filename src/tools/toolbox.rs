@@ -147,6 +147,15 @@ impl Toolbox {
         self.providers.push(Provider::Lsp(Box::new(lsp)));
     }
 
+    /// Whether both built-in symbol lookup tools are advertised (docs/tools.md).
+    pub fn has_lsp_lookup(&self) -> bool {
+        self.providers.iter().any(|provider| {
+            matches!(provider, Provider::Lsp(_))
+                && provider.handles("lsp__definition")
+                && provider.handles("lsp__references")
+        })
+    }
+
     /// Keep only the tools `enabled` admits, by wire name (docs/tools.md): the session's
     /// `[tools]` table, applied once every provider is mounted and before the first
     /// projection, so `tools[]` is fixed from turn one (docs/log-and-projection.md). A

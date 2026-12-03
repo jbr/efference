@@ -81,6 +81,7 @@ pub struct PromptInputs<'a> {
     role_section: Option<&'a str>,
     unmounted: Option<&'a str>,
     room: Option<&'a str>,
+    lsp_lookup: bool,
 }
 
 impl<'a> PromptInputs<'a> {
@@ -96,6 +97,7 @@ impl<'a> PromptInputs<'a> {
             role_section: None,
             unmounted: None,
             room: None,
+            lsp_lookup: false,
         }
     }
 
@@ -103,6 +105,12 @@ impl<'a> PromptInputs<'a> {
     /// exact name. Frozen into the preamble: a later join or leave does not rewrite it.
     pub fn with_room(mut self, room: Option<&'a str>) -> Self {
         self.room = room;
+        self
+    }
+
+    /// Whether the new session advertises both built-in symbol lookup tools.
+    pub fn with_lsp_lookup(mut self, lsp_lookup: bool) -> Self {
+        self.lsp_lookup = lsp_lookup;
         self
     }
 
@@ -177,6 +185,7 @@ pub fn system_prompt_parts(inputs: PromptInputs<'_>) -> SystemPrompt {
         role_section,
         unmounted,
         room,
+        lsp_lookup,
     } = inputs;
     let mut prompt = String::new();
     // Identity, unconditionally (docs/context.md): an untold model answers "which
@@ -254,6 +263,9 @@ pub fn system_prompt_parts(inputs: PromptInputs<'_>) -> SystemPrompt {
     // trim it so the join is clean.
     prompt.push_str("\n\n");
     prompt.push_str(PREAMBLE.trim_end());
+    if lsp_lookup {
+        prompt.push_str("\nFor a known code symbol, start with `lsp__definition` to find its declaration or `lsp__references` to find its uses. Text search finds matching text, not references to that symbol; use it for literals, broad discovery, or when LSP can’t resolve the symbol.");
+    }
     // Knowledge (what the session knows) sits before the perimeter (what it may do)
     // (docs/context.md).
     if let Some(block) = context_block {

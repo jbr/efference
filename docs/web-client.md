@@ -1147,6 +1147,10 @@ kind of content. Every caller of `Markdown` has it: user turns, assistant text,
 thinking, the viewer's rendered Markdown files. The model sees nothing of it, and
 artifacts do not use it.
 
+The preamble for new sessions names the web transcript's inline and display forms
+and the `\$` escape. It also encourages relative file links and the prose spellings
+`@agent-name` and `#room-name`, which do not create links or send notifications.
+
 **What parses as a formula** (`ui/mathSyntax.ts`, a remark plugin):
 
 - `$$` on a line of its own (after at most the indentation of a container), with a
