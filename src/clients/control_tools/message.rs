@@ -1,16 +1,23 @@
 //! The `message` session-control verb (docs/tools.md).
 
 use super::args::{NamedAgent, optional_handle, turn_source};
-use super::executor::{state_of, status_in};
+use super::executor::{MountIdentity, state_of, status_in};
 use super::verb::{ControlVerb, VerbCall};
 use super::{ClientExecutor, HostExecutor};
-use crate::protocol::turns::mint_submission_id;
+use crate::clients::client::{Client, ParticipantDirectSend, StaleParticipant};
+use crate::protocol::rooms::DirectSent;
+use crate::protocol::turns::{Landing, mint_submission_id};
 use crate::record::log::Notification;
 use crate::record::names::sources::is_mount_address;
 use crate::session::status::answers;
 use anyhow::{Result, anyhow};
 use mcplease::{traits::ToolMeta, types::ToolAnnotations};
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+/// How long an eligible send waits for a registration already in flight before
+/// registering on demand (docs/rooms.md).
+const IDENTITY_WAIT: Duration = Duration::from_secs(2);
 
 /// Send an agent a message; its body is the `text` argument — not `decide`'s
 /// `message`, which is the note an agent goes on under when its call is denied.
@@ -96,34 +103,84 @@ async fn direct_message(
     if text.trim().is_empty() {
         return Err(anyhow!("a direct message needs text"));
     }
-    // A mount registers at the MCP handshake; a reply that starts before that registration
-    // lands waits briefly rather than being sent as the operator.
-    let identity = state
-        .await_mount_identity(std::time::Duration::from_secs(2))
-        .await;
     let client = state.host_client()?;
-    let sent = match (identity, state.expects_mount()) {
-        (Some(identity), _) => {
-            client
-                .room_participant_send_direct(&identity.credential, agent, text)
+    // A CLI holds no identity and sends as the operator. A mount registers at the MCP
+    // handshake; a send that starts with no identity registers on demand rather than
+    // refusing (docs/rooms.md).
+    if !state.expects_mount() {
+        let sent = client.room_operator_send_direct(agent, text).await?;
+        return Ok(Some(queued(&sent)));
+    }
+    let identity = state.ensure_mount_identity(IDENTITY_WAIT).await?;
+    let sent = match client
+        .room_participant_send_direct(&identity.credential, agent, text)
+        .await?
+    {
+        ParticipantDirectSend::Sent(sent) => sent,
+        ParticipantDirectSend::UnknownParticipant { .. } => {
+            // The host refused this credential before delivery: register once and resend.
+            // An ambiguous failure, or a recipient no live mount holds, is an error that
+            // is not resent (docs/rooms.md).
+            let renewed = state.renew_mount_identity(&identity.credential).await?;
+            match client
+                .room_participant_send_direct(&renewed.credential, agent, text)
                 .await?
+            {
+                ParticipantDirectSend::Sent(sent) => sent,
+                ParticipantDirectSend::UnknownParticipant { message } => {
+                    return Err(anyhow!(
+                        "direct message not delivered after renewing this mount's room \
+                         identity: {message}"
+                    ));
+                }
+            }
         }
-        (None, true) => return Err(registration_refusal()),
-        (None, false) => client.room_operator_send_direct(agent, text).await?,
     };
-    Ok(Some(format!(
-        "direct message queued for {} (seq {})",
-        sent.to, sent.seq
-    )))
+    Ok(Some(queued(&sent)))
 }
 
-/// The refusal when a mount's registration has not landed within the bound: a room
-/// verb registers it (docs/rooms.md).
-fn registration_refusal() -> anyhow::Error {
-    anyhow!(
-        "this mount's room identity is not registered yet; retry after a room verb \
-         registers it"
-    )
+/// The line a queued direct send answers with.
+fn queued(sent: &DirectSent) -> String {
+    format!("direct message queued for {} (seq {})", sent.to, sent.seq)
+}
+
+/// An eligible send from a mount to a hosted session: register on demand, then submit
+/// carrying the private participant id. If the host refuses that credential before
+/// delivery, register once more and resend; a second refusal, or any other failure, is
+/// returned. Never sends as the operator (docs/rooms.md).
+async fn mount_turn(
+    state: &ClientExecutor,
+    client: &Client,
+    call: &VerbCall<'_>,
+    text: &str,
+) -> Result<std::result::Result<Landing, String>> {
+    let identity = state.ensure_mount_identity(IDENTITY_WAIT).await?;
+    match submit_with(client, call, text, &identity).await {
+        Err(error) if error.downcast_ref::<StaleParticipant>().is_some() => {
+            let renewed = state.renew_mount_identity(&identity.credential).await?;
+            match submit_with(client, call, text, &renewed).await {
+                Err(error) if error.downcast_ref::<StaleParticipant>().is_some() => Err(anyhow!(
+                    "not delivered after renewing this mount's room identity: {error}"
+                )),
+                other => other,
+            }
+        }
+        other => other,
+    }
+}
+
+/// Submit `text` to a hosted session carrying `identity`, attributed to its address.
+async fn submit_with(
+    client: &Client,
+    call: &VerbCall<'_>,
+    text: &str,
+    identity: &MountIdentity,
+) -> Result<std::result::Result<Landing, String>> {
+    let source = turn_source(call.context, Some(identity.address.as_str()));
+    let turn =
+        crate::session::submitted::SubmittedTurn::new(text.to_string(), mint_submission_id())
+            .sourced(source);
+    client.submit_mount(&turn, &identity.credential).await
 }
 
 impl ControlVerb for Message {
@@ -146,16 +203,20 @@ impl ControlVerb for Message {
         let id = view
             .as_ref()
             .map_or_else(|| self.agent.id().to_string(), |view| view.id.clone());
-        // An eligible send — a mount's nonblank message naming no answer — waits
-        // briefly for the identity the MCP handshake registers, so a call racing that
-        // registration is still proven instead of sent unproven; every other send
-        // reads the identity without waiting (docs/rooms.md). The helper returns at
-        // once for an executor that is not a mount.
+        // An eligible send is a nonblank message naming no answer. From a mount it carries
+        // the private participant id, so the host proves the sender and decides under the
+        // ask lock whether the message is a turn or a note (docs/tools.md, docs/rooms.md).
         let eligible = !blank && self.reply_to.is_none();
+        if eligible && state.expects_mount() {
+            return match mount_turn(state, &client, call, &text).await? {
+                Ok(landing) => Ok(answers::sent(&id, landing, view.as_ref(), now)),
+                Err(refusal) => Err(anyhow!(refusal)),
+            };
+        }
+        // Every other send reads the identity without waiting; a CLI holds none and sends
+        // none, so its sends keep the ordinary turn path.
         let identity = if eligible {
-            state
-                .await_mount_identity(std::time::Duration::from_secs(2))
-                .await
+            state.await_mount_identity(IDENTITY_WAIT).await
         } else {
             state.mount_identity()
         };
@@ -171,22 +232,9 @@ impl ControlVerb for Message {
                 }
             };
         }
-        // An eligible send carries the mount's private participant id, so the host
-        // proves the sender and decides under the ask lock whether the message is a
-        // turn or a note; no status is read for that here (docs/tools.md). A mount
-        // whose registration never landed refuses instead of sending unproven, and a
-        // CLI holds no identity and sends none, so its sends keep the ordinary turn
-        // path.
-        let participant = match (identity, state.expects_mount()) {
-            (Some(identity), _) if eligible => Some(identity.credential),
-            (None, true) if eligible => return Err(registration_refusal()),
-            _ => None,
-        };
         let turn = crate::session::submitted::SubmittedTurn::new(text, mint_submission_id())
             .sourced(source);
-        let sent = client
-            .submit(&turn, self.reply_to.as_deref(), participant.as_deref())
-            .await?;
+        let sent = client.submit(&turn, self.reply_to.as_deref(), None).await?;
         match sent {
             Ok(landing) => Ok(answers::sent(&id, landing, view.as_ref(), now)),
             Err(refusal) => Err(anyhow!(refusal)),

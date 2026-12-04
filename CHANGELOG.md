@@ -39,6 +39,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Fixed
 
+- An MCP mount that survives a host restart can message an agent on its first send, without making a room call first: the mount registers on demand. If the restarted host refuses the mount's old identity before delivery, the mount renews once and resends; a send that fails without a definite answer is not retried.
 - Language servers start in the environment of the session that first uses a project, the same one its shell commands get, instead of the host's. A host started by launchd or from another shell no longer fails to find them on `PATH`.
 - Result triage accepts a verdict that lists its results without their labels when the count leaves no doubt which is which, and a triage of several results names the call each one came from. `retain` and `triage` are now first in the tool list, where models in long sessions find them more reliably.
 - The web listener binds the address its `bind` name resolved to when it was checked, so a DNS change at launch cannot move a plain-HTTP listener off loopback.

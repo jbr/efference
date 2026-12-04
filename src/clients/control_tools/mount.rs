@@ -289,11 +289,11 @@ pub(super) struct Participant {
 }
 
 impl Participant {
-    pub(super) fn new(executor: ClientExecutor, cwd: PathBuf) -> Arc<Self> {
+    pub(super) fn new(executor: &ClientExecutor, cwd: PathBuf) -> Arc<Self> {
         executor.mark_mount();
         let (memberships, _) = tokio::sync::watch::channel(0);
-        Arc::new(Self {
-            executor,
+        let participant = Arc::new(Self {
+            executor: executor.clone(),
             cwd,
             name: StdMutex::new(String::new()),
             identity: tokio::sync::Mutex::default(),
@@ -301,7 +301,11 @@ impl Participant {
             joined: StdMutex::new(BTreeSet::new()),
             streams: Streams::default(),
             memberships,
-        })
+        });
+        // The same owner the room verbs register through, reachable from the agent verbs
+        // so an eligible send can register on demand (docs/rooms.md).
+        executor.set_registrar(Arc::downgrade(&participant));
+        participant
     }
 
     /// A receiver for the membership counter: `changed()` resolves after each explicit
@@ -405,6 +409,31 @@ impl Participant {
         let id = self.register().await?;
         held.id = Some(id.clone());
         Ok(id)
+    }
+
+    /// Make sure the mount holds a registration, waiting on one already in flight. The
+    /// room verbs and an eligible `message` register through this same owner
+    /// (docs/rooms.md), so either path shares the other's registration.
+    pub(super) async fn ensure(&self) -> Result<()> {
+        self.id().await.map(drop)
+    }
+
+    /// Replace the identity after the host refused `stale` before delivery. If another
+    /// call already replaced it, keep that registration; otherwise register once and let
+    /// the rest of the concurrent calls use what this one minted.
+    pub(super) async fn renew(&self, stale: &str) -> Result<()> {
+        let mut held = self.identity.lock().await;
+        if held.ended {
+            return Err(anyhow!("this mount has disconnected its room participant"));
+        }
+        match held.id.as_deref() {
+            Some(current) if current == stale => held.id = None,
+            Some(_) => return Ok(()),
+            None => {}
+        }
+        let id = self.register().await?;
+        held.id = Some(id);
+        Ok(())
     }
 
     /// The loopback URL a client's `Monitor` follows `room` on (docs/rooms.md). Minting

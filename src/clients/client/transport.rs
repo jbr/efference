@@ -3,7 +3,19 @@
 
 use super::*;
 
+use serde_json::Value;
 use trillium_client::Method;
+
+/// A `409` the host answered as a declinable refusal: the message to show, the
+/// machine-readable `code` when the body carries one, and the `detail.reason` that
+/// refines a code with more than one cause (docs/control-api.md).
+pub(super) struct Declined {
+    pub(super) code: Option<String>,
+    pub(super) message: String,
+    /// `detail.reason` when the host supplies one — the marker a client branches on
+    /// instead of the human `message`.
+    pub(super) reason: Option<String>,
+}
 
 /// What a wait route answered (docs/control-api.md).
 pub struct Waited {
@@ -55,6 +67,20 @@ impl Client {
         path: &str,
         body: Option<String>,
     ) -> Result<std::result::Result<String, String>> {
+        Ok(self
+            .send_declinable_coded(method, path, body)
+            .await?
+            .map_err(|declined| declined.message))
+    }
+
+    /// [`send_declinable`](Self::send_declinable), keeping the refusal's machine-readable
+    /// `code` so a caller can tell one `409` from another (docs/control-api.md).
+    pub(super) async fn send_declinable_coded(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<String>,
+    ) -> Result<std::result::Result<String, Declined>> {
         let mut conn = self.exchange(method, path, body).await?;
         if conn.status() != Some(trillium_client::Status::Conflict) {
             return read_2xx(conn, method, path).await.map(Ok);
@@ -64,7 +90,20 @@ impl Client {
             .read_string()
             .await
             .with_context(|| format!("reading the response to {method} {path}"))?;
-        Ok(Err(json_field(&body, "message").unwrap_or(body)))
+        let parsed: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+        Ok(Err(Declined {
+            code: parsed.get("code").and_then(Value::as_str).map(String::from),
+            reason: parsed
+                .get("detail")
+                .and_then(|detail| detail.get("reason"))
+                .and_then(Value::as_str)
+                .map(String::from),
+            message: parsed
+                .get("message")
+                .and_then(Value::as_str)
+                .map(String::from)
+                .unwrap_or(body),
+        }))
     }
 
     /// A wait route's answer: the `/state` body and whether the host says the session
@@ -165,7 +204,7 @@ pub(super) async fn read_2xx(
 /// Pull one string field out of a JSON body — a single-field response, or a
 /// decline's `message`.
 pub(super) fn json_field(body: &str, field: &str) -> Result<String> {
-    serde_json::from_str::<serde_json::Value>(body)
+    serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|v| v.get(field).and_then(|f| f.as_str()).map(String::from))
         .ok_or_else(|| anyhow!("no {field:?} in response: {body}"))

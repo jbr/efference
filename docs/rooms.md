@@ -130,7 +130,9 @@ temporary:
   the same project/worktree lookup a session uses. A mount outside any registered project
   starts in no rooms. Registration runs beside the protocol: a host that is not running
   at the handshake does not disturb `initialize` or the agent verbs, and the first room
-  call registers then.
+  call registers then. A mount also registers on demand for an eligible `message` — a
+  nonblank send that names no answer — so a mount that survives a host restart can message
+  an agent before any room call.
 - Other rooms are opt-in. The participant's memberships live only for the connection and
   are removed on disconnect; nothing is persisted.
 - A heartbeat task (`PARTICIPANT_HEARTBEAT`, 60s) calls the heartbeat route for as long
@@ -182,15 +184,21 @@ or host, while a room the mount has left is dropped without closing the connecti
 
 **Reconnect after a lost identity.** A participant is lost when the host expires it, the
 host restarts, or its record is reset. The mount's heartbeat notices a failure and clears
-the held id; the next room call registers a new participant, and a stream handshake does too
-— a room follow re-registers when the host will not list its rooms, and reopening a
-combined Monitor URL registers when the mount holds no id. The new participant proposes
-the same address again; the host claims it unless another live mount took it in the
-meantime, in which case the mount gets the next free pair. It rejoins the default room
-and the rooms the mount explicitly joined. Nothing is replayed: room frames start at each
-joined room's head on the new connection, and the previous inbox is gone with the old
-participant, so a client should re-read `rooms__list` for the current address after a
-reconnect.
+the held id; the next room call or outbound send registers a new participant, and a stream
+handshake does too — a room follow re-registers when the host will not list its rooms, and
+reopening a combined Monitor URL registers when the mount holds no id. When a send carries
+a participant id the host refuses before delivery — the heartbeat may not have noticed the
+loss yet — the mount registers once and resends it. The host marks that refusal with
+`detail.reason: "unknown_participant"` (docs/control-api.md), and only that marked case
+is resent; a send that fails without a definite answer is not resent, because it may
+already be delivered. A send to an address no live
+mount holds fails rather than waiting for the mount to appear, and the old inbox is not
+replayed. The new participant proposes the same address again; the host claims it unless
+another live mount took it in the meantime, in which case the mount gets the next free
+pair. It rejoins the default room and the rooms the mount explicitly joined. Nothing is
+replayed: room frames start at each joined room's head on the new connection, and the
+previous inbox is gone with the old participant, so a client should re-read `rooms__list`
+for the current address after a reconnect.
 
 ## Direct messages
 

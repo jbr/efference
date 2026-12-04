@@ -272,8 +272,7 @@ async fn a_blank_message_keeps_the_continue_refusal() {
 
 /// Without proof of a mount, the send is refused: a claimed client name with no
 /// credential keeps the ordinary refusal, and a credential the host does not know is
-/// refused before any delivery — the sender registers again through a room verb, then
-/// sends again.
+/// refused before any delivery — the sender registers again, then sends again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sender_without_proof_keeps_the_refusal() {
     let roots = Roots::new();
@@ -307,8 +306,7 @@ async fn a_sender_without_proof_keeps_the_refusal() {
         .expect_err("an unknown credential is refused before delivery");
     assert_eq!(
         refusal,
-        "not delivered: this mount's room participant is unknown or has expired; retry \
-         after a room verb registers it"
+        "not delivered: this mount's room participant is unknown or has expired"
     );
     assert!(session.asking().is_some(), "still asking");
     assert!(session.queued_turns().is_empty(), "nothing was queued");
@@ -338,8 +336,7 @@ async fn an_unknown_credential_is_refused_without_an_ask_too() {
         .expect_err("an unknown credential is refused before delivery");
     assert_eq!(
         refusal,
-        "not delivered: this mount's room participant is unknown or has expired; retry \
-         after a room verb registers it"
+        "not delivered: this mount's room participant is unknown or has expired"
     );
     assert!(session.queued_turns().is_empty(), "nothing was queued");
     assert!(
@@ -348,6 +345,36 @@ async fn an_unknown_credential_is_refused_without_an_ask_too() {
             .into_iter()
             .all(|entry| !matches!(entry.payload, Payload::Ambient(_))),
         "nothing was noted"
+    );
+    host.swansong().shut_down().await;
+}
+
+/// The wire marker a client recovers from: the registry's refusal of a mount
+/// credential is `409 not_delivered` with `detail.reason: "unknown_participant"`, and a
+/// pending ask stays in the same `detail` rather than being replaced. A refusal with no
+/// registry to consult is not marked (`mcp_verbs.rs` covers that side).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stale_credential_marks_its_not_delivered_body() {
+    let roots = Roots::new();
+    let host = hosting(&roots, &["child"]).await;
+    let (session, _seq) = asked(&host, "child", "toolu_q", "Proceed?");
+    let _wait = session.begin_ask("toolu_q", "Proceed?".into(), 1, 1);
+    let server = host_server(&host).await;
+
+    let refused = server
+        .post("/sessions/child/v1/turns")
+        .with_json_body(&serde_json::json!({
+            "text": "hello",
+            "participant": "mcp_not_a_credential",
+        }))
+        .await;
+    refused.assert_status(409);
+    let body: Value = serde_json::from_str(refused.body()).unwrap();
+    assert_eq!(body["code"], "not_delivered");
+    assert_eq!(body["detail"]["reason"], "unknown_participant");
+    assert_eq!(
+        body["detail"]["call_id"], "toolu_q",
+        "the pending ask is kept: {body}"
     );
     host.swansong().shut_down().await;
 }

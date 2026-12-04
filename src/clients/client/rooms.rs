@@ -58,6 +58,15 @@ fn messages_path(participant: &str, room: &str, window: HistoryWindow) -> String
     )
 }
 
+/// What a participant's direct send came back with: delivered, or this route's typed
+/// `forbidden` (403) refusing the sender's own participant id as unknown or expired
+/// before delivery (docs/rooms.md). The other failures arrive as an error, so only
+/// this one is worth registering again and retrying.
+pub enum ParticipantDirectSend {
+    Sent(DirectSent),
+    UnknownParticipant { message: String },
+}
+
 impl Client {
     /// Register this mount for the connection (`POST /v1/rooms/participants`): the host
     /// claims the proposed address, mints an ephemeral id, and auto-joins the registered
@@ -196,24 +205,52 @@ impl Client {
     }
 
     /// Send `text` from this mount to the mount at `address`
-    /// (`POST /v1/rooms/participants/:participant/direct/:address`).
+    /// (`POST /v1/rooms/participants/:participant/direct/:address`). A `403` is this
+    /// route refusing the sender's own participant id as unknown or expired, before any
+    /// delivery: a missing recipient is `404`, a full inbox `413` and a bad body `400`
+    /// (docs/rooms.md). The caller decides whether to recover from the stale id.
     pub async fn room_participant_send_direct(
         &self,
         participant: &str,
         address: &str,
         text: &str,
-    ) -> Result<DirectSent> {
-        let path = format!(
+    ) -> Result<ParticipantDirectSend> {
+        let path = self.versioned(&format!(
             "{}/direct/{}",
             participant_path(participant),
             segment(address)
-        );
+        ));
         let body = serde_json::to_string(&RoomPost {
             text: text.to_string(),
         })?;
-        let answer = self.post(&path, body).await?;
-        serde_json::from_str(&answer)
-            .with_context(|| format!("parsing the direct send answer: {answer}"))
+        let mut conn = self.exchange(Method::Post, &path, Some(body)).await?;
+        let status = conn.status();
+        let answer = conn
+            .response_body()
+            .read_string()
+            .await
+            .with_context(|| format!("reading the response to POST {path}"))?;
+        if status.is_some_and(|status| status.is_success()) {
+            let sent = serde_json::from_str(&answer)
+                .with_context(|| format!("parsing the direct send answer: {answer}"))?;
+            return Ok(ParticipantDirectSend::Sent(sent));
+        }
+        // On this route a `403` is the sender's own participant id missing from the
+        // host's registry — the typed `forbidden` error, and the only producer of this
+        // status here: a missing recipient is `404`, a full inbox `413`, a bad body
+        // `400` (docs/rooms.md). Requiring the typed code keeps a bare 403 from another
+        // layer from reading as a stale credential.
+        if status.is_some_and(|status| status.code() == "403")
+            && json_field(&answer, "code").is_ok_and(|code| code == "forbidden")
+        {
+            return Ok(ParticipantDirectSend::UnknownParticipant {
+                message: json_field(&answer, "message").unwrap_or(answer),
+            });
+        }
+        Err(anyhow!(
+            "POST {path} → {}: {answer}",
+            status.map_or_else(|| "no status".to_string(), |s| s.code().to_string())
+        ))
     }
 
     /// Send `text` to the mount at `address` as the operator

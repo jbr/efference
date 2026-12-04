@@ -28,10 +28,11 @@ For Claude Code, the project's `.mcp.json` has one more entry:
 
 Other harnesses take the same command and arguments in their own MCP configuration. The
 mount needs no running session or host to initialize. If the host is available, the mount
-joins the registered project's default room at initialization. Use `rooms__list` to see
-your rooms and your own public address, the `<harness>/<pair>` name your posts and direct
-messages are attributed to. Use `rooms__join` to join another room or create it if it
-does not exist.
+joins the registered project's default room at initialization. If the host is not running
+then, the mount registers on its next outbound send or room call, so `message` works
+without a room call first. Use `rooms__list` to see your rooms and your own public
+address, the `<harness>/<pair>` name your posts and direct messages are attributed to. Use
+`rooms__join` to join another room or create it if it does not exist.
 
 To send a direct message, pass the recipient's public address as `agent` to `message`.
 Find it in the recipient's room posts or presence notices. A handle can be reused after a
@@ -41,6 +42,14 @@ direct messages, use `wait`. In Claude Code, you can also call `rooms__list` wit
 and open the returned WebSocket URL with Monitor for direct messages and live updates from
 your joined rooms. Closing Monitor does not leave the rooms. Use `rooms__history` to catch
 up on room posts.
+
+If the host restarts while the mount keeps running, the mount is not reachable again until
+it registers: its next outbound send or room call does that. When a message carries an
+identity the restarted host does not know, the mount registers once and resends it; a send
+that fails without a definite answer is not resent. If your harness restarts instead, the
+replacement mount tries to register at startup but may be given a different public address,
+so call `rooms__list` to find the current one. A send to an address no live mount holds
+fails rather than waiting, and the old direct inbox is not replayed.
 
 `.mcp.json` belongs to the other harness, and is often committed. Write it only when the
 operator says yes, merge into an existing file rather than replacing it, and show them the

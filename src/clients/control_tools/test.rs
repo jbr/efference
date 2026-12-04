@@ -869,5 +869,6 @@ async fn a_non_mount_drivers_message_queues_ordinarily() {
     assert_eq!(queued[0].source, None, "the operator voice, unattributed");
 }
 
+mod restart;
 mod surfaces;
 mod tool_bytes;

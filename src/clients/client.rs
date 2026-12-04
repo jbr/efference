@@ -27,7 +27,7 @@ use crate::protocol::sessions::{
     SessionState,
 };
 use crate::protocol::transcript::TranscriptRead;
-use crate::protocol::turns::{Landing, QueuedTurn};
+use crate::protocol::turns::{Landing, QueuedTurn, UNKNOWN_PARTICIPANT};
 use crate::record::log::Approval;
 use crate::record::log::attachment::Arrival;
 use crate::session::submitted::SubmittedTurn;
@@ -37,9 +37,32 @@ mod rooms;
 mod transport;
 
 pub use host::SessionRead;
+pub use rooms::ParticipantDirectSend;
 pub use transport::Waited;
 use transport::{json_field, read_2xx};
 use trillium_client::Method;
+
+/// The host refused a mount's private participant credential before delivery
+/// (docs/rooms.md): the id is absent from the host's registry, as after a host restart or
+/// an expiry. Nothing was delivered, so the caller may register again and retry once.
+#[derive(Debug)]
+pub struct StaleParticipant {
+    pub message: String,
+}
+
+impl std::fmt::Display for StaleParticipant {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for StaleParticipant {}
+
+/// The `Landing` a `202` turn answer reports, or `Queued` when it reports none.
+fn landing(answer: &str) -> Landing {
+    let delivery = json_field(answer, "delivery").unwrap_or_default();
+    Landing::parse(&delivery).unwrap_or(Landing::Queued)
+}
 
 /// A client bound to one daemon control socket. Cheap to [`Clone`] (the inner
 /// trillium client is `Arc`-backed) so a client can hand a copy to a
@@ -150,9 +173,58 @@ impl Client {
         answers: Option<&str>,
         participant: Option<&str>,
     ) -> Result<std::result::Result<Landing, String>> {
-        // The structured spelling, always: the client holds the document it
-        // means to send, and the gate resolves uploads, validates agent
-        // identities and refuses filesystem targets (docs/control-api.md).
+        let body = Self::submit_body(turn, answers, participant)?;
+        let path = self.versioned("/turns");
+        match self
+            .send_declinable(Method::Post, &path, Some(body))
+            .await?
+        {
+            Ok(answer) => Ok(Ok(landing(&answer))),
+            Err(declined) => Ok(Err(declined)),
+        }
+    }
+
+    /// Submit an eligible mount send (docs/rooms.md): a nonblank message that names no
+    /// answer, carrying the mount's private participant id. The host marks the one
+    /// refusal this can recover from — its registry not holding the credential before
+    /// delivery — with `not_delivered` and `detail.reason: "unknown_participant"` (a
+    /// pending question would have made the message a note instead). That marker, not the
+    /// human message, decides: the refusal comes back as a typed [`StaleParticipant`] the
+    /// caller may recover from by registering again and retrying once. Every other
+    /// `not_delivered`, and every other refusal, stays an ordinary declinable answer.
+    pub(crate) async fn submit_mount(
+        &self,
+        turn: &SubmittedTurn,
+        participant: &str,
+    ) -> Result<std::result::Result<Landing, String>> {
+        let body = Self::submit_body(turn, None, Some(participant))?;
+        let path = self.versioned("/turns");
+        match self
+            .send_declinable_coded(Method::Post, &path, Some(body))
+            .await?
+        {
+            Ok(answer) => Ok(Ok(landing(&answer))),
+            Err(declined)
+                if declined.code.as_deref() == Some("not_delivered")
+                    && declined.reason.as_deref() == Some(UNKNOWN_PARTICIPANT) =>
+            {
+                Err(anyhow::Error::new(StaleParticipant {
+                    message: declined.message,
+                }))
+            }
+            Err(declined) => Ok(Err(declined.message)),
+        }
+    }
+
+    /// The structured `POST /turns` body (docs/control-api.md): the client holds the
+    /// document it means to send, and the gate resolves uploads, validates agent
+    /// identities and refuses filesystem targets. Field order is fixed here so the same
+    /// inputs send the same bytes every call.
+    fn submit_body(
+        turn: &SubmittedTurn,
+        answers: Option<&str>,
+        participant: Option<&str>,
+    ) -> Result<String> {
         let references: serde_json::Map<String, serde_json::Value> = turn
             .content
             .references
@@ -175,17 +247,7 @@ impl Client {
         if let Some(participant) = participant {
             body["participant"] = participant.into();
         }
-        let path = self.versioned("/turns");
-        match self
-            .send_declinable(Method::Post, &path, Some(body.to_string()))
-            .await?
-        {
-            Ok(answer) => {
-                let delivery = json_field(&answer, "delivery").unwrap_or_default();
-                Ok(Ok(Landing::parse(&delivery).unwrap_or(Landing::Queued)))
-            }
-            Err(declined) => Ok(Err(declined)),
-        }
+        Ok(body.to_string())
     }
 
     /// The `POST /turns` body: `text`, plus `submission_id` and `source`

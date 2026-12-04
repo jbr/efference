@@ -19,6 +19,12 @@ pub fn mint_submission_id() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The machine-readable `detail.reason` on a `409 not_delivered` whose cause is the
+/// host's registry refusing a mount's participant credential before delivery — the
+/// one refusal a mount may recover from by registering again (docs/control-api.md).
+/// No other refusal carries this reason.
+pub(crate) const UNKNOWN_PARTICIPANT: &str = "unknown_participant";
+
 /// Where a submitted turn went: the `delivery` a `POST /turns` answer carries
 /// (docs/control-api.md), and the one the `verbs` topic says a turn would get now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

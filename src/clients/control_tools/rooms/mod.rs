@@ -50,7 +50,7 @@ impl RoomState {
     /// [`Self::mount`] with the launch directory named rather than read.
     pub(crate) fn mount_at(executor: ClientExecutor, cwd: std::path::PathBuf) -> Self {
         Self {
-            participant: Some(Participant::new(executor.clone(), cwd)),
+            participant: Some(Participant::new(&executor, cwd)),
             executor: Executor::Client(executor),
         }
     }

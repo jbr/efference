@@ -635,7 +635,10 @@ send, which is left as a durable inbox note instead.
   address instead of refusing it: `delivery` is `noted`, the ask stays pending, no
   `User` entry opens, and the agent reads the note at its next triage point
   ([inbox.md](inbox.md), [tools.md](tools.md)). A supplied credential the server
-  cannot verify is refused before delivery, even when no ask is pending.
+  cannot verify is refused before delivery, even when no ask is pending. When the host's
+  registry does not hold it (an unknown or expired participant), the refusal carries
+  `detail.reason: "unknown_participant"` (`409 not_delivered`, below); a server with no
+  registry to consult refuses without that marker.
 - `202 {"status":"accepted","submission_id":"<string>","delivery":"<string>"}` — enqueued; watch
   `/events` (or `/state`) for the result. The echoed id is informational: any
   effect of a request — including the `User` entry carrying this id — may
@@ -662,8 +665,13 @@ send, which is left as a durable inbox note instead.
   contains the reason in the sender's register, with the question and its handle (`not delivered:
   child is asking (3.1) "Delete the old migrations?" — reply with reply_to: "3.1"`), or
   who answered a stale one and how; `detail` contains the pending `ask` (`null` when none
-  is). Nothing is queued. A `500 internal` means the server could not record the
-  note: nothing was queued or held, and the ask stays pending.
+  is). Nothing is queued. A credential the host's registry does not hold adds
+  `detail.reason: "unknown_participant"` to that detail — beside the pending `ask` when
+  one is present, not replacing it. No other cause of `not_delivered` sets a reason, so a
+  client recovers (registers again and resends once) only from that marked refusal; a
+  `not_delivered` without the marker is passed on as an ordinary refusal. A `500
+  internal` means the server could not record the note: nothing was queued or held, and
+  the ask stays pending.
 - `400 bad_request` — unparseable body, or a `submission_id` outside 1–128 bytes
 
 #### `DELETE /turns/:submission_id`
@@ -2223,7 +2231,7 @@ returning the same code cannot disagree about the status:
 | `invalid_decision` | 400 | a well-formed decision verb the daemon doesn't implement — the client is version-skewed, not buggy |
 | `not_found` | 404 | no such notification id, proposal `seq`, process id, or mounted tool name |
 | `gate_moved` | 409 | `PUT /approvals/:call_id` or `POST /approvals/:call_id/escalate` whose id is not the pending gate; `detail` carries the current gate |
-| `not_delivered` | 409 | `POST /turns` held to naming its question — it carries `answers` or an agent's `source` — while a question it does not name is pending, or naming one that is not pending; `detail` carries the pending `ask` |
+| `not_delivered` | 409 | `POST /turns` held to naming its question — it carries `answers` or an agent's `source` — while a question it does not name is pending, or naming one that is not pending; `detail` carries the pending `ask`. A mount participant credential the host registry does not hold adds `detail.reason: "unknown_participant"` |
 | `not_continuable` | 409 | `POST /loop/continue` at a moment with no continue in it — busy, gated, asking, or a wire tail that means nothing to re-prompt |
 | `starting` | 409 | a route a starting session does not serve: everything but `/state`, `/events`, and `/turns` until it has started (*A starting session*) |
 | `too_large` | 413 | `/files` was asked for a file past the view limit ([web-bind.md](web-bind.md)) |

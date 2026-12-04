@@ -6,12 +6,13 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use serde_json::Value;
 
+use super::mount::Participant;
 use super::stream::Streams;
 use super::watch::Watch;
 use crate::clients::client::{Client, Waited};
@@ -43,6 +44,11 @@ struct MountCell {
     identity: Mutex<Option<MountIdentity>>,
     expects: AtomicBool,
     changed: tokio::sync::Notify,
+    /// The owner that mints the identity, set when the mount builds its participant
+    /// (docs/rooms.md). Weak because the participant holds this executor: a live mount
+    /// keeps the owner, and a test executor without one still waits for a registration
+    /// another path may have started.
+    registrar: Mutex<Option<Weak<Participant>>>,
 }
 
 /// The HTTP-over-control-channel executor used by the CLI and MCP mounts. An operator
@@ -325,6 +331,64 @@ impl ClientExecutor {
                 return None;
             }
         }
+    }
+
+    /// Give this executor the owner that mints its room identity (docs/rooms.md). Every
+    /// clone shares the cell, so a verb dispatched through [`Control`](super::Control)
+    /// reaches the same owner the room verbs register through.
+    pub(super) fn set_registrar(&self, registrar: Weak<Participant>) {
+        *self
+            .mount
+            .registrar
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(registrar);
+    }
+
+    /// The identity a mount send needs, registering it now when the mount holds none
+    /// (docs/rooms.md). A registration already in flight is waited on: the registrar
+    /// serializes them, so concurrent sends share one. An executor with no registrar falls
+    /// back to waiting for one the MCP handshake started, then refuses.
+    pub(super) async fn ensure_mount_identity(&self, bound: Duration) -> Result<MountIdentity> {
+        if let Some(identity) = self.mount_identity() {
+            return Ok(identity);
+        }
+        let Some(registrar) = self.registrar() else {
+            return self.await_mount_identity(bound).await.ok_or_else(|| {
+                anyhow!(
+                    "this mount's room identity is not registered yet; retry after a room \
+                     verb registers it"
+                )
+            });
+        };
+        registrar.ensure().await?;
+        self.mount_identity()
+            .ok_or_else(|| anyhow!("the mount registered but holds no room identity"))
+    }
+
+    /// Replace a credential the host refused before delivery (docs/rooms.md). Concurrent
+    /// sends that lost the same credential share one registration: the registrar keeps the
+    /// first and hands the rest the identity it minted. Fails when there is no registration
+    /// owner to renew through.
+    pub(super) async fn renew_mount_identity(&self, stale: &str) -> Result<MountIdentity> {
+        let registrar = self.registrar().ok_or_else(|| {
+            anyhow!(
+                "the host refused this mount's room identity but it cannot be renewed: this \
+                 mount has no registration owner"
+            )
+        })?;
+        registrar.renew(stale).await?;
+        self.mount_identity()
+            .ok_or_else(|| anyhow!("the mount renewed but holds no room identity"))
+    }
+
+    /// The owner that mints this mount's identity, when one is still alive.
+    fn registrar(&self) -> Option<Arc<Participant>> {
+        self.mount
+            .registrar
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .and_then(Weak::upgrade)
     }
 
     /// Where this mount's next page of `id`'s transcript starts.

@@ -318,6 +318,10 @@ async fn post_turns_holds_every_client_to_naming_its_question() {
             .contains("no room registry to verify it against"),
         "{body}"
     );
+    assert!(
+        body["detail"].get("reason").is_none(),
+        "a server with no registry cannot mark the refusal as a stale participant: {body}"
+    );
 
     let wrong = app
         .post("/v1/turns")

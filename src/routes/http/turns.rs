@@ -4,7 +4,9 @@
 use super::*;
 use crate::host::Host;
 use crate::protocol::answers::{StatusBody, StatusWord};
-use crate::protocol::turns::{Landing, QueuedTurn, TurnAccepted, WithdrawnTurns};
+use crate::protocol::turns::{
+    Landing, QueuedTurn, TurnAccepted, UNKNOWN_PARTICIPANT, WithdrawnTurns,
+};
 use crate::record::log::{ReferenceAccess, ReferenceTargetKind};
 use crate::routes::host_http::host_of;
 use crate::session::Decider;
@@ -30,9 +32,13 @@ pub(super) async fn submit_turn(mut conn: Conn) -> Conn {
         Err(message) => return fail(conn, ErrorCode::BadRequest, message),
     };
     let host = host_of(&conn);
-    let sender = match mount_sender(host.as_deref(), parsed.participant.as_deref()) {
+    let sender = match resolve_mount_sender(
+        shared.as_deref(),
+        host.as_deref(),
+        parsed.participant.as_deref(),
+    ) {
         Ok(sender) => sender,
-        Err(message) => return respond(conn, &not_delivered(shared.as_deref(), message)),
+        Err(body) => return respond(conn, &body),
     };
     let submission_id = parsed
         .submission_id
@@ -234,37 +240,86 @@ fn not_delivered(session: Option<&Session>, message: String) -> ErrorBody {
     ErrorBody::new(ErrorCode::NotDelivered, message).with_detail(detail)
 }
 
+/// [`not_delivered`] with a machine-readable `reason` merged into `detail`, for the one
+/// refusal a client may recover from without a person (docs/control-api.md). The ask
+/// detail is kept: when a question is pending it stays in the same object beside the
+/// reason, so a client reading `detail` for the ask still finds it.
+fn not_delivered_reasoned(session: Option<&Session>, message: String, reason: &str) -> ErrorBody {
+    let detail = session.map_or(Value::Null, |session| session.topic_json(Topic::Ask));
+    let detail = match detail {
+        Value::Object(mut map) => {
+            map.insert("reason".to_string(), Value::String(reason.to_string()));
+            Value::Object(map)
+        }
+        // No ask to carry (the ask topic is an object or null); the reason is the detail.
+        _ => serde_json::json!({ "reason": reason }),
+    };
+    ErrorBody::new(ErrorCode::NotDelivered, message).with_detail(detail)
+}
+
+/// Why a carried participant credential was refused before delivery. Only
+/// [`UnknownParticipant`](Self::UnknownParticipant) is the host registry's definitive
+/// refusal of a stale credential — the one a mount may recover from by registering
+/// again. A server with no registry to consult cannot make that claim, so its refusal
+/// is not marked (docs/control-api.md).
+enum MountSenderError {
+    /// The body carries a credential and this server has no registry to resolve it.
+    NoRegistry(String),
+    /// The host's registry does not hold the credential: unknown or expired.
+    UnknownParticipant(String),
+}
+
 /// The proven sender of a mount's eligible send (docs/tools.md): the public address
 /// the host derived from the private participant credential the body carries. `None`
 /// when the body carries no credential — an unproven sender takes the ordinary turn
-/// path. An error when the body carries a credential: with a host, one the host does
-/// not know is stale or wrong; with no host, there is no registry to verify it
-/// against. Either way the send fails closed — refused before any delivery rather
-/// than downgraded to unproven.
+/// path. An error when the body carries a credential: with a host, one the host's
+/// registry does not hold; with no host, there is no registry to verify it against.
+/// Either way the send fails closed — refused before any delivery rather than
+/// downgraded to unproven.
 fn mount_sender(
     host: Option<&Host>,
     participant: Option<&str>,
-) -> Result<Option<MountSender>, String> {
+) -> Result<Option<MountSender>, MountSenderError> {
     let Some(participant) = participant else {
         return Ok(None);
     };
     let Some(host) = host else {
         // A carried credential must be one the server can vouch for; with no registry
         // to resolve it against, the claim cannot be verified, so it fails closed.
-        return Err(
+        return Err(MountSenderError::NoRegistry(
             "not delivered: this send carries a room participant credential, and this \
              server has no room registry to verify it against; submit through the host \
              channel"
                 .to_string(),
-        );
+        ));
     };
     host.participant_address(participant)
         .map(|address| Some(MountSender { address }))
         .map_err(|_| {
-            "not delivered: this mount's room participant is unknown or has expired; retry \
-             after a room verb registers it"
-                .to_string()
+            MountSenderError::UnknownParticipant(
+                "not delivered: this mount's room participant is unknown or has expired"
+                    .to_string(),
+            )
         })
+}
+
+/// Resolve the turn's carried credential into its proven sender, or the
+/// `not_delivered` body to answer with: the registry's marked refusal when it does not
+/// hold the credential, the plain one otherwise (docs/control-api.md).
+fn resolve_mount_sender(
+    session: Option<&Session>,
+    host: Option<&Host>,
+    participant: Option<&str>,
+) -> Result<Option<MountSender>, ErrorBody> {
+    match mount_sender(host, participant) {
+        Ok(sender) => Ok(sender),
+        Err(MountSenderError::UnknownParticipant(message)) => Err(not_delivered_reasoned(
+            session,
+            message,
+            UNKNOWN_PARTICIPANT,
+        )),
+        Err(MountSenderError::NoRegistry(message)) => Err(not_delivered(session, message)),
+    }
 }
 
 /// Describe each named upload as the turn will carry it. Described at submission rather than when
