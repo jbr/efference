@@ -66,6 +66,7 @@ pub(super) fn boot(cwd: &Path) -> SessionBoot<StaticSpotter> {
         },
         model: "m".into(),
         inference: None,
+        cost_visible: false,
         env_policy: crate::config::env_table::EnvPolicy::default(),
         keep_scratch: false,
         triage_prices: None,

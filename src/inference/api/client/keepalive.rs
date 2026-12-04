@@ -179,7 +179,11 @@ impl Client {
             .await
             .map_err(KeepaliveError::other)?;
         serde_json::from_str::<KeepaliveResponse>(&text)
-            .map(KeepaliveResponse::into_request_usage)
+            .map(|response| {
+                response
+                    .into_request_usage()
+                    .with_issuing_endpoint(self.endpoint.clone())
+            })
             .map_err(KeepaliveError::other)
     }
 
@@ -221,7 +225,7 @@ impl Client {
         {
             return Err(KeepaliveError::other(why.to_string()));
         }
-        Ok(completion.request_usage())
+        Ok(self.request_usage(&completion))
     }
 
     /// Whether this client can plant a triage-lineage primer (docs/transport.md): a
@@ -268,7 +272,7 @@ impl Client {
             Ok(completion) => completion,
             Err(e) => return Some(Err(e)),
         };
-        let usage = completion.request_usage();
+        let usage = self.request_usage(&completion);
         if usage.usage.input_tokens == 0 {
             let why = completion
                 .upstream_failure()
@@ -334,6 +338,7 @@ impl KeepaliveResponse {
                 served_by: self.provider,
                 cost: self.usage.cost.into_inline(),
             },
+            issuing_endpoint: None,
         }
     }
 }

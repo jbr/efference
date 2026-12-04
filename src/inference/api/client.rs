@@ -409,6 +409,16 @@ impl Client {
         &self.endpoint
     }
 
+    /// This client's [`RequestUsage`] for `completion`: the completion's counts,
+    /// id, and receipt, stamped with the endpoint (and credentials) that issued
+    /// the request, so a generation lookup runs against the same connection
+    /// rather than whichever client is currently active (docs/transport.md).
+    pub(crate) fn request_usage(&self, completion: &Completion) -> RequestUsage {
+        completion
+            .request_usage()
+            .with_issuing_endpoint(self.endpoint.clone())
+    }
+
     /// Carry the provider's app-attribution headers, if it has any
     /// ([`Provider::attribution`], docs/transport.md). Constant per provider, and
     /// headers rather than body, so they sit outside the cached prefix.

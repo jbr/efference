@@ -262,7 +262,7 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
             return Ok(true);
         };
         self.turn += 1;
-        let calls = commit_completion(&self.shared, completion, self.turn)?;
+        let calls = commit_completion(&self.shared, self.client, completion, self.turn)?;
         if calls.is_empty() {
             self.consolidation.check(&self.shared);
             // The trajectory is ending: a title check, the moment the title peek reads the

@@ -163,10 +163,7 @@ fn the_usage_topic_keeps_its_bytes() {
         }),
     );
     shared.record_request(RequestOrigin::Spot, usage(1, 2, 0, 3));
-    shared.enable_cost_tracking(crate::inference::api::Endpoint::at(
-        crate::record::log::Provider::OpenRouter,
-        "http://127.0.0.1:9/api/v1/messages",
-    ));
+    shared.set_cost_visible(true);
     {
         let mut cost = shared.cost_for_test().lock().unwrap();
         cost.total_usd = 0.0421;
@@ -214,10 +211,7 @@ fn the_usage_topic_keeps_its_bytes() {
             cache_missed_input_tokens: None,
         }),
     );
-    shared.enable_cost_tracking(crate::inference::api::Endpoint::at(
-        crate::record::log::Provider::OpenRouter,
-        "http://127.0.0.1:9/api/v1/messages",
-    ));
+    shared.set_cost_visible(true);
     {
         let mut metrics = shared.metrics_for_test().lock().unwrap();
         metrics.last_request_wall = Some(Timestamp(AT));

@@ -163,13 +163,14 @@ impl Session {
                 limit: caps.context_length,
                 used: metrics.last_turn_usage.as_ref().map(Usage::prompt_tokens),
             });
-        // Session cost (docs/transport.md): the billed running total from the
-        // provider's accounting endpoint, null when the provider has none
-        // (direct Anthropic). `unpriced` counts requests the fetch couldn't
-        // price, so a nonzero value marks the total as an undercount.
+        // Session cost (docs/transport.md): the billed running total across the
+        // connections that price requests, null when none of the session's
+        // connections has an accounting surface and no inline receipt has arrived.
+        // `unpriced` counts requests whose eligible lookup could not resolve, so a
+        // nonzero value marks the total as an undercount.
         let cost = {
             let cell = self.cost.lock().unwrap();
-            cell.endpoint.as_ref().map(|_| Cost {
+            cell.visible.then(|| Cost {
                 usd: cell.total_usd,
                 unpriced: cell.unpriced,
             })

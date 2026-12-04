@@ -2625,14 +2625,16 @@ export interface ContinueOrigin {
   source?: string | null;
 }
 /**
- * The session's billed cost, where the provider prices requests (docs/transport.md).
+ * The session's billed cost, summed over the connections that priced each
+ * request (docs/transport.md).
  *
  * This interface was referenced by `ControlChannel`'s JSON-Schema
  * via the `definition` "Cost".
  */
 export interface Cost {
   /**
-   * Requests that could not be priced, which make `usd` an undercount.
+   * Eligible lookups that could not be priced, which make `usd` an undercount.
+   * A connection with no lookup surface is not counted here.
    */
   unpriced: number;
   usd: number;
@@ -3137,7 +3139,7 @@ export interface Footer {
    */
   context_used?: number | null;
   /**
-   * The session's cost, where the provider prices requests.
+   * The session's cost, where any of its connections price requests.
    */
   cost?: Cost | null;
   /**
@@ -5123,8 +5125,9 @@ export interface UsageView {
    */
   context: ContextWindow | null;
   /**
-   * The billed session total, where the provider has a per-request accounting
-   * surface; `null` where it has none.
+   * The billed session total, where any connection the session uses has a
+   * per-request accounting surface or a request returned cost inline; `null`
+   * when none does.
    */
   cost: Cost | null;
   /**

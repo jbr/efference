@@ -383,13 +383,7 @@ fn state_reports_session_cost_only_when_armed() {
     let v: Value = serde_json::from_str(&shared.state_json()).unwrap();
     assert!(v["usage"]["cost"].is_null());
 
-    shared.enable_cost_tracking(
-        crate::inference::api::Endpoint::at(
-            crate::record::log::Provider::OpenRouter,
-            "https://openrouter.ai/api/v1/messages",
-        )
-        .with_auth_value("Bearer sk-or-test".into()),
-    );
+    shared.set_cost_visible(true);
     let v: Value = serde_json::from_str(&shared.state_json()).unwrap();
     assert_eq!(
         v["usage"]["cost"],

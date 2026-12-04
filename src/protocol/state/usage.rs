@@ -26,8 +26,9 @@ pub struct UsageView {
     /// The boot-fetched context window and the last turn's prompt against it; `null`
     /// when no capabilities were fetched.
     pub context: Option<ContextWindow>,
-    /// The billed session total, where the provider has a per-request accounting
-    /// surface; `null` where it has none.
+    /// The billed session total, where any connection the session uses has a
+    /// per-request accounting surface or a request returned cost inline; `null`
+    /// when none does.
     pub cost: Option<Cost>,
     /// Consecutive main-loop requests that read nothing from the cache and had no
     /// legitimate reason to (docs/log-and-projection.md); 0 once a turn reads warm. A
@@ -67,12 +68,14 @@ pub struct ContextWindow {
     pub used: Option<u64>,
 }
 
-/// The session's billed cost, where the provider prices requests (docs/transport.md).
+/// The session's billed cost, summed over the connections that priced each
+/// request (docs/transport.md).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Cost {
     pub usd: f64,
-    /// Requests that could not be priced, which make `usd` an undercount.
+    /// Eligible lookups that could not be priced, which make `usd` an undercount.
+    /// A connection with no lookup surface is not counted here.
     pub unpriced: u32,
 }
 

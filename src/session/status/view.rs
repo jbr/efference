@@ -216,7 +216,7 @@ impl Session {
             .map(Usage::prompt_tokens);
         let cost = {
             let cell = self.cost.lock().unwrap();
-            cell.endpoint.as_ref().map(|_| Cost {
+            cell.visible.then(|| Cost {
                 usd: cell.total_usd,
                 unpriced: cell.unpriced,
             })

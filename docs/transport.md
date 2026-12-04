@@ -1840,42 +1840,49 @@ same reason `last_request_at` is, and it is *not* cleared by a warm read — a
 divergence named late enough for an earlier breakpoint to still hit is a real
 finding, and clearing on warmth would erase it.
 
-**Session cost telemetry.** Where the provider has a per-request accounting
-surface, every recorded request (turn, triage, spot, keepalive — plus
-keepalive pings funnel through the same two record methods) spawns a
-best-effort fetch of its **billed** cost, folded into a running total that
-`GET /state` reports as `usage.cost = {usd, unpriced}` and the TUI renders
-in the header (`$0.04`) and the session drawer (`cost  $0.0421`). The one exclusion is an `aborted_attempt` line with all-zero
-usage: nothing to price, and fetching it would only run the lookup to
-exhaustion and mark it `unpriced` — an undercount signal for a total that was
-never wrong. An aborted attempt that finalized unparseable billed real tokens
-and is priced like any other request. Cost is fetched, never modeled from a rate card —
-cache read/write/TTL multipliers and per-endpoint price variance make modeling
-brittle. OpenRouter is the one provider with such a surface today. Its Messages
-endpoint returns the billed cost inline — `usage.cost` and `usage.cost_details`
-(prompt and completion shares) on the final streamed `message_delta` and on a
-non-streamed keepalive body, with the serving upstream as `provider` on the
-message — which the response parsers carry as `Receipt` beside `Usage` on
-`Completion` and `RequestUsage`. A request with an inline cost adds it to the
-total directly and spawns no lookup; `usage.jsonl` records it as `cost_usd`
-and the upstream as `served_by`. A request without one (a response that omits
-the field, or a cost-tracked endpoint that never sends it) falls back to
-`GET /api/v1/generation?id=…`, which returns `total_cost`, keyed by the generation id
-each response carries (the same id `usage.jsonl` records — the join to the
-provider's own accounting). The record lands some time after the response
-completes and a too-early GET 404s; the lag is the upstream's (seconds for
-Anthropic-served models, over a minute for `meta/muse-spark-1.3`), so
-the fetch backs off across six attempts (2s through 300s, `COST_FETCH_DELAYS`
-in `session/metrics.rs`); exhaustion increments `unpriced`, so the total is a
-legible undercount rather than a silent one. A request with neither an inline cost
-nor an id has no key for the lookup and is skipped. The lookup goes to
-the main client's endpoint, so a spot's generation id from a different OpenRouter
-account is counted `unpriced` if the lookup does not resolve it, and a
-session whose main provider has no accounting surface reports no cost at all, spots
-included. On direct Anthropic there is no
-per-request cost surface (the Models API has no pricing; the Usage & Cost
-Admin API reports realized org costs in daily buckets under a separate admin
-key) — `usage.cost` is null there and the TUI omits it.
+**Session cost telemetry.** Each recorded request (turn, triage, spot,
+keepalive — plus keepalive pings funnel through the same two record methods)
+carries the endpoint of the connection that issued it. A response with its
+**billed** cost inline adds that cost to a running total directly and spawns no
+lookup; one without goes to a best-effort generation lookup through the same
+issuing endpoint, folded into `usage.cost = {usd, unpriced}` which `GET /state`
+reports and the TUI renders in the header (`$0.04`) and the session drawer
+(`cost  $0.0421`). The issuing connection is what attributes a request, not its
+purpose (`RequestOrigin`) or whichever connection is currently active, so
+retries and every auxiliary request (spotter, triage, title, compaction,
+keepalives) price on the connection that made them. The one exclusion is an
+`aborted_attempt` line with all-zero usage: nothing to price, and fetching it
+would only run the lookup to exhaustion and mark it `unpriced` — an undercount
+signal for a total that was never wrong. An aborted attempt that finalized
+unparseable output billed real tokens, so it is priced like any other request.
+Cost is fetched, never modeled from a rate card — cache read/write/TTL
+multipliers and per-endpoint price variance make modeling brittle. OpenRouter is
+the one provider with such a surface today. Its Messages endpoint returns the
+billed cost inline — `usage.cost` and `usage.cost_details` (prompt and completion
+shares) on the final streamed `message_delta` and on a non-streamed keepalive
+body, with the serving upstream as `provider` on the message — which the response
+parsers carry as `Receipt` beside `Usage` on `Completion` and `RequestUsage`. A
+request with an inline cost adds it to the total directly and spawns no lookup;
+`usage.jsonl` records it as `cost_usd` and the upstream as `served_by`. A request
+without one falls back to `GET /api/v1/generation?id=…`, which returns
+`total_cost`, keyed by the generation id each response carries (the same id
+`usage.jsonl` records — the join to the provider's own accounting). The record
+lands some time after the response completes and a too-early GET 404s; the lag is
+the upstream's (seconds for Anthropic-served models, over a minute for
+`meta/muse-spark-1.3`), so the fetch backs off across six attempts (2s through
+300s, `COST_FETCH_DELAYS` in `session/metrics.rs`); exhaustion increments
+`unpriced`, so the total is a legible undercount rather than a silent one. A
+request with neither an inline cost nor an id has no key for the lookup and is
+skipped. So is a request on a connection with no lookup surface: no request goes
+out, no pricing diagnostic is emitted, and nothing is counted `unpriced`. Cost
+visibility is session-wide but not tied to the main connection: `usage.cost` is
+present when any connection the session uses — main, spotter, or a separate
+triage connection (a shared triage is main) — supports lookup, or when a request
+returns a billed cost inline; a session with neither reports no cost. On direct
+Anthropic there is no per-request cost surface (the Models API has no pricing;
+the Usage & Cost Admin API reports realized org costs in daily buckets under a
+separate admin key) — `usage.cost` is null unless another role connection (or an
+inline receipt) enables it, and the TUI omits it while null.
 
 **OpenRouter** is reached by declaring a connection on it and a provider-scoped
 model slug

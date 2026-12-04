@@ -153,6 +153,14 @@ impl Endpoint {
         Ok(capabilities)
     }
 
+    /// Whether this endpoint's provider exposes a generation-cost lookup
+    /// ([`Self::fetch_generation_cost`], docs/transport.md). OpenRouter is the
+    /// only provider with such a surface; every other provider either bills
+    /// inline or exposes no per-request cost at all.
+    pub fn supports_generation_lookup(&self) -> bool {
+        self.provider == Provider::OpenRouter
+    }
+
     /// One request's billed cost in USD, from the provider's own accounting —
     /// authoritative, never modeled from a rate card (cache read/write/TTL
     /// multipliers make modeling brittle; docs/transport.md). OpenRouter keys

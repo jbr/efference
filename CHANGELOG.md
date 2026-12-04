@@ -43,6 +43,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 ### Fixed
 
 - The daemon no longer warns or logs errors for routine request attempts that recover through a forced-tool-choice fallback. Unpriced generation lookup details are available at debug level; terminal failures and cost estimates still report as before.
+- Generation-cost lookups use the connection that made the request. Session totals include billed costs from supported connections, and connections without per-request accounting no longer add to the unpriced count.
 
 - An MCP mount that survives a host restart can message an agent on its first send, without making a room call first: the mount registers on demand. If the restarted host refuses the mount's old identity before delivery, the mount renews once and resends; a send that fails without a definite answer is not retried.
 - Language servers start in the environment of the session that first uses a project, the same one its shell commands get, instead of the host's. A host started by launchd or from another shell no longer fails to find them on `PATH`.

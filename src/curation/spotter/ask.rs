@@ -82,7 +82,7 @@ impl ForkSpot {
                 Ok(completion) => {
                     // One ledger entry with every request's tokens, under the id and
                     // model of the request that answered last.
-                    let mut answered = completion.request_usage();
+                    let mut answered = self.client.request_usage(&completion);
                     if let Some(earlier) = &usage {
                         answered.usage.add(&earlier.usage);
                     }

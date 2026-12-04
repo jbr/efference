@@ -228,7 +228,7 @@ pub struct Footer {
     /// The model's context window, in tokens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_limit: Option<u64>,
-    /// The session's cost, where the provider prices requests.
+    /// The session's cost, where any of its connections price requests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost: Option<Cost>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

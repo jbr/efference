@@ -180,6 +180,6 @@ async fn triage_attempt(
         raw_keep,
         note,
         verdicts,
-        usage: completion.request_usage(),
+        usage: envelope.client.request_usage(&completion),
     })
 }

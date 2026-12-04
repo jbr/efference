@@ -373,7 +373,7 @@ pub struct Completion {
 /// persists per request (docs/log-and-projection.md). Carried instead of a bare
 /// `Usage` wherever a request's spend is reported upward, so the id survives to the
 /// usage record.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RequestUsage {
     pub id: Option<String>,
     /// The model the response named for itself — recorded per request because the
@@ -386,6 +386,25 @@ pub struct RequestUsage {
     /// and its stated cause are one fact about one request.
     pub cache_miss: Option<CacheMiss>,
     pub receipt: Receipt,
+    /// The endpoint and credential context of the client that issued this request,
+    /// when one [stamped it](Self::with_issuing_endpoint). Runtime-only: a generation
+    /// lookup uses the connection that actually made the request, but the endpoint
+    /// (and its auth value) is never persisted and is omitted from `Debug`.
+    pub(crate) issuing_endpoint: Option<Endpoint>,
+}
+
+impl std::fmt::Debug for RequestUsage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The issuing endpoint is left out on purpose: it carries credentials and
+        // exists for a lookup, not for a log line or a diagnostic.
+        f.debug_struct("RequestUsage")
+            .field("id", &self.id)
+            .field("model", &self.model)
+            .field("usage", &self.usage)
+            .field("cache_miss", &self.cache_miss)
+            .field("receipt", &self.receipt)
+            .finish()
+    }
 }
 
 impl RequestUsage {
@@ -399,6 +418,7 @@ impl RequestUsage {
             usage,
             cache_miss: None,
             receipt: Receipt::default(),
+            issuing_endpoint: None,
         }
     }
 
@@ -414,6 +434,14 @@ impl RequestUsage {
 
     pub fn with_receipt(mut self, receipt: Receipt) -> Self {
         self.receipt = receipt;
+        self
+    }
+
+    /// Stamp this request with the endpoint (and its credential context) of the
+    /// client that issued it, so a generation lookup runs against that same
+    /// connection. Runtime-only — never persisted, never in `Debug`.
+    pub(crate) fn with_issuing_endpoint(mut self, endpoint: Endpoint) -> Self {
+        self.issuing_endpoint = Some(endpoint);
         self
     }
 
@@ -597,6 +625,7 @@ impl Completion {
             usage: self.usage.clone(),
             cache_miss: self.cache_miss.clone(),
             receipt: self.receipt.clone(),
+            issuing_endpoint: None,
         }
     }
 }

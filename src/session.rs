@@ -314,12 +314,13 @@ pub struct Session {
     /// Transport-only: never logged or projected.
     capabilities: Mutex<Option<crate::inference::api::ModelCapabilities>>,
     /// Session cost telemetry (docs/transport.md): the running sum of
-    /// per-generation **billed** costs fetched from the provider's accounting
-    /// endpoint — authoritative, never modeled from a rate card. Behind its own
-    /// `Arc` (like [`UpstreamFailureState`]) because the fetch runs as a spawned
-    /// task after each recorded request. Armed only when the provider has a
-    /// per-request cost surface (OpenRouter today); otherwise `GET /state`
-    /// reports `cost: null`. Transport-only: never logged or projected.
+    /// per-generation **billed** costs, each looked up through the endpoint that
+    /// issued that request — authoritative, never modeled from a rate card. Behind
+    /// its own `Arc` (like [`UpstreamFailureState`]) because the fetch runs as a
+    /// spawned task after each recorded request. Visible when any role connection
+    /// used by the session has a per-request accounting surface, or when a request
+    /// returns a billed cost inline; otherwise `GET /state` reports `cost: null`.
+    /// Transport-only: never logged or projected.
     cost: Arc<Mutex<CostCell>>,
     /// What this session is — the configured model and its working directory
     /// (docs/control-api.md), set once by boot and read by the
@@ -562,12 +563,13 @@ impl Session {
         self.retention.lock().unwrap().advance(entries)
     }
 
-    /// Arm session cost telemetry (docs/transport.md): every recorded request
-    /// spawns a fetch of its billed cost from this endpoint's accounting
-    /// surface. Called by the runtime only when the provider has one
-    /// (OpenRouter today); unarmed, `GET /state` reports `cost: null`.
-    pub fn enable_cost_tracking(&self, endpoint: crate::inference::api::Endpoint) {
-        self.cost.lock().unwrap().endpoint = Some(endpoint);
+    /// Seed session cost visibility (docs/transport.md): whether any role
+    /// connection the session uses has a per-request accounting surface. Set at
+    /// boot or resume; an inline billed receipt also switches it on. The lookup
+    /// itself uses each request's issuing endpoint, never a session-wide one.
+    /// While invisible, `GET /state` reports `cost: null`.
+    pub fn set_cost_visible(&self, visible: bool) {
+        self.cost.lock().unwrap().visible = visible;
     }
 }
 

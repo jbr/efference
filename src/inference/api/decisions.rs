@@ -303,6 +303,7 @@ impl Decisions {
             // The route carries no prompt cache, so it has no cache chain to draw a
             // comparison through (docs/transport.md).
             cache_miss: None,
+            issuing_endpoint: None,
         }
     }
 }

@@ -226,6 +226,18 @@ impl SessionInference {
         })
     }
 
+    /// Whether any role connection this session uses has a per-request generation
+    /// cost surface (docs/transport.md). A shared triage runs on the main
+    /// connection, so `main` covers it.
+    pub fn has_accounting_surface(&self) -> bool {
+        self.main.endpoint.supports_generation_lookup()
+            || self.spotter.endpoint.supports_generation_lookup()
+            || self
+                .triage
+                .as_ref()
+                .is_some_and(|triage| triage.role.endpoint.supports_generation_lookup())
+    }
+
     pub fn identity(&self) -> InferenceIdentity {
         let triage = match &self.triage {
             Some(triage) => TriageIdentity {

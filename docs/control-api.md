@@ -1348,9 +1348,9 @@ not a topic — it is the log's cursor rather than control state, and sits outsi
     "triage_cold_streak": null,             // the same count over a separate triage client's reads (result
                                             //   triages and primers; log-and-projection.md); null while the triage
                                             //   borrows the agent's client, 0 when its own lineage reads warm
-    "cost": {                               // null when the provider has no per-request accounting (transport.md)
-      "usd": 0.0421,                        // billed session total: inline per-response costs plus the provider's accounting endpoint for responses without one
-      "unpriced": 0                         // requests neither source could price (total is an undercount if > 0)
+    "cost": {                               // null when no session connection has per-request accounting and no inline receipt arrived (transport.md)
+      "usd": 0.0421,                        // billed session total: inline per-response costs plus each issuing connection's accounting endpoint for responses without one
+      "unpriced": 0                         // eligible lookups that could not price a request (total is an undercount if > 0); unsupported connections are not counted
     },
     "plan": {                               // null off the Codex backend (transport.md)
       "type": "plus",                       // x-codex-plan-type

@@ -1,7 +1,7 @@
 // The context meter and the session cost (docs/web-client.md): an endpoint
 // that reported no window sends `limit: null`, which draws the count alone
-// instead of throwing, and a provider that prices no requests sends no cost,
-// which draws no readout beside the meter.
+// instead of throwing, and a session whose connections price no requests sends
+// no cost, which draws no readout beside the meter.
 
 import { describe, expect, it, test } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";

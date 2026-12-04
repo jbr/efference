@@ -165,7 +165,9 @@ impl Spotter for JevSpot {
         // (`RequestUsage::absorb`).
         let mut usage = None;
         for answered in [&positive, &negative].into_iter().flatten() {
-            let request = answered.request_usage();
+            let request = answered
+                .request_usage()
+                .with_issuing_endpoint(self.endpoint.clone());
             match &mut usage {
                 None => usage = Some(request),
                 Some(sum) => sum.absorb(&request),

@@ -295,7 +295,7 @@ pub(super) async fn triage_completion(
         };
         let (why, terminal) = match answer {
             Ok(completion) => {
-                record.usage.push(completion.request_usage());
+                record.usage.push(client.request_usage(&completion));
                 let Some(why) = completion.upstream_failure().map(str::to_string) else {
                     // The attempt that finalizes is the all-clear (docs/transport.md).
                     retry.clear(RetrySurface::Triage);

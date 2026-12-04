@@ -215,9 +215,10 @@ export function Gallery() {
       </Section>
       <Section title="Session cost">
         <p className="g-intro">
-          The provider's running total, drawn beside the context meter. A
-          provider that prices no requests draws nothing; any request the
-          provider could not price prefixes the total with a `~` floor marker.
+          The running total over the connections that price requests, drawn
+          beside the context meter. A session whose connections all price
+          nothing draws nothing; an eligible lookup that could not be priced
+          prefixes the total with a `~` floor marker.
         </p>
         <div className="g-contexts" style={{ fontSize: "0.8rem" }}>
           {(

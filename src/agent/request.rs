@@ -162,7 +162,7 @@ async fn attempt(
         {
             completion.exclude_as_empty();
             *turn += 1;
-            shared.record_request(RequestOrigin::Turn, completion.request_usage());
+            shared.record_request(RequestOrigin::Turn, client.request_usage(&completion));
             shared.append(*turn, completion.assistant)?;
             Ok(Attempt::Failed {
                 why: Exclusion::Empty.why().to_string(),
@@ -182,14 +182,20 @@ async fn attempt(
                 // consumed here, so the next turn's first call is not stopped
                 // by it.
                 *turn += 1;
-                shared.record_request(RequestOrigin::AbortedAttempt, completion.request_usage());
+                shared.record_request(
+                    RequestOrigin::AbortedAttempt,
+                    client.request_usage(&completion),
+                );
                 shared.append(*turn, completion.assistant)?;
                 shared.take_interrupt();
                 log::debug!("generation ended by the operator");
                 return Ok(Attempt::Settled(None));
             }
             *turn += 1;
-            shared.record_request(RequestOrigin::AbortedAttempt, completion.request_usage());
+            shared.record_request(
+                RequestOrigin::AbortedAttempt,
+                client.request_usage(&completion),
+            );
             // The provider named the failure as one a retry cannot change
             // (`api/failure.rs`): an exhausted plan, a rejected request.
             let terminal = completion
@@ -254,6 +260,7 @@ fn stream_delta(streamed: Streamed) -> StreamDelta {
 /// and `record_request` never touches the log (docs/log-and-projection.md).
 pub(super) fn commit_completion(
     shared: &Session,
+    client: &Client,
     completion: Completion,
     turn: Turn,
 ) -> Result<Vec<ToolCall>, Error> {
@@ -277,7 +284,7 @@ pub(super) fn commit_completion(
         u.cache_read_input_tokens,
         u.cache_creation_input_tokens
     );
-    shared.record_request(RequestOrigin::Turn, completion.request_usage());
+    shared.record_request(RequestOrigin::Turn, client.request_usage(&completion));
     let hit_cap = completion.hit_output_cap();
     shared.append(turn, completion.assistant)?;
 

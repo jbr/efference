@@ -869,3 +869,89 @@ fn session_header_is_validated_on_described_connections() {
     }
     assert!(load("provider = \"openai\"\nsession-header = \"x-session\"").is_err());
 }
+
+/// Session cost visibility seeds from every role binding, not just the main one
+/// (docs/transport.md): a spotter connection with a generation-cost surface makes the
+/// session show a cost even when the main connection has none.
+#[test]
+fn an_accounting_spotter_seeds_cost_visibility_without_a_main_surface() {
+    let registry = registry(
+        r#"
+[connections.main]
+provider = "anthropic"
+auth = { kind = "env", key = "ANTHROPIC_KEY" }
+
+[connections.router]
+provider = "openrouter"
+auth = { kind = "env", key = "ROUTER_KEY" }
+"#,
+        &environment(&[
+            ("ANTHROPIC_KEY", "anthropic-secret"),
+            ("ROUTER_KEY", "router-secret"),
+        ]),
+    );
+    let inference = registry
+        .resolve(
+            Some("main/claude-sonnet-4-5"),
+            Some("router/anthropic/haiku"),
+            None,
+        )
+        .expect("the roles resolve");
+    assert!(
+        inference.has_accounting_surface(),
+        "the spotter connection can price the requests it issues"
+    );
+}
+
+/// A separate triage connection is another auxiliary binding, so its accounting
+/// surface seeds visibility while a shared triage is covered by the main connection.
+#[test]
+fn a_separate_accounting_triage_seeds_cost_visibility() {
+    let registry = registry(
+        r#"
+[connections.main]
+provider = "anthropic"
+auth = { kind = "env", key = "ANTHROPIC_KEY" }
+
+[connections.router]
+provider = "openrouter"
+auth = { kind = "env", key = "ROUTER_KEY" }
+"#,
+        &environment(&[
+            ("ANTHROPIC_KEY", "anthropic-secret"),
+            ("ROUTER_KEY", "router-secret"),
+        ]),
+    );
+    let inference = registry
+        .resolve(
+            Some("main/claude-sonnet-4-5"),
+            Some("main/claude-haiku-4-5"),
+            Some(TriageChoice::separate(
+                "router/anthropic/haiku".to_string(),
+                false,
+            )),
+        )
+        .expect("the roles resolve");
+    assert!(
+        inference.has_accounting_surface(),
+        "the separate triage connection can price the requests it issues"
+    );
+}
+
+/// With no accounting surface anywhere, the session still shows no cost: the seed
+/// is not merely "a session exists".
+#[test]
+fn an_all_anthropic_session_has_no_accounting_surface() {
+    let registry = registry(
+        r#"
+[connections.main]
+provider = "anthropic"
+auth = { kind = "env", key = "ANTHROPIC_KEY" }
+"#,
+        &environment(&[("ANTHROPIC_KEY", "anthropic-secret")]),
+    );
+    let inference = registry
+        .resolve(Some("main/claude-sonnet-4-5"), None, None)
+        .expect("the roles resolve");
+    assert!(!inference.has_accounting_surface());
+}

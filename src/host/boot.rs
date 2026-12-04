@@ -412,6 +412,7 @@ async fn prepare_minting(
         capabilities,
         model: model.to_string(),
         inference: Some(inference.identity()),
+        cost_visible: inference.has_accounting_surface(),
         env_policy,
         keep_scratch,
         triage_prices,

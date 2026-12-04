@@ -124,7 +124,10 @@ impl ConsolidationCheck {
             )
             .await
             .map_err(|error| format!("request error: {error}"))?;
-        shared.record_request(RequestOrigin::Consolidation, completion.request_usage());
+        shared.record_request(
+            RequestOrigin::Consolidation,
+            self.client.request_usage(&completion),
+        );
         account(
             completion.assistant_output(),
             completion.finish.as_ref(),

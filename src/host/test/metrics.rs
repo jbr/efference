@@ -410,15 +410,10 @@ fn inline_cost_prices_a_request_and_is_recorded() {
     let (usage_path, _usage_path_dir) = temp_file("inline-cost-test-usage.jsonl");
     let (shared, _turns_rx) = Session::in_memory();
     shared.attach_usage_log(&usage_path);
-    // Armed, so the request without an inline cost would be queued for the lookup
-    // (not run here: no runtime). The first two must sum to the total by themselves.
-    shared.enable_cost_tracking(
-        crate::inference::api::Endpoint::at(
-            crate::record::log::Provider::OpenRouter,
-            "http://127.0.0.1:9/api/v1/messages",
-        )
-        .with_auth_value("Bearer test".into()),
-    );
+    // Visible, so the request without an inline cost would be eligible for the lookup
+    // (not run here: no runtime or issuing endpoint). The first two must sum to the
+    // total by themselves.
+    shared.set_cost_visible(true);
     let request = |cost: Option<f64>| {
         RequestUsage::new(Usage::default())
             .with_id("gen-1")
@@ -514,14 +509,15 @@ async fn an_exhausted_generation_lookup_counts_the_request_unpriced() {
     let (usage_path, _dir) = temp_file("exhausted-lookup-test-usage.jsonl");
     let (shared, _turns_rx) = Session::in_memory();
     shared.attach_usage_log(&usage_path);
-    shared.enable_cost_tracking(
-        crate::inference::testing::refusing_endpoint(
-            crate::record::log::Provider::OpenRouter,
-            "/api/v1/generation",
-        )
-        .with_auth_value("Bearer test".into()),
-    );
-    let request = RequestUsage::new(Usage::default()).with_id("gen-exhausted");
+    shared.set_cost_visible(true);
+    let endpoint = crate::inference::testing::refusing_endpoint(
+        crate::record::log::Provider::OpenRouter,
+        "/api/v1/generation",
+    )
+    .with_auth_value("Bearer test".into());
+    let request = RequestUsage::new(Usage::default())
+        .with_id("gen-exhausted")
+        .with_issuing_endpoint(endpoint);
     shared.record_request(RequestOrigin::Turn, request);
 
     // The spawned fetch sleeps across the whole delay schedule; each sleep lets the

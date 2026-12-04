@@ -81,14 +81,15 @@ pub(crate) struct Metrics {
     pub(crate) triage_keepalive_skipped: Option<KeepaliveSkip>,
 }
 
-/// Session cost telemetry (docs/transport.md): the endpoint whose accounting
-/// surface prices requests (armed by [`Session::enable_cost_tracking`], only when
-/// the provider has one — OpenRouter today), the running sum of billed USD, and
-/// how many requests couldn't be priced (so the total is legibly an
-/// undercount rather than silently wrong).
+/// Session cost telemetry (docs/transport.md): whether any connection the session
+/// uses has a generation-cost surface (seeded at boot from the role connections and
+/// switched on by an inline billed receipt), the running sum of billed USD, and how
+/// many requests couldn't be priced (so the total is legibly an undercount rather
+/// than silently wrong). Each lookup uses the endpoint that issued its request —
+/// never a session-wide one.
 #[derive(Default)]
 pub(crate) struct CostCell {
-    pub(super) endpoint: Option<crate::inference::api::Endpoint>,
+    pub(crate) visible: bool,
     pub(crate) total_usd: f64,
     pub(crate) unpriced: u32,
 }
@@ -526,28 +527,36 @@ impl Session {
     /// that request; one that did not goes to [`Self::spawn_cost_fetch`].
     fn price_request(&self, request: &RequestUsage) {
         match request.receipt.cost {
-            Some(cost) => self.cost.lock().unwrap().total_usd += cost.total_usd,
+            Some(cost) => {
+                let mut cell = self.cost.lock().unwrap();
+                cell.total_usd += cost.total_usd;
+                // A billed receipt is itself evidence that this connection prices
+                // requests, whatever the boot-time seed knew.
+                cell.visible = true;
+            }
             None => self.spawn_cost_fetch(request),
         }
     }
 
-    /// Price one recorded request off the provider's accounting endpoint
+    /// Price one recorded request off the accounting endpoint that issued it
     /// (docs/transport.md) — a spawned, best-effort fetch keyed by the same
-    /// generation id `persist_usage` just wrote. No-op unless cost tracking is
-    /// armed, the request carried an id, and a tokio runtime is present (tests
-    /// call the record methods synchronously). The generation record lands
-    /// some time after the response completes and a too-early GET 404s; how
-    /// long varies by upstream, so the attempts back off across
-    /// [`COST_FETCH_DELAYS`]. Exhaustion counts the request `unpriced` — the
-    /// total stays a legible undercount instead of a silent one.
+    /// generation id `persist_usage` just wrote. No-op unless the issuing endpoint
+    /// supports generation lookup, the request carried an id, and a tokio runtime is
+    /// present (tests call the record methods synchronously). A connection with no
+    /// lookup surface is not an error: it simply contributes no cost, no diagnostic,
+    /// and no `unpriced` count. The generation record lands some time after the
+    /// response completes and a too-early GET 404s; how long varies by upstream, so
+    /// the attempts back off across [`COST_FETCH_DELAYS`]. Exhaustion counts the
+    /// request `unpriced` — the total stays a legible undercount instead of a silent
+    /// one.
     fn spawn_cost_fetch(&self, request: &RequestUsage) {
-        let (endpoint, id) = {
-            let cell = self.cost.lock().unwrap();
-            match (&cell.endpoint, &request.id) {
-                (Some(endpoint), Some(id)) => (endpoint.clone(), id.clone()),
-                _ => return,
-            }
+        let Some(id) = request.id.clone() else { return };
+        let Some(endpoint) = request.issuing_endpoint.clone() else {
+            return;
         };
+        if !endpoint.supports_generation_lookup() {
+            return;
+        }
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             return;
         };

@@ -1970,10 +1970,10 @@
       "type": "object"
     },
     "Cost": {
-      "description": "The session's billed cost, where the provider prices requests (docs/transport.md).",
+      "description": "The session's billed cost, summed over the connections that priced each\nrequest (docs/transport.md).",
       "properties": {
         "unpriced": {
-          "description": "Requests that could not be priced, which make `usd` an undercount.",
+          "description": "Eligible lookups that could not be priced, which make `usd` an undercount.\nA connection with no lookup surface is not counted here.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -3026,7 +3026,7 @@
               "type": "null"
             }
           ],
-          "description": "The session's cost, where the provider prices requests."
+          "description": "The session's cost, where any of its connections price requests."
         },
         "held": {
           "description": "The operator holds the session: nothing queued runs until the hold is released\n(docs/control-channel.md).",
@@ -9481,7 +9481,7 @@
               "type": "null"
             }
           ],
-          "description": "The billed session total, where the provider has a per-request accounting\nsurface; `null` where it has none."
+          "description": "The billed session total, where any connection the session uses has a\nper-request accounting surface or a request returned cost inline; `null`\nwhen none does."
         },
         "cumulative": {
           "allOf": [

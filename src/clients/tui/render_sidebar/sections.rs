@@ -250,9 +250,10 @@ impl<'a> InteractiveState<'a> {
             if let Some(skipped) = &u.keepalive_skipped {
                 rows.push(("", format!("⚠ {}", keepalive_note(skipped)), header));
             }
-            // Session cost (docs/transport.md): billed dollars from the provider's
-            // accounting, absent where no per-request surface exists (direct
-            // Anthropic). A nonzero unpriced count marks the total an undercount.
+            // Session cost (docs/transport.md): billed dollars summed over the
+            // connections that price each request, absent when none of the
+            // session's connections has a per-request surface. A nonzero unpriced
+            // count marks the total an undercount.
             if let Some(cost) = &u.cost {
                 let usd = cost.usd;
                 let mut value = if usd >= 1.0 {

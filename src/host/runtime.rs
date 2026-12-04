@@ -54,6 +54,10 @@ pub struct SessionBoot<S: Spotter> {
     pub model: String,
     /// The role selections behind `model`; `None` only for a boot built by hand (tests).
     pub inference: Option<crate::inference::InferenceIdentity>,
+    /// Whether any role connection the session uses has a per-request accounting
+    /// surface (docs/transport.md), seeding the session's cost visibility. Carried as
+    /// a flag so no endpoint outlives boot for pricing.
+    pub cost_visible: bool,
     pub env_policy: crate::config::env_table::EnvPolicy,
     /// Leave the scratch dir on disk when the session ends (docs/tools.md).
     pub keep_scratch: bool,
@@ -119,6 +123,7 @@ impl SessionRuntime {
             capabilities,
             model,
             inference,
+            cost_visible,
             env_policy,
             keep_scratch,
             triage_prices,
@@ -163,7 +168,14 @@ impl SessionRuntime {
         // The boot-fetched model capabilities (docs/transport.md) — the caller already
         // treated a failed lookup as fatal, so by here the value always exists.
         session.set_capabilities(capabilities);
-        describe_session(&session, &paths, &client, model, inference, cache_lost_at);
+        describe_session(
+            &session,
+            &paths,
+            model,
+            inference,
+            cost_visible,
+            cache_lost_at,
+        );
         wire_requests(&session, &mut client, &mut triager, &mut spotter);
         // Share the client between the loop and the keepalive task. `tools` is computed
         // once here for the ping; `agent::run` recomputes the same (byte-stable,
@@ -307,14 +319,14 @@ fn submit_kickoff(session: &Session, first_turn: Option<String>) {
     }
 }
 
-/// What the session reports about itself and where it runs: its identity, its cost tracking
-/// where the provider has one, a cache lost at boot, and its usage record.
+/// What the session reports about itself and where it runs: its identity, whether its
+/// connections support cost accounting, a cache lost at boot, and its usage record.
 fn describe_session(
     session: &Session,
     paths: &SessionPaths,
-    client: &Client,
     model: String,
     inference: Option<crate::inference::InferenceIdentity>,
+    cost_visible: bool,
     cache_lost_at: Option<crate::record::log::Timestamp>,
 ) {
     // What this session is, for a client that has to name it on screen
@@ -328,12 +340,11 @@ fn describe_session(
         inference,
         successor: None,
     });
-    // Session cost telemetry (docs/transport.md): armed only where the provider
-    // has a per-request accounting surface (OpenRouter's generation endpoint).
-    // Direct Anthropic has none, so the readout stays absent rather than modeled.
-    if client.endpoint().provider == crate::record::log::Provider::OpenRouter {
-        session.enable_cost_tracking(client.endpoint().clone());
-    }
+    // Session cost telemetry (docs/transport.md): visible when any role connection
+    // the session uses has a per-request accounting surface (OpenRouter's generation
+    // endpoint today). A direct Anthropic session with no inline receipt stays absent
+    // rather than modeled.
+    session.set_cost_visible(cost_visible);
     // The per-request usage record (docs/log-and-projection.md) lives beside the
     // canonical log in the explicitly supplied storage directory.
     if let Some(at) = cache_lost_at {

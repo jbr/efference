@@ -1728,17 +1728,19 @@ hue between 85% and 100%. These are visual fill ranges, not consolidation
 thresholds. Unknown usage draws no fill; an unknown window draws the count
 without a bar.
 
-**Session cost** draws beside the context meter only where the provider prices
-requests; a direct Anthropic session has none, and its header is unchanged. It
-takes the meter's caption line — `$0.51` in the same dim type, with the meter's
-bar left out — because the provider's running total is a sum, not an occupancy.
-`ui/cost.ts` writes the figure for the header and both session cards. A request
-the provider's accounting endpoint could not price makes the total a floor, and
-the presence of any such request prefixes the number with `~` rather than
-naming a count: past the first, "inexact" is the whole of what the reader
-needs. The header shows the count itself in the element's title. Cost and
-context are independent readings, each drawn where its own provider supplies it,
-and not assumed present together.
+**Session cost** draws beside the context meter when any connection the session
+uses prices requests (or a request returned cost inline); a direct Anthropic
+session with neither has none, and its header is unchanged. It takes the meter's
+caption line — `$0.51` in the same dim type, with the meter's bar left out —
+because the billed running total is a sum, not an occupancy. `ui/cost.ts` writes
+the figure for the header and both session cards. An eligible lookup the issuing
+connection's accounting endpoint could not resolve makes the total a floor, and
+the presence of any such request prefixes the number with `~` rather than naming
+a count: past the first, "inexact" is the whole of what the reader needs. A
+connection with no lookup surface contributes no cost and no `~`. The header
+shows the count itself in the element's title. Cost and context are independent
+readings, each drawn where its own source supplies it, and not assumed present
+together.
 
 `ui/PlanMeter.tsx` adds a subscription meter next to context occupancy only when
 `usage.plan` reports a window; other providers leave the header unchanged.

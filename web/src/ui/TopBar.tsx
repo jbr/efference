@@ -61,11 +61,12 @@ export function ContextMeter({
   );
 }
 
-/** Session cost: the provider's billed running total, as a caption beside the
- * context meter. Absent on a provider that prices no requests — a direct
- * Anthropic session has none. `costLabel` marks the total `~` once any request
- * went unpriced, so it reads as a floor; how many did is in the title, since
- * past the first the count adds nothing. */
+/** Session cost: the billed running total over the connections that price
+ * requests, as a caption beside the context meter. Absent when none of the
+ * session's connections has a per-request surface — a direct Anthropic session
+ * with no inline receipt has none. `costLabel` marks the total `~` once an
+ * eligible lookup went unpriced, so it reads as a floor; how many did is in the
+ * title, since past the first the count adds nothing. */
 export function CostMeter({ cost }: { cost: NonNullable<UsageView["cost"]> }) {
   const label = costLabel(cost);
   return (

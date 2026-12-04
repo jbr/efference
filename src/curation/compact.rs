@@ -118,7 +118,7 @@ pub async fn summarize(
     }
     account(&completion).map(|account| Compaction {
         text: with_header(&account),
-        usage: completion.request_usage(),
+        usage: client.request_usage(&completion),
     })
 }
 
