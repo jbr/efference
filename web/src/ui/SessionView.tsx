@@ -35,7 +35,11 @@ import { Inspector } from "./Inspector.tsx";
 import { JumpToLatest } from "./JumpToLatest.tsx";
 import { LightboxHost } from "./Lightbox.tsx";
 import { closeLightbox, useLightboxImage } from "./lightbox.ts";
-import { workspaceFollowLink } from "./fileLinks.ts";
+import {
+  parseLineFragment,
+  workspaceFollowLink,
+  type LineTarget,
+} from "./fileLinks.ts";
 import { useOverlayHistory } from "./overlayHistory.ts";
 import { navigate, treeRoute, useSearch } from "./route.ts";
 import { TopBar } from "./TopBar.tsx";
@@ -53,6 +57,9 @@ interface OpenRequest {
   key: number;
   anchor?: DiffAnchor | null;
   directory?: string;
+  /** The line or range a `#L42` fragment named, for the viewer to highlight
+   * and scroll to once the bytes are loaded. */
+  line?: LineTarget | null;
 }
 
 /** The client's routing, such as it is: the paths the server's SPA index
@@ -68,6 +75,9 @@ function bootFile(): OpenRequest | null {
   return {
     path: route.path,
     directory: route.directory ?? undefined,
+    line: parseLineFragment(
+      typeof location === "undefined" ? "" : location.hash,
+    ),
     callId: null,
     key: 0,
   };
@@ -316,15 +326,19 @@ export function SessionView() {
     },
     [],
   );
-  const onOpenReference = useCallback((path: string, directory: boolean) => {
-    setInspecting(null);
-    setViewingFile((prev) => ({
-      path: directory ? null : path,
-      directory: directory ? path : undefined,
-      callId: null,
-      key: (prev?.key ?? 0) + 1,
-    }));
-  }, []);
+  const onOpenReference = useCallback(
+    (path: string, directory: boolean, line?: LineTarget | null) => {
+      setInspecting(null);
+      setViewingFile((prev) => ({
+        path: directory ? null : path,
+        directory: directory ? path : undefined,
+        line: directory ? null : (line ?? null),
+        callId: null,
+        key: (prev?.key ?? 0) + 1,
+      }));
+    },
+    [],
+  );
   // The gate float, the triage preview and the inspector have no transcript
   // around them to derive this from, so the view derives it once.
   const followLink = useMemo(
@@ -490,6 +504,7 @@ export function SessionView() {
           path={shownFile.path}
           directory={shownFile.directory}
           openKey={shownFile.key}
+          openLine={shownFile.line ?? null}
           openAnchor={openAnchor}
           lastEdit={newestEdit}
           activity={activity}

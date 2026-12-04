@@ -420,9 +420,10 @@ one, a `target`, `/tree`, `/auth/…`) is left to the browser — so the links s
 so the whole card opens the session while the supervisor links and the menu stay separately
 clickable. The client routes besides `/` are `/tree` and its `/tree/<path>`
 subtree — the load-only routes a relative workspace link's `href` uses, the
-subtree naming the file or directory the viewer opens — and they are
-`/sessions/<id>/tree/…` under a host: the same routes with the base in front
-of them, which is why the routes are read with the base removed.
+subtree naming the file or directory the viewer opens, with an optional
+`#L42` or `#L42-L48` fragment naming a line or inclusive range in that file —
+and they are `/sessions/<id>/tree/…` under a host: the same routes with the
+base in front of them, which is why the routes are read with the base removed.
 
 What makes a switch safe is that a session's base is fixed for the life of its view. The api
 layer derives the base from `location` on every call (`api/base.ts`), so `connect` captures it
@@ -1092,11 +1093,17 @@ working directory is resolved by the client from the session working directory
 (`ui/fileLinks.ts`) and opens in the Files viewer — a file as a file, a
 directory as the tree — and the anchor carries the file's `/tree/<path>` route
 as its `href`, so a modified click, a middle click, copy-link and the context
-menu all name the file. The viewer's own renders resolve the same link against
-the open file's directory instead. A link the client does not follow opens in a
-new tab when it is cross-origin (`target="_blank" rel="noopener
-noreferrer"`), and in the viewer whenever it is not followed, since no link may
-unload the session view.
+menu all name the file. A `#L42` or `#L42-L48` fragment rides on that URL and
+highlights and scrolls to the line or inclusive range, opening a Markdown file
+in source mode so a blank or frontmatter line is exact; a plain click applies
+it in place with no reload or address-bar change, while a modified click or a
+fresh load of the copied URL lands on the same target. An out-of-range,
+reversed, or unrecognized fragment — a heading anchor, say — opens the file as
+it otherwise would, with no line target. The viewer's own renders resolve the
+same link against the open file's directory instead. A link the client does not
+follow opens in a new tab when it is cross-origin
+(`target="_blank" rel="noopener noreferrer"`), and in the viewer whenever it is
+not followed, since no link may unload the session view.
 
 Committed assistant text can opt into a separate browser document with an
 `html-artifact` fence, or a drawn diagram with a `mermaid` fence. Ordinary `html`
@@ -1148,8 +1155,10 @@ thinking, the viewer's rendered Markdown files. The model sees nothing of it, an
 artifacts do not use it.
 
 The preamble for new sessions names the web transcript's inline and display forms
-and the `\$` escape. It also encourages relative file links and the prose spellings
-`@agent-name` and `#room-name`, which do not create links or send notifications.
+and the `\$` escape. It also encourages relative file links, including a
+`#L42` or `#L42-L48` fragment that opens the file at that line or inclusive
+range, and the prose spellings `@agent-name` and `#room-name`, which do not
+create links or send notifications.
 
 **What parses as a formula** (`ui/mathSyntax.ts`, a remark plugin):
 
@@ -2387,11 +2396,16 @@ on the open path re-reads it either way; that is live reload, not following.
 blank pane: the endpoint refuses rather than degrades, so every body that
 arrives is whole, and there is no truncation state, windowed fetch, or
 virtualization here. Markdown files default to rendered with a
-`source`/`rendered` toggle; a leading `---` metadata block renders as a field
-list above the prose (`ui/frontmatter.ts`), its lines blanked rather than
-removed so the changed-line stamp still maps by source line. Other files are highlighted source with
-absolute line numbers. `api/files.ts` is the fetch (refusals as values, not
-thrown errors, because the viewer renders them).
+`source`/`rendered` toggle, and a valid `#L42`-style link opens one in source
+mode so its target line — blank or frontmatter included — is exact. The
+toggle is the reader's own mode and persists across files; a link's source
+mode belongs to the open request that named the line, so a later ordinary or
+stale open does not inherit it. A leading
+`---` metadata block renders as a field list above the prose
+(`ui/frontmatter.ts`), its lines blanked rather than removed so the
+changed-line stamp still maps by source line. Other files are highlighted
+source with absolute line numbers. `api/files.ts` is the fetch (refusals as
+values, not thrown errors, because the viewer renders them).
 
 ## Navigating the working directory
 
@@ -2438,10 +2452,16 @@ but the file returns to the tree opened at that directory. On the tree the head
 is the name alone. A relative link in rendered markdown is followed to the
 viewer — resolved against the open file's directory (`ui/fileLinks.ts`), a
 directory link into the tree — and the anchor carries the target's
-`/tree/<path>` route, so a modified click, a middle click, copy-link and the
-context menu name the file too; every other link opens in a new tab, since
-following it in place would unload the session view. `/tree` and its
-`/tree/<path>` subtree are named in `SPA_ROUTES`
+`/tree/<path>` route, with a `#L42` or `#L42-L48` fragment when the link names
+a line or inclusive range, so a modified click, a middle click, copy-link and
+the context menu name the file and the target line too; a plain click applies
+the same target in place. The viewer tints the named line or range with the
+accent and scrolls to its first line, as a viewer highlight rather than a
+browser text selection; a Markdown file opens in source mode for a valid target
+so the tint lands on the numbered line, while a target outside the file is
+dropped and the file keeps its normal mode. Every other link opens in a new
+tab, since following it in place would unload the session view.
+`/tree` and its `/tree/<path>` subtree are named in `SPA_ROUTES`
 (`src/listeners/tcp/gate.rs`), which is also what the service worker's offline
 fallback mirrors.
 

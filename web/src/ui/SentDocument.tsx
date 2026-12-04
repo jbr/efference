@@ -10,7 +10,7 @@ import type {
 import { SentAttachments, SentThumbnail } from "./Attachments.tsx";
 import { ReferenceChipFrame } from "./ComposerReferences.tsx";
 import { Disclosure } from "./Disclosure.tsx";
-import { workspaceFollowLink } from "./fileLinks.ts";
+import { workspaceFollowLink, type LineTarget } from "./fileLinks.ts";
 import { Markdown } from "./Markdown.tsx";
 import {
   markdownAtomPrefix,
@@ -20,7 +20,11 @@ import {
 import { describeKind, isImage } from "./staging.ts";
 import "./SentDocument.css";
 
-export type OpenReference = (path: string, directory: boolean) => void;
+export type OpenReference = (
+  path: string,
+  directory: boolean,
+  line?: LineTarget | null,
+) => void;
 
 /** The Files sidebar serves only the working directory. Use the resolved
  * path, never the historical input spelling or its requested permissions. */

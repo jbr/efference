@@ -7,19 +7,55 @@ import { apiBase } from "../api/base.ts";
 import type { FollowLink } from "./Markdown.tsx";
 import type { OpenReference } from "./SentDocument.tsx";
 
+/** A line or inclusive line range a `#L42` / `#L42-L48` fragment names,
+ * 1-based. A single line has `start === end`. */
+export interface LineTarget {
+  start: number;
+  end: number;
+}
+
+/** The lines a fragment names, or `null` for any other fragment: a heading
+ * anchor, a malformed range, or a reversed one (both ends are included and
+ * must count up). Out-of-range ends are checked against the file when it
+ * loads, since the link grammar does not know its length. */
+export function parseLineFragment(fragment: string): LineTarget | null {
+  const match = /^#L(\d+)(?:-L(\d+))?$/.exec(fragment);
+  if (match === null) return null;
+  const start = Number(match[1]);
+  const end = match[2] === undefined ? start : Number(match[2]);
+  if (start < 1 || end < start) return null;
+  return { start, end };
+}
+
+/** The URL fragment naming `line` — the spelling `treeHref` appends. */
+export function lineFragment(line: LineTarget): string {
+  return line.start === line.end
+    ? `L${line.start}`
+    : `L${line.start}-L${line.end}`;
+}
+
 /** Where a link in the file at `from` points: a path under the working
- * directory, and whether the target is a directory. A trailing slash says
- * directory, and so does a link made of dot segments alone — `.` and `./`
- * name the directory the link sits in, `..` the one above it — so none of
- * them resolves to a file with an empty name. `null` for anything that is
- * not a relative path — a scheme, a protocol-relative or root-absolute URL,
- * a bare fragment — or that climbs out of the root. */
+ * directory, whether the target is a directory, and the line target its
+ * fragment names. A trailing slash says directory, and so does a link made of
+ * dot segments alone — `.` and `./` name the directory the link sits in, `..`
+ * the one above it — so none of them resolves to a file with an empty name.
+ * `null` for anything that is not a relative path — a scheme, a
+ * protocol-relative or root-absolute URL, a bare fragment — or that climbs out
+ * of the root. */
 export function resolveLink(
   from: string,
   href: string,
-): { path: string; dir: boolean } | null {
+): { path: string; dir: boolean; line: LineTarget | null } | null {
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("/")) return null;
-  const bare = href.replace(/[?#].*$/, "");
+  // A fragment is the part after the first `#`; a literal one in a path is
+  // spelled `%23`, so splitting here is exact. A query is dropped from the
+  // path, as it always was.
+  const hashAt = href.indexOf("#");
+  const fragment = hashAt === -1 ? "" : href.slice(hashAt);
+  const bare = (hashAt === -1 ? href : href.slice(0, hashAt)).replace(
+    /\?.*$/,
+    "",
+  );
   if (bare === "") return null;
   let decoded: string;
   try {
@@ -39,7 +75,14 @@ export function resolveLink(
       named = true;
     }
   }
-  return { path: segments.join("/"), dir: !named || decoded.endsWith("/") };
+  const dir = !named || decoded.endsWith("/");
+  return {
+    path: segments.join("/"),
+    dir,
+    // A directory has no lines to point at; its fragment keeps the old
+    // behaviour of naming nothing.
+    line: dir ? null : parseLineFragment(fragment),
+  };
 }
 
 /** The URL that names `path` under the working directory: the shell route the
@@ -49,12 +92,19 @@ export function resolveLink(
  * `base` is the session's path prefix: `""` at a session bind,
  * `/sessions/<id>` at a host (api/base.ts). A directory's URL ends in a
  * slash, the spelling `treeRoute` reads as a directory. */
-export function treeHref(base: string, path: string, dir: boolean): string {
+export function treeHref(
+  base: string,
+  path: string,
+  dir: boolean,
+  line: LineTarget | null = null,
+): string {
   // The working directory itself (a `.` link) is the bare tree, not an
   // empty segment the route would read as a stray slash.
   if (path === "") return `${base}/tree/`;
   const encoded = path.split("/").map(encodeURIComponent).join("/");
-  return `${base}/tree/${encoded}${dir ? "/" : ""}`;
+  // A directory has no lines; the fragment rides only on a file's URL.
+  const fragment = !dir && line !== null ? `#${lineFragment(line)}` : "";
+  return `${base}/tree/${encoded}${dir ? "/" : ""}${fragment}`;
 }
 
 /** The transcript's link behaviour (docs/web-client.md): a relative link
@@ -77,9 +127,9 @@ export function workspaceFollowLink(
     const link = resolveLink("", href);
     if (link === null) return null;
     return {
-      href: treeHref(apiBase(), link.path, link.dir),
+      href: treeHref(apiBase(), link.path, link.dir, link.line),
       names: linkName(link.path, link.dir),
-      follow: () => open(link.path, link.dir),
+      follow: () => open(link.path, link.dir, link.line),
     };
   };
 }

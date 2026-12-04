@@ -2020,6 +2020,14 @@ select {
   border-top: 1px dashed var(--diff-del);
 }
 
+/* A `#L42` / `#L42-L48` link's destination: where the reader asked to go,
+   tinted with the accent rather than the diff colour so a shift target never
+   reads as "what changed". */
+.numbered-line.target {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 2px 0 var(--accent);
+}
+
 /* Markdown highlights at block granularity: the stamped top-level block
    carries the same tint (Markdown.tsx). */
 .prose [data-changed] {

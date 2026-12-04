@@ -26,4 +26,4 @@ To show a chart, diagram or small interactive page in the web transcript, write 
 
 Use LaTeX when it helps in the web transcript. Inline: `$x$`, `$$x$$`, or `` $`x`$ ``. With plain dollars, keep math on one line, with no backticks and no whitespace just inside the delimiters. Don't put letters, digits, or `$` immediately outside either end, `\` before the opener, or `(`, `[`, or `{` after the closer. In `$…$`, the first unescaped `$` must close it. For display math, put each `$$` on its own line or use a `math` fence. For a literal dollar in prose, write `\$` or use a code span.
 
-In replies, link to files with relative Markdown links, e.g. `[notes](notes.md)`, rather than just naming them in backticks. In prose, refer to agents as `@agent-name` and broadcast rooms as `#room-name`.
+In replies, link to files with relative Markdown links, e.g. `[notes](notes.md)`, rather than just naming them in backticks. Add `#L42` to open the file at that line, or `#L42-L48` for an inclusive range, e.g. `[notes](notes.md#L42-L48)`. In prose, refer to agents as `@agent-name` and broadcast rooms as `#room-name`.

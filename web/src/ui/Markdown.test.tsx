@@ -11,7 +11,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { workspaceFollowLink } from "./fileLinks.ts";
+import { workspaceFollowLink, type LineTarget } from "./fileLinks.ts";
 import { InlineMarkdown, Markdown } from "./Markdown.tsx";
 
 vi.hoisted(() => {
@@ -128,6 +128,36 @@ test("a modified click uses the URL and the browser keeps it", async () => {
   const { host, render } = mount();
   await render(<Markdown followLink={followLink}>[a](docs/x.md)</Markdown>);
   const event = click(anchorOf(host), { metaKey: true });
+  expect(event.defaultPrevented).toBe(false);
+  expect(opened).toEqual([]);
+});
+
+test("a line range rides the href and opens in place with its target", async () => {
+  const opened: [string, boolean, LineTarget | null][] = [];
+  const followLink = workspaceFollowLink((path, directory, line) =>
+    opened.push([path, directory, line ?? null]),
+  );
+  const { host, render } = mount();
+  await render(
+    <Markdown followLink={followLink}>[a](docs/x.md#L3-L5)</Markdown>,
+  );
+  const anchor = anchorOf(host);
+  expect(anchor.getAttribute("href")).toBe("/tree/docs/x.md#L3-L5");
+  const event = click(anchor);
+  expect(event.defaultPrevented).toBe(true);
+  expect(opened).toEqual([["docs/x.md", false, { start: 3, end: 5 }]]);
+});
+
+test("a modified click on a line link keeps the fragment URL", async () => {
+  const opened: [string, boolean, LineTarget | null][] = [];
+  const followLink = workspaceFollowLink((path, directory, line) =>
+    opened.push([path, directory, line ?? null]),
+  );
+  const { host, render } = mount();
+  await render(<Markdown followLink={followLink}>[a](docs/x.md#L7)</Markdown>);
+  const anchor = anchorOf(host);
+  expect(anchor.getAttribute("href")).toBe("/tree/docs/x.md#L7");
+  const event = click(anchor, { ctrlKey: true });
   expect(event.defaultPrevented).toBe(false);
   expect(opened).toEqual([]);
 });

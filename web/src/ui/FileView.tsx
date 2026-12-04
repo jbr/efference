@@ -27,7 +27,12 @@ import { FilePath } from "./FilePath.tsx";
 import { FileTreePane } from "./FileTree.tsx";
 import { splitFrontmatter } from "./frontmatter.ts";
 import { Markdown, type FollowLink } from "./Markdown.tsx";
-import { linkName, resolveLink, treeHref } from "./fileLinks.ts";
+import {
+  linkName,
+  resolveLink,
+  treeHref,
+  type LineTarget,
+} from "./fileLinks.ts";
 
 interface Shown {
   text: string;
@@ -35,6 +40,10 @@ interface Shown {
   /** Where the edit that opened (or last landed on) this file is now, if one
    * was named. */
   anchored: AnchorMatch | null;
+  /** The line or inclusive range a link's `#L42` fragment named, once checked
+   * against the file's length; `null` when there is no target or it is out of
+   * range. */
+  line: [number, number] | null;
 }
 
 /** A route's refusal as the viewer reads it: the error body's code and message. */
@@ -88,13 +97,17 @@ function anchorNote(anchored: AnchorMatch): string | null {
  * tree click, follow landing on a new edit — is one of these, and `key` makes
  * "the same file again, for a different call's edit" a distinct request.
  *
- * Every load driven by one of these is unconditional. It carries an anchor to
- * resolve against the bytes, and a `304` would leave nothing to resolve
- * against — while the case it would save (an edit landed, fetch the file) is
- * exactly the case where the body comes back anyway. */
+ * The load the viewer runs for one of these is unconditional. It carries an
+ * anchor to resolve against the bytes, and a `304` would leave nothing to
+ * resolve against — while the case it would save (an edit landed, fetch the
+ * file) is exactly the case where the body comes back anyway. The stream's
+ * conditional refresh answers for the same request too, but only re-reads it;
+ * a `304` there leaves the settled bytes in place. */
 interface Target {
   path: string;
   anchor: DiffAnchor | null;
+  /** The line or range a `#L42` link named, to highlight and scroll to. */
+  line: LineTarget | null;
   /** The reader asked for this one — an `open ⤢`, a tree click, or an edit
    * arriving while follow is on. A jump for a demanded target happens whether
    * or not follow is on; the toggle governs the file moving under you. */
@@ -107,6 +120,7 @@ export function FileView({
   path,
   directory,
   openKey,
+  openLine,
   openAnchor,
   lastEdit,
   activity,
@@ -125,6 +139,9 @@ export function FileView({
   /** Bumped by each open request, so re-opening the same path from a
    * different call re-runs its anchor rather than looking like no change. */
   openKey: number;
+  /** The line or range a link's `#L42` fragment named, or `null`; applied
+   * when the file loads and dropped if it is outside the file. */
+  openLine: LineTarget | null;
   /** Where in the file the call that opened this landed, if it was an edit
    * (session/editAnchor.ts). */
   openAnchor: DiffAnchor | null;
@@ -139,7 +156,9 @@ export function FileView({
 }) {
   const [base] = useState(apiBase);
   const [target, setTarget] = useState<Target | null>(
-    path === null ? null : { path, anchor: openAnchor, demanded: true, key: 0 },
+    path === null
+      ? null
+      : { path, anchor: openAnchor, line: openLine, demanded: true, key: 0 },
   );
   const current = target?.path ?? null;
 
@@ -148,11 +167,26 @@ export function FileView({
   // Following the agent's edits has no control while what it should mean as a
   // session-level mode is undecided; the machinery stays, held off.
   const [follow] = useState(false);
-  const [showSource, setShowSource] = useState(false);
+  // The reader's own mode, remembered across files. A link's target is a
+  // second source of source mode, scoped to the open request that named it:
+  // it is set when that request settles and cleared when the reader toggles,
+  // so an ordinary or stale open does not inherit it while the reader's own
+  // choice keeps travelling with them.
+  const [readerSource, setReaderSource] = useState(false);
+  const [forcedSource, setForcedSource] = useState(false);
+  const sourceMode = readerSource || forcedSource;
   const [treeOpen, setTreeOpen] = useState(path === null);
 
   const etagRef = useRef<string | null>(null);
   const generationRef = useRef(0);
+  /** The open request whose bytes have been shown. A load compares identity
+   * against this to tell settling a request from refreshing it, rather than
+   * reading which fetch happens to return first. */
+  const settledRequestRef = useRef<Target | null>(null);
+  /** The current request, for the stream's callbacks. That effect is rebuilt on
+   * path/anchor/line changes rather than on every request object, so it reads
+   * the request here instead of holding a stale one. */
+  const liveRequestRef = useRef<Target | null>(target);
   /** The line the next render scrolls to, set when a diff or an anchor lands;
    * whether to honor it is the scroll effect's question, so `load` needs no
    * view of the follow toggle. */
@@ -161,13 +195,16 @@ export function FileView({
 
   const load = useCallback(
     async (
-      target: string,
+      /** The open request whose bytes these are. Its identity — not which
+       * fetch returns first — decides whether this load settles the request:
+       * a refresh that beats the request's own fetch still applies its target,
+       * and a later refresh leaves the reader's mode alone. */
+      request: Target,
       conditional: boolean,
-      /** Where the edit that asked for this file landed, resolved once the
-       * bytes are here. */
-      anchor: DiffAnchor | null,
-      demanded: boolean,
     ) => {
+      const target = request.path;
+      const anchor = request.anchor;
+      const line = request.line;
       const generation = ++generationRef.current;
       const result = await fetchFile(
         target,
@@ -202,9 +239,40 @@ export function FileView({
       const anchored =
         anchor === null ? null : locateAnchor(anchor, result.text);
 
+      // A link's target is usable only if both ends are inside the file; an
+      // out-of-range or stale fragment opens the file with no target.
+      // Count lines the way a reader does: a final newline ends the last line
+      // rather than starting an empty one, so `#L42` on a 41-line file is out
+      // of range even though the split has a 42nd element.
+      const lineCount =
+        result.text === ""
+          ? 0
+          : result.text.split("\n").length -
+            (result.text.endsWith("\n") ? 1 : 0);
+      const targetLine =
+        line !== null && line.end <= lineCount
+          ? ([line.start, line.end] as [number, number])
+          : null;
+
+      // The first bytes shown for this request settle it, whichever fetch
+      // carried them: a stream open or poke that answers before the request's
+      // own fetch is still the request's bytes, so its source mode and demanded
+      // scroll apply. A later refresh of the same request only updates the
+      // bytes; the reader's mode stays as they left it.
+      const settles = settledRequestRef.current !== request;
+      if (settles) settledRequestRef.current = request;
+      if (settles) {
+        setForcedSource(
+          targetLine !== null && langForPath(target) === "markdown",
+        );
+      }
+      const demanded = settles ? request.demanded : false;
+
       setRefusal(null);
-      setShown({ text: result.text, changed, anchored });
-      if (anchored !== null && anchored.kind !== "unlocated") {
+      setShown({ text: result.text, changed, anchored, line: targetLine });
+      if (targetLine !== null) {
+        scrollTargetRef.current = { line: targetLine[0], demanded };
+      } else if (anchored !== null && anchored.kind !== "unlocated") {
         scrollTargetRef.current = { line: anchored.line, demanded };
       } else if (changed.changed.length > 0 || changed.removedAt.length > 0) {
         scrollTargetRef.current = {
@@ -224,12 +292,19 @@ export function FileView({
     setDisplayedTarget(target);
     setShown(null);
     setRefusal(null);
+    // A forced source mode belongs to the request that named a target line;
+    // the next request starts from the reader's own mode until it settles.
+    setForcedSource(false);
   }
 
   useEffect(() => {
+    // The stream callbacks run after this effect and read the request here,
+    // so a callback for a same-path request with a fresh key answers for the
+    // request that is actually current.
+    liveRequestRef.current = target;
     if (target === null) return;
     etagRef.current = null;
-    void load(target.path, false, target.anchor, target.demanded);
+    void load(target, false);
   }, [target, load]);
 
   // The change stream (docs/web-bind.md): pokes for the open path, held only
@@ -242,8 +317,10 @@ export function FileView({
   useEffect(() => {
     if (current === null) return;
     let stream: ChangeStream | null = null;
-    const answer = () =>
-      void load(current, true, target?.anchor ?? null, false);
+    const answer = () => {
+      const request = liveRequestRef.current;
+      if (request !== null) void load(request, true);
+    };
     const open = () => {
       stream = fileStream(current, { onOpen: answer, onChange: answer });
     };
@@ -261,7 +338,7 @@ export function FileView({
       stream?.close();
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [current, target?.anchor, load]);
+  }, [current, target?.anchor, target?.line, load]);
 
   // A fresh open request — a call's `open ⤢`, or the inspector's. The key
   // changes per request, so a second call's `open ⤢` on the file already shown
@@ -273,7 +350,13 @@ export function FileView({
     setTarget(
       path === null
         ? null
-        : { path, anchor: openAnchor, demanded: true, key: openKey },
+        : {
+            path,
+            anchor: openAnchor,
+            line: openLine,
+            demanded: true,
+            key: openKey,
+          },
     );
     setTreeOpen(path === null);
   }
@@ -294,6 +377,7 @@ export function FileView({
       setTarget({
         path: lastEdit.path,
         anchor: lastEdit.anchor,
+        line: null,
         // Follow off means the file may still reload under you, but nothing
         // moves the viewport.
         demanded: follow,
@@ -304,9 +388,9 @@ export function FileView({
 
   // Scroll to the target once it is on screen. A demanded jump — an edit the
   // reader clicked, or the one follow just switched to — happens regardless of
-  // the follow toggle; the toggle only governs the file moving under you. In
-  // source view the anchor is the line's `data-line`; in rendered markdown it
-  // is the first stamped block.
+  // the follow toggle; the toggle only governs the file moving under you. A
+  // line target always opens in source view, where every line carries
+  // `data-line`; a change highlight in rendered markdown stamps a block.
   useEffect(() => {
     const scroll = scrollTargetRef.current;
     if (scroll === null || shown === null) return;
@@ -324,7 +408,7 @@ export function FileView({
         body.clientHeight / 2 +
         rect.height / 2;
     }
-  }, [shown, showSource, follow]);
+  }, [shown, sourceMode, follow]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -367,26 +451,37 @@ export function FileView({
     const deletionPoints = new Set(
       shown.anchored !== null ? [] : shown.changed.removedAt.map((n) => n + 1),
     );
-    return (n: number) =>
-      changed.has(n)
-        ? "changed"
-        : deletionPoints.has(n)
-          ? "removed-before"
-          : undefined;
+    // A link's line or range is a shift target, not a change: it keeps its own
+    // tint and can sit on a line that also reads as changed.
+    const targeted = new Set<number>();
+    if (shown.line !== null) {
+      for (let n = shown.line[0]; n <= shown.line[1]; n++) targeted.add(n);
+    }
+    return (n: number) => {
+      const classes: string[] = [];
+      if (changed.has(n)) classes.push("changed");
+      else if (deletionPoints.has(n)) classes.push("removed-before");
+      if (targeted.has(n)) classes.push("target");
+      return classes.length === 0 ? undefined : classes.join(" ");
+    };
   }, [shown]);
 
   const note = shown?.anchored == null ? null : anchorNote(shown.anchored);
   // The tree and the file share the sidebar, one at a time (FileSidebar.css),
   // so choosing a file is also leaving the tree.
-  const onOpenFromTree = useCallback((chosen: string) => {
-    setTreeOpen(false);
-    setTarget((prev) => ({
-      path: chosen,
-      anchor: null,
-      demanded: true,
-      key: (prev?.key ?? 0) + 1,
-    }));
-  }, []);
+  const onOpenFromTree = useCallback(
+    (chosen: string, line: LineTarget | null = null) => {
+      setTreeOpen(false);
+      setTarget((prev) => ({
+        path: chosen,
+        anchor: null,
+        line,
+        demanded: true,
+        key: (prev?.key ?? 0) + 1,
+      }));
+    },
+    [],
+  );
 
   /** The tree, opened down to `dir` — the path's directory segments and a
    * relative link to a directory both land here. */
@@ -407,10 +502,10 @@ export function FileView({
       const link = resolveLink(current, href);
       if (link === null) return null;
       return {
-        href: treeHref(apiBase(), link.path, link.dir),
+        href: treeHref(apiBase(), link.path, link.dir, link.line),
         names: linkName(link.path, link.dir),
         follow: () =>
-          link.dir ? showTree(link.path) : onOpenFromTree(link.path),
+          link.dir ? showTree(link.path) : onOpenFromTree(link.path, link.line),
       };
     },
     [current, onOpenFromTree, showTree],
@@ -452,8 +547,16 @@ export function FileView({
           onDir={showTree}
         />
         {!treeOpen && isMarkdown && (
-          <button className="linkish" onClick={() => setShowSource((s) => !s)}>
-            {showSource ? "rendered" : "source"}
+          <button
+            className="linkish"
+            onClick={() => {
+              // The reader's choice becomes the persistent mode and replaces
+              // the forced one; a later refresh leaves it alone.
+              setReaderSource(!sourceMode);
+              setForcedSource(false);
+            }}
+          >
+            {sourceMode ? "rendered" : "source"}
           </button>
         )}
         <button className="linkish" aria-label="Close files" onClick={onClose}>
@@ -486,7 +589,7 @@ export function FileView({
             {shown !== null &&
               lines !== null &&
               rendered !== null &&
-              (isMarkdown && !showSource ? (
+              (isMarkdown && !sourceMode ? (
                 <>
                   {rendered.fields !== null && (
                     <dl className="file-fields">
