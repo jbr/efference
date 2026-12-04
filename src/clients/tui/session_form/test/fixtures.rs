@@ -250,12 +250,12 @@ pub(in crate::clients::tui::session_form) fn type_str(form: &mut Form, text: &st
 }
 
 /// Open a role's picker from the form page: `Main` is the second row, spotter
-/// the fifth, triage the sixth.
+/// the fourth, triage the fifth.
 pub(in crate::clients::tui::session_form) fn open_picker(form: &mut Form, role: Role) {
     let row = match role {
         Role::Main => 1,
-        Role::Spotter => 4,
-        Role::Triage => 5,
+        Role::Spotter => 3,
+        Role::Triage => 4,
     };
     form.selected = row;
     press(form, KeyCode::Enter);

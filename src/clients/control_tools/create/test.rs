@@ -55,3 +55,23 @@ fn conflicting_triage_selections_are_refused() {
         "{error}"
     );
 }
+/// A retired temperature's compatibility is presence, not a numeric parse: a
+/// number and any other non-null value both reach the request and are carried to
+/// the host, while null and omission are the same non-request (docs/control-api.md).
+#[test]
+fn a_retired_temperature_survives_the_request() {
+    for value in [json!(42), json!("hot")] {
+        let request = request(json!({"temperature": value})).unwrap();
+        assert!(request.options.temperature.is_some(), "{value}");
+        let body = serde_json::to_value(&request).unwrap();
+        assert!(
+            body.get("temperature")
+                .is_some_and(|temperature| !temperature.is_null()),
+            "the value is carried to the host: {body}"
+        );
+    }
+    for body in [json!({}), json!({"temperature": null})] {
+        let request = request(body).unwrap();
+        assert!(request.options.temperature.is_none());
+    }
+}

@@ -284,9 +284,11 @@ prefix, so they seed no cache-touch clock (the keepalive has nothing to ping) an
 `cold` topic reports the session cold from the moment of the resume
 (`Session::mark_cache_lost`) until a request on the new prefix is made, which is a
 person's action ([control-api.md](control-api.md); a compaction before it also ends the
-belief). Effort and temperature are the header's, so a model that refuses the recorded
-effort refuses the resume. A temperature recorded on the direct Anthropic connection is
-not refused: its requests leave it out, and boot reports that on stderr
+belief). Effort is the header's, so a model that refuses the recorded effort refuses
+the resume. A temperature recorded before the launch control was retired is the
+header's too: a model that accepts it keeps it, and the resume does not rewrite the
+header. A temperature recorded on the direct Anthropic connection is not refused — its
+requests leave it out, and the model samples at its default
 ([transport.md](transport.md), *The Messages API version*).
 
 The PATCH answers once the session is reserved as **starting**

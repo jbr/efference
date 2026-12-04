@@ -220,7 +220,7 @@ pub(crate) struct Hosted {
     /// default read starts over at the tail.
     pub(crate) read_cursors: BTreeMap<String, PageStart>,
     /// The inference options this session was created with — model, spotter,
-    /// triage, effort, temperature — which a `hand_off` successor is created
+    /// triage, effort — which a `hand_off` successor is created
     /// with in turn (docs/tools.md). Empty for a session adopted without a
     /// creation request.
     pub(crate) options: SessionOptions,

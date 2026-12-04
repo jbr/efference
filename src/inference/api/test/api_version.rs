@@ -132,6 +132,15 @@ async fn only_the_direct_connection_leaves_the_temperature_out() {
         }
     }
 }
+/// The direct connection leaves out the same value a pre-retirement header
+/// records: the resume fixture writes 42, and the wire test uses 42, so the
+/// header-to-client link and the client-to-wire omission are proved against one
+/// setting (docs/transport.md, docs/resumption.md).
+#[tokio::test]
+async fn the_direct_connection_leaves_the_resumed_headers_temperature_out() {
+    let body = request(Provider::Anthropic, Some(42), false).await.json();
+    assert_eq!(body.get("temperature"), None, "{body}");
+}
 
 /// **The direct Anthropic envelope**, as the client posts it for a session that set a
 /// temperature: every field the client sends, and no `temperature` between

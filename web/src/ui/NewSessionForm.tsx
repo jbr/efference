@@ -213,7 +213,6 @@ export function NewSessionForm({
     spotter: draft?.spotter ?? null,
     triage: draft?.triage ?? { mode: "inherit" as const },
     effort: draft?.effort ?? null,
-    temperature: draft?.temperature ?? null,
     worktree: draft?.worktree ?? false,
   });
 

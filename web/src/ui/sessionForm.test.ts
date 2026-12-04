@@ -21,7 +21,6 @@ import {
   sessionRequest,
   showsConfig,
   startRefusal,
-  temperatureOf,
   triageText,
   withDraftLocation,
 } from "./sessionForm.ts";
@@ -50,7 +49,6 @@ const answer = (issues: ResolvedOptions["issues"] = []): ResolvedOptions =>
       spotter: { value: null, source: null },
       triage: { value: null, source: null },
       effort: { value: null, source: "provider_default" },
-      temperature: { value: null, source: "provider_default" },
     },
     issues,
   }) as ResolvedOptions;
@@ -81,7 +79,6 @@ test("an override is sent; an untouched field is not sent at all", () => {
     sessionRequest(
       draft({
         effort: "high",
-        temperature: 40,
         main: { connection: "openrouter", model: "z-ai/gl" },
         spotter: { connection: "typesafe", model: "jev-latest" },
         triage: { mode: "separate", connection: "openai", model: "gpt-5" },
@@ -90,7 +87,6 @@ test("an override is sent; an untouched field is not sent at all", () => {
   ).toEqual({
     cwd: "/tmp/one",
     effort: "high",
-    temperature: 40,
     connection: "openrouter",
     model: "z-ai/gl",
     spotter_connection: "typesafe",
@@ -117,7 +113,11 @@ test("the worktree toggle is sent only when on", () => {
 
 test("an issue is said once — by its row, or beside Start", () => {
   const issues: PreviewIssue[] = [
-    { field: "temperature", code: "out_of_range", message: "must be 0 to 100" },
+    {
+      field: "effort",
+      code: "invalid_selection",
+      message: "not a level this model offers",
+    },
     { field: "config", code: "invalid_config", message: "will not load" },
   ];
   // The row states its own problem where the operator is editing it; repeating
@@ -162,17 +162,6 @@ test("the effort levels are the terminal form's, and the first is no override", 
     "max",
   ]);
   expect(EFFORTS[0].value).toBe(null);
-});
-
-test("an empty temperature means the default, and a bad one is not clamped", () => {
-  expect(temperatureOf("")).toBe(null);
-  expect(temperatureOf("   ")).toBe(null);
-  expect(temperatureOf("0")).toBe(0);
-  expect(temperatureOf("100")).toBe(100);
-  // Sent as typed: the host reports it as an issue, which refuses Start and
-  // names itself, where a silent clamp would launch at another temperature.
-  expect(temperatureOf("150")).toBe(150);
-  expect(temperatureOf("abc")).toBe(null);
 });
 
 test("a committed edit moves the request on, so a reply in flight is stale", () => {

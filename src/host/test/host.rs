@@ -46,11 +46,10 @@ impl Roots {
     }
 }
 
-/// The host's socket stack over `host`, as `serve_host` mounts it.
 /// A host registry with one env-backed connection, so creation gets past role
 /// resolution and into `boot::prepare`. The credential is never sent to a provider:
 /// every case here fails before the first request.
-fn one_connection_registry() -> crate::inference::InferenceRegistry {
+pub(super) fn one_connection_registry() -> crate::inference::InferenceRegistry {
     let config = crate::config::user_config::InferenceConfig::from_toml(
         r#"
 [connections.test]
@@ -121,6 +120,7 @@ fn stops_at_boot(cwd: &Path) -> Value {
     })
 }
 
+/// The host's socket stack over `host`, as `serve_host` mounts it.
 async fn host_server(host: &Arc<Host>) -> TestServer<impl trillium::Handler> {
     let host = Arc::clone(host);
     TestServer::new((

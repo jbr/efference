@@ -25,7 +25,7 @@ fn map_temperature_maps_the_integer_to_provider_native_range() {
 /// When `temperature` is `None`, the serialized `Request` omits the field
 /// entirely — the JSON key is absent, not null. Omitting optional fields
 /// vs. explicitly sending defaults produces different cache keys, so this
-/// is the cache-safe path for sessions that don't set `--temperature`.
+/// is the cache-safe path for sessions that record no temperature.
 #[test]
 fn request_omits_temperature_when_none() {
     let request = Request {
@@ -295,7 +295,7 @@ fn the_cache_diagnostics_object_sits_after_messages() {
 /// The envelope's two omit-when-unset fields drop out **entirely** rather than
 /// serializing null or a default: an absent key and a key with a default value
 /// are different bytes, so this is the shape a session that sets neither
-/// `--temperature` nor a system prompt actually sends.
+/// temperature nor a system prompt actually sends.
 #[test]
 fn request_envelope_omits_unset_fields_entirely() {
     let request = Request {

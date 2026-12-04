@@ -976,6 +976,7 @@ export type IssueCode =
   | "required"
   | "invalid_type"
   | "out_of_range"
+  | "retired"
   | "invalid_selection"
   | "unavailable_connection"
   | "invalid_config";
@@ -2681,7 +2682,6 @@ export interface CreateSession {
   refuse_authorization: boolean;
   spotter_connection?: string | null;
   spotter_model?: string | null;
-  temperature?: number | null;
   triage?: TriageChoice | null;
   upstream: string[];
   /**
@@ -2985,18 +2985,6 @@ export interface EffectiveString {
   value: string | null;
 }
 /**
- * One effective field: the value that would be used, and where it came from.
- * `source: null` marks a field whose resolution *failed* — the paired issue says
- * why. A `value: null` with a source present is an ordinary omission.
- *
- * This interface was referenced by `ControlChannel`'s JSON-Schema
- * via the `definition` "Effective-uint8".
- */
-export interface EffectiveUint8 {
-  source: SelectionSource | null;
-  value: number | null;
-}
-/**
  * This interface was referenced by `ControlChannel`'s JSON-Schema
  * via the `definition` "EffectiveOptions".
  */
@@ -3004,7 +2992,6 @@ export interface EffectiveOptions {
   effort: EffectiveString;
   main: EffectiveModelSelection;
   spotter: EffectiveModelSelection;
-  temperature: EffectiveUint8;
   triage: EffectiveEffectiveTriage;
 }
 /**
@@ -4752,7 +4739,6 @@ export interface SessionOptionsRequest {
   model?: string | null;
   spotter_connection?: string | null;
   spotter_model?: string | null;
-  temperature?: number | null;
   triage?: TriageChoice | null;
 }
 /**

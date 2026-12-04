@@ -401,7 +401,8 @@ fn session_directories(
 /// The role selections the log recorded, as the options the registry resolves, with
 /// `switch` laid over them. A log with no header metadata names only its main inference
 /// (from the boot `Preamble`); the other roles and the effort level resolve as a create
-/// would.
+/// would. The header's temperature is not one of these options: resume reads it
+/// separately and keeps it as the session's sampling setting (docs/resumption.md).
 fn options_from_log(
     recording: &LoadedRecording,
     loaded: &crate::config::LoadedConfig,
@@ -410,7 +411,6 @@ fn options_from_log(
     let mut options = match recording.header.metadata() {
         Some(metadata) => SessionOptions {
             effort: metadata.effort.clone(),
-            temperature: metadata.temperature,
             ..SessionOptions::default()
         },
         None => SessionOptions {

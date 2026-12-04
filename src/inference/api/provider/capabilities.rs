@@ -400,8 +400,8 @@ pub struct ModelCapabilities {
     /// The compiled OpenAI catalog names the models that reject the parameter
     /// outright (GPT-6 Astra); every other source reports `true` and leaves an
     /// unsupported value to the provider's own validation. The consumer is the
-    /// boot check: an explicit `--temperature` against a model that refuses one
-    /// fails before any request is sent.
+    /// resume check: a temperature recorded before the launch control was retired
+    /// fails on a model that refuses one, before any request is sent.
     pub accepts_temperature: bool,
     /// Anthropic is explicit; OpenRouter can expose explicit, implicit, mixed,
     /// or absent caching across the endpoints serving a slug. The

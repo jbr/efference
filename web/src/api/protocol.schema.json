@@ -2074,15 +2074,6 @@
             "null"
           ]
         },
-        "temperature": {
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
         "triage": {
           "anyOf": [
             {
@@ -2677,35 +2668,6 @@
       ],
       "type": "object"
     },
-    "Effective-uint8": {
-      "description": "One effective field: the value that would be used, and where it came from.\n`source: null` marks a field whose resolution *failed* — the paired issue says\nwhy. A `value: null` with a source present is an ordinary omission.",
-      "properties": {
-        "source": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/SelectionSource"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "value": {
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "value",
-        "source"
-      ],
-      "type": "object"
-    },
     "EffectiveOptions": {
       "properties": {
         "effort": {
@@ -2717,9 +2679,6 @@
         "spotter": {
           "$ref": "#/definitions/Effective-ModelSelection"
         },
-        "temperature": {
-          "$ref": "#/definitions/Effective-uint8"
-        },
         "triage": {
           "$ref": "#/definitions/Effective-EffectiveTriage"
         }
@@ -2728,8 +2687,7 @@
         "main",
         "spotter",
         "triage",
-        "effort",
-        "temperature"
+        "effort"
       ],
       "type": "object"
     },
@@ -3373,6 +3331,11 @@
         {
           "const": "out_of_range",
           "description": "A numeric field is outside its accepted range.",
+          "type": "string"
+        },
+        {
+          "const": "retired",
+          "description": "The field was removed from the launch surface; an explicit value is refused.",
           "type": "string"
         },
         {
@@ -7086,15 +7049,6 @@
         "spotter_model": {
           "type": [
             "string",
-            "null"
-          ]
-        },
-        "temperature": {
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": [
-            "integer",
             "null"
           ]
         },

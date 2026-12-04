@@ -36,8 +36,6 @@ export interface Draft {
   triage: TriageDraft;
   /** Effort level, `null` for the provider's own. */
   effort: string | null;
-  /** Sampling temperature, `null` for the provider's own. */
-  temperature: number | null;
   /** Start in its own git worktree: its own checkout and branch at
    * `.efference/worktrees/<id>` (docs/worktrees.md). */
   worktree: boolean;
@@ -69,7 +67,6 @@ export const emptyDraft = (
   spotter: null,
   triage: { mode: "inherit" },
   effort: null,
-  temperature: null,
   worktree: false,
 });
 
@@ -94,7 +91,6 @@ export function sessionRequest(draft: Draft): Record<string, unknown> {
           },
         }),
     ...(draft.effort === null ? {} : { effort: draft.effort }),
-    ...(draft.temperature === null ? {} : { temperature: draft.temperature }),
     ...(draft.worktree ? { worktree: true } : {}),
   };
 }
@@ -121,7 +117,6 @@ export const SETTING_FIELDS = [
   "spotter_model",
   "triage",
   "effort",
-  "temperature",
   "worktree",
 ];
 
@@ -156,17 +151,6 @@ export const EFFORTS: { label: string; value: string | null }[] = [
   { label: "xhigh", value: "xhigh" },
   { label: "max", value: "max" },
 ];
-
-/** What a temperature editor holds, committed. Empty is the default, and a
- * value outside the accepted 0–100 is sent as typed rather than clamped: the
- * host reports it as an issue, which refuses Start and names itself — a silent
- * clamp would launch a session at a temperature the operator did not ask for. */
-export function temperatureOf(text: string): number | null {
-  const trimmed = text.trim();
-  if (trimmed === "") return null;
-  const value = Number(trimmed);
-  return Number.isInteger(value) ? value : null;
-}
 
 /** A preview reply paired with the request counter it answers. A reply whose
  * counter is not the current one describes a draft that no longer exists, so

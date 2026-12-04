@@ -149,8 +149,8 @@ auth = { kind = "env", key = "ANTHROPIC_KEY" }
 }
 
 /// **Fields are independent.** An unusable spotter must not take the main
-/// selection, the triage, the effort, or the temperature down with it — a form
-/// showing one error still shows every other resolved value.
+/// selection, the triage, or the effort down with it — a form showing one error
+/// still shows every other resolved value.
 #[test]
 fn an_unresolvable_role_leaves_every_other_field_resolved() {
     let resolved = one_connection().resolve_options(
@@ -159,7 +159,6 @@ fn an_unresolvable_role_leaves_every_other_field_resolved() {
             "model": "claude-sonnet-4-5",
             "spotter_connection": "absent",
             "spotter_model": "whatever",
-            "temperature": 42,
             "effort": "high",
         })),
         None,
@@ -180,7 +179,6 @@ fn an_unresolvable_role_leaves_every_other_field_resolved() {
             .map(|s| s.model.as_str()),
         Some("claude-sonnet-4-5")
     );
-    assert_eq!(resolved.effective.temperature.value, Some(42));
     assert_eq!(resolved.effective.effort.value.as_deref(), Some("high"));
     assert_eq!(
         resolved.effective.triage.value,
@@ -304,23 +302,18 @@ provider = "anthropic"
 auth = { kind = "env", key = "ANTHROPIC_KEY" }
 "#,
     );
-    let resolved = registry.resolve_options(
-        &options(serde_json::json!({"temperature": 42, "effort": "high"})),
-        None,
-        None,
-    );
+    let resolved =
+        registry.resolve_options(&options(serde_json::json!({"effort": "high"})), None, None);
     assert_eq!(codes(&resolved), [("model", IssueCode::Required)]);
     assert_eq!(resolved.effective.main.value, None);
-    assert_eq!(resolved.effective.temperature.value, Some(42));
     assert_eq!(resolved.effective.effort.value.as_deref(), Some("high"));
     // The spotter borrows main's provider, so it has nothing to resolve from —
     // and adds no second issue for the one mistake.
     assert_eq!(resolved.effective.spotter.value, None);
 }
 
-/// Two unrelated mistakes are two issues, not the first one found. (200 is a
-/// `u8` the resolver rejects; a value past 255 never deserializes at all, which
-/// is why `QUERY /sessions` decodes leniently before it resolves.)
+/// Two unrelated mistakes are two issues, not the first one found: a selection
+/// that names nothing, and a field that was retired.
 #[test]
 fn independent_issues_survive_together() {
     let resolved = one_connection().resolve_options(
@@ -332,37 +325,52 @@ fn independent_issues_survive_together() {
         codes(&resolved),
         [
             ("model", IssueCode::InvalidSelection),
-            ("temperature", IssueCode::OutOfRange),
+            ("temperature", IssueCode::Retired),
         ]
     );
 }
 
-/// **A requested value reports the request.** Reporting `provider_default` for a
-/// temperature the caller just sent tells a form its own edit was ignored.
+/// An explicit temperature is a retired request: refused with an actionable
+/// message, and with no effective value or source because no new session has one.
 #[test]
-fn a_requested_tuning_value_reports_the_request_as_its_source() {
-    let resolved = one_connection().resolve_options(
-        &options(serde_json::json!({"temperature": 42})),
-        None,
-        None,
-    );
-    assert_eq!(resolved.effective.temperature.value, Some(42));
-    assert_eq!(
-        resolved.effective.temperature.source,
-        Some(SelectionSource::Request)
-    );
+fn an_explicit_temperature_is_refused_as_retired() {
+    let request = |temperature: Option<serde_json::Value>| {
+        let mut request = serde_json::json!({
+            "connection": "main",
+            "model": "claude-sonnet-4-5",
+        });
+        if let Some(temperature) = temperature {
+            request["temperature"] = temperature;
+        }
+        options(request)
+    };
+
+    // Presence is the whole test: any non-null value an old client might still
+    // send is refused, including one that is not a number at all.
+    for temperature in [
+        serde_json::json!(42),
+        serde_json::json!("hot"),
+        serde_json::json!(true),
+        serde_json::json!({"value": 42}),
+        serde_json::json!([42]),
+    ] {
+        let resolved = one_connection().resolve_options(&request(Some(temperature)), None, None);
+        assert_eq!(codes(&resolved), [("temperature", IssueCode::Retired)]);
+        assert!(resolved.issues[0].message.contains("provider default"));
+    }
+
+    // Omitted, and an explicit JSON null, are the same non-request.
+    for temperature in [None, Some(serde_json::Value::Null)] {
+        let resolved = one_connection().resolve_options(&request(temperature), None, None);
+        assert_eq!(codes(&resolved), []);
+    }
 }
 
-/// An omitted tuning field is a known omission — a value the wire will not carry —
+/// An omitted effort is a known omission — a value the wire will not carry —
 /// which is a different answer from a field that failed to resolve.
 #[test]
-fn an_omitted_tuning_value_is_an_omission_not_a_failure() {
+fn an_omitted_effort_is_an_omission_not_a_failure() {
     let resolved = one_connection().resolve_options(&SessionOptions::default(), None, None);
-    assert_eq!(resolved.effective.temperature.value, None);
-    assert_eq!(
-        resolved.effective.temperature.source,
-        Some(SelectionSource::ProviderDefault)
-    );
     assert_eq!(resolved.effective.effort.value, None);
     assert_eq!(
         resolved.effective.effort.source,
@@ -638,7 +646,7 @@ fn creation_refuses_a_draft_with_issues() {
         &options(serde_json::json!({
             "connection": "main",
             "model": "claude-sonnet-4-5",
-            "temperature": 200,
+            "temperature": 42,
         })),
         None,
         None,
@@ -646,33 +654,9 @@ fn creation_refuses_a_draft_with_issues() {
     // `SessionInference` has no Debug — it holds credential material — so the
     // refusal is read out of the Err arm rather than unwrapped.
     let Err(error) = registry.prepare(resolved) else {
-        panic!("an out-of-range draft unexpectedly prepared");
+        panic!("a draft with a retired temperature unexpectedly prepared");
     };
     assert!(error.to_string().contains("temperature"), "{error}");
-}
-
-/// The range lives in one place, so the CLI, `POST /sessions`, and the preview
-/// cannot disagree about where the bound is.
-#[test]
-fn the_temperature_bound_is_the_resolver_s() {
-    let registry = one_connection();
-    for (temperature, expected) in [(0u8, true), (100, true), (101, false)] {
-        let resolved = registry.resolve_options(
-            &options(serde_json::json!({
-                "connection": "main",
-                "model": "claude-sonnet-4-5",
-                "temperature": temperature,
-            })),
-            None,
-            None,
-        );
-        assert_eq!(
-            resolved.issues.is_empty(),
-            expected,
-            "temperature {temperature} should {}be accepted",
-            if expected { "" } else { "not " }
-        );
-    }
 }
 
 /// The operator receives the loader's own words at creation, but not on the wire: a
@@ -788,8 +772,7 @@ fn a_hosts_preview_reads_back_as_what_it_wrote() {
             "spotter": {"value": {"connection": "typesafe", "provider": "typesafe",
                                   "model": "jev-latest"}, "source": "user_default"},
             "triage": {"value": {"mode": "shared"}, "source": "shared_main"},
-            "effort": {"value": null, "source": "provider_default"},
-            "temperature": {"value": null, "source": "provider_default"}
+            "effort": {"value": null, "source": "provider_default"}
         },
         "issues": [],
         "worktree": true

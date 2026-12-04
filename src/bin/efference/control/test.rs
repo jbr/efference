@@ -155,6 +155,21 @@ fn the_operator_verbs_parse_and_the_retired_ones_do_not() {
         assert!(parse(&[retired]).is_err(), "{retired} is retired");
     }
 }
+/// `--temperature` is retired but still parses, hidden from help. Any value is
+/// accepted — not only a number — so creation answers with the actionable refusal
+/// instead of clap's invalid-value or unknown-argument error.
+#[test]
+fn create_still_parses_the_retired_temperature_flag() {
+    for value in ["42", "hot", "not-a-number"] {
+        let Tools::Create(create) = parse(&["create", "--temperature", value]).unwrap() else {
+            panic!("create")
+        };
+        assert!(
+            create.temperature.is_some(),
+            "--temperature {value} reaches creation"
+        );
+    }
+}
 
 /// `--host-socket` is the host every verb addresses, before or after the verb;
 /// `status` takes `--follow` with a repeated `--agent`, and `--output json`.

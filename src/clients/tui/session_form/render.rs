@@ -225,7 +225,6 @@ impl Form {
             Page::Picker { .. } => {
                 "↑↓ move · tab completes · ⌫ goes up · enter picks · esc backs out"
             }
-            Page::Temperature { .. } => "type a value · enter accepts · esc backs out",
             _ => "↑↓ move · enter picks · esc backs out",
         }
     }
@@ -295,15 +294,6 @@ impl Form {
                 EFFORTS.iter().map(|s| Row::plain(*s)).collect(),
                 *selected,
             ),
-            Page::Temperature { value } => (
-                format!(
-                    "main model — temperature, {}–{} or empty for the provider's",
-                    crate::inference::TEMPERATURE.start(),
-                    crate::inference::TEMPERATURE.end()
-                ),
-                vec![Row::plain(value.with_cursor())],
-                0,
-            ),
         }
     }
 
@@ -321,7 +311,6 @@ impl Form {
             },
         );
         let (effort, effort_source) = self.effective(|e| &e.effort, Clone::clone);
-        let (temperature, temperature_source) = self.effective(|e| &e.temperature, u8::to_string);
         let mut rows = vec![
             Row::plain(match self.creating {
                 true => "creating…",
@@ -334,12 +323,6 @@ impl Form {
                 main_source,
             ),
             self.row("effort", &["effort"], effort, effort_source),
-            self.row(
-                "temperature",
-                &["temperature"],
-                temperature,
-                temperature_source,
-            ),
             self.row(
                 Role::Spotter.label(),
                 &["spotter_model", "spotter_connection"],

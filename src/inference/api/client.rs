@@ -559,15 +559,24 @@ impl Client {
         }
     }
 
-    /// The session's `--temperature` in the provider's native float range, as in a
-    /// request body; `None` when the session set none, or where the provider refuses
-    /// sampling parameters ([`Provider::refuses_sampling_parameters`], the direct
-    /// Anthropic connection, docs/transport.md).
+    /// The temperature a resumed session recorded before the launch control was
+    /// retired, in the provider's native float range, as in a request body; `None`
+    /// when the header records none, or where the provider refuses sampling
+    /// parameters ([`Provider::refuses_sampling_parameters`], the direct Anthropic
+    /// connection, docs/transport.md).
     fn wire_temperature(&self) -> Option<f64> {
         let provider = &self.endpoint.provider;
         self.temperature
             .filter(|_| !provider.refuses_sampling_parameters())
             .map(|t| provider.map_temperature(t))
+    }
+
+    /// The sampling temperature the client was built with, before the provider
+    /// filter. Tests use it to follow a resumed header's value into the client
+    /// (docs/resumption.md).
+    #[cfg(test)]
+    pub(crate) fn recorded_temperature(&self) -> Option<u8> {
+        self.temperature
     }
 
     /// Pin which upstream serves this session (docs/transport.md). Applies to
@@ -608,8 +617,8 @@ impl Client {
         self
     }
 
-    /// Set the session's sampling temperature (`--temperature`, in whole hundredths;
-    /// docs/transport.md). `None` leaves it out of the request, so the API's default
+    /// Set the sampling temperature a resumed session recorded, in whole hundredths
+    /// (docs/transport.md). `None` leaves it out of the request, so the API's default
     /// applies; a provider that refuses sampling parameters is sent none either way.
     pub fn with_temperature(mut self, temperature: Option<u8>) -> Self {
         self.temperature = temperature;

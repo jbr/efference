@@ -45,7 +45,6 @@ pub(super) fn metadata(request: &SessionRequest) -> SessionMetadata {
         metadata.working = Some(working.to_path_buf());
     }
     let create = &request.create;
-    metadata.temperature = create.options.temperature;
     metadata.effort = create.options.effort.clone();
     metadata.upstream = create.upstream.clone();
     metadata.created_by = request.lineage.created_by.clone();

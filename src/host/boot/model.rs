@@ -1,14 +1,14 @@
-//! The main model's boot checks: capability lookup, temperature, effort
-//! (docs/transport.md).
+//! The main model's boot checks: capability lookup, a resumed session's legacy
+//! temperature, effort (docs/transport.md).
 
 use super::describe_window;
 use crate::config::guide::MODELS;
 use crate::inference::api::{Endpoint, Error, ModelCapabilities, UNKNOWN_OUTPUT_CAP};
-use crate::record::log::Provider;
 
-/// Look up the main model's capabilities and check the session's sampling
-/// temperature and effort level against them, reporting the result on the boot
-/// line. `effort` is the level already settled from the flag or the config.
+/// Look up the main model's capabilities and check the session's effort level,
+/// plus the temperature a resumed session recorded before the launch control was
+/// retired, against them. `effort` is the level already settled from the flag or
+/// the config.
 pub(super) async fn resolve_capabilities(
     endpoint: &Endpoint,
     model: &str,
@@ -37,18 +37,17 @@ pub(super) async fn resolve_capabilities(
             .into());
         }
     };
-    // A provider that refuses sampling parameters is sent no temperature at all, so
-    // the session keeps the value it recorded and runs at the API's default; the warning
-    // below, logged at launch and at resume alike, is the only record of that. Elsewhere a model
-    // that refuses the parameter fails here rather than on the first request, where the
-    // rejection would read as a transport error.
-    // (`describe_window` is defined below.)
-    if let Some(notice) = unsent_temperature(endpoint.provider, temperature) {
-        log::warn!("{notice}");
-    } else if temperature.is_some() && !capabilities.accepts_temperature {
-        return Err(
-            format!("--temperature: {model} does not accept a sampling temperature").into(),
-        );
+    // A resumed session may carry a temperature recorded before the launch control
+    // was retired. A provider that refuses sampling parameters is sent none, so the
+    // session keeps the value it recorded and runs at the API's default; a model
+    // known to reject the parameter fails here rather than on the first request,
+    // where the rejection would read as a transport error (docs/transport.md).
+    if temperature.is_some() && !capabilities.accepts_temperature {
+        return Err(format!(
+            "{model} does not accept a sampling temperature; the session's recorded \
+             temperature cannot be sent to it"
+        )
+        .into());
     }
     log::debug!(
         "model: {model} · context {}{}",
@@ -93,20 +92,4 @@ pub(super) async fn resolve_capabilities(
         (None, None) => {}
     }
     Ok(capabilities)
-}
-
-/// The warning logged at boot for a temperature the session's requests will not include:
-/// one the session set, on a provider that refuses sampling parameters (docs/transport.md).
-/// `None` where no temperature was set, or where it is sent.
-pub(super) fn unsent_temperature(provider: Provider, temperature: Option<u8>) -> Option<String> {
-    let temperature = temperature?;
-    if !provider.refuses_sampling_parameters() {
-        return None;
-    }
-    let version = provider.anthropic_version().unwrap_or_default();
-    Some(format!(
-        "temperature: {temperature} is not sent · the {} API (version {version}) refuses \
-         sampling parameters, so the model's default applies",
-        provider.name()
-    ))
 }

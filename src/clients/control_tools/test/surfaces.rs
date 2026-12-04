@@ -237,21 +237,28 @@ fn every_agent_verb_takes_agent() {
     }
 }
 
-/// The documented temperature range (0–100 percent) must be what the model
-/// sees, not just what the runtime accepts: 255 would otherwise serialize as
-/// a 5.1 native temperature. Pinned through the advertised tool list, which is
-/// exactly what a mounting harness caches.
+/// `temperature` is retired, so `create` no longer advertises it. The field stays
+/// parseable (hidden) so an old call is refused with the actionable message rather
+/// than read as an unknown key.
 #[test]
-fn create_temperature_schema_matches_documented_range() {
-    let temperature = mcp::Tools::tools_list()
+fn create_does_not_advertise_temperature() {
+    let schema = mcp::Tools::tools_list()
         .into_iter()
         .find(|tool| tool.name == "create")
         .expect("create is mounted")
-        .input_schema["properties"]["temperature"]
-        .clone();
-    assert_eq!(temperature["type"], "integer");
-    assert_eq!(temperature["minimum"], serde_json::json!(0));
-    assert_eq!(temperature["maximum"], serde_json::json!(100));
+        .input_schema;
+    assert!(
+        schema["properties"].get("temperature").is_none(),
+        "temperature is not advertised: {schema}"
+    );
+    for value in [serde_json::json!(42), serde_json::json!("hot")] {
+        let create: Create =
+            serde_json::from_value(serde_json::json!({"temperature": value})).unwrap();
+        assert!(
+            create.temperature.is_some(),
+            "an old input still reaches resolution"
+        );
+    }
 }
 
 /// `worktree` and the first message are advertised on `create`, and both default

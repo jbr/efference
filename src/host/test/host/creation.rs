@@ -336,22 +336,26 @@ async fn creation_validates_its_body_on_every_listener() {
     host.swansong().shut_down().await;
 }
 
-/// The accepted temperature is the resolver's rule, so it holds at creation's
-/// HTTP boundary too: a value `u8` accepts but the range does not is refused
-/// there, not left for the first request to the provider.
+/// A creation that still supplies a temperature is refused at the HTTP boundary,
+/// before anything is reserved: the field was retired, not left as an ignored
+/// unknown key. Any non-null value is refused, so an old client that sent
+/// something the retired field no longer types as a number still reaches the
+/// actionable message rather than a decode error.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn creation_enforces_the_temperature_range() {
+async fn creation_refuses_an_explicit_temperature() {
     let roots = Roots::new();
     let host = Host::new(one_connection_registry(), baseline_env());
     let server = host_server(&host).await;
-    for (temperature, status) in [(200u16, 400), (260, 400)] {
+    for temperature in [serde_json::json!(42), serde_json::json!("hot")] {
         server
             .post("/sessions")
             .with_json_body(&serde_json::json!({
-                "cwd": roots.0.join("one"), "env": {}, "temperature": temperature,
+                "cwd": roots.0.join("one"), "env": {},
+                "connection": "test", "model": "m", "temperature": temperature,
             }))
             .await
-            .assert_status(status);
+            .assert_status(400)
+            .assert_body_contains("no longer a session option");
     }
     assert!(host.ids().is_empty());
     host.swansong().shut_down().await;

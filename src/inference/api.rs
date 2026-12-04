@@ -126,9 +126,9 @@ struct Request<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     output_config: Option<OutputConfig>,
     /// Sampling temperature, in the provider's native float range. Omitted when
-    /// `None` — the session set no `--temperature`, or the provider refuses
-    /// sampling parameters (the direct Anthropic connection, docs/transport.md) —
-    /// so the API's default (1.0) applies. When set, the value is the provider's
+    /// `None` — a new session sets none, a resumed session records none, or the
+    /// provider refuses sampling parameters (the direct Anthropic connection,
+    /// docs/transport.md) — so the API's default (1.0) applies. When set, the value is the provider's
     /// mapped float — a per-session constant, like `model`, so it never toggles
     /// in-flight and stays out of the cached prefix's way.
     #[serde(skip_serializing_if = "Option::is_none")]

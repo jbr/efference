@@ -117,8 +117,8 @@ impl Provider {
     /// Whether this provider's API refuses a request carrying a sampling parameter
     /// (`temperature`, `top_p`, `top_k`) on every model (docs/transport.md). True for
     /// the direct Anthropic connection, whose API version `2026-10-21` removed all
-    /// three: its requests leave the session's temperature out, and boot reports that
-    /// once rather than refusing the session.
+    /// three: its requests leave a resumed session's recorded temperature out, and
+    /// the session runs at the API's default.
     pub fn refuses_sampling_parameters(&self) -> bool {
         matches!(self, Self::Anthropic)
     }

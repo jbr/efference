@@ -41,7 +41,7 @@ pub struct SessionRequest {
     /// What the creator asked for, as it arrived (docs/control-api.md): the origin
     /// `config`, the `upstream` pin, `autonomous`, `reauth`, `keep_scratch`, `detached`
     /// (recorded in the header so it can be read back on resume), `worktree`, and the
-    /// `temperature` and `effort` among its options. A new creation option is read from
+    /// `effort` among its options. A new creation option is read from
     /// here where it is used. Its `name`, `cwd`, `env`, `refuse_authorization` and the
     /// role selections in its options are spent: the fields below hold what they
     /// resolved to, and `env` has been taken.
@@ -123,12 +123,7 @@ async fn prepare_minting(
     } = request;
     let CreateSession {
         config,
-        options:
-            SessionOptions {
-                temperature,
-                effort,
-                ..
-            },
+        options: SessionOptions { effort, .. },
         upstream,
         autonomous,
         reauth,
@@ -190,8 +185,7 @@ async fn prepare_minting(
     // verbatim, so the level is settled before anything is minted.
     let effort = effort.or_else(|| origin.role.transport.effort.clone());
     let capabilities =
-        model::resolve_capabilities(&endpoint, model, &upstream, temperature, effort.as_deref())
-            .await?;
+        model::resolve_capabilities(&endpoint, model, &upstream, None, effort.as_deref()).await?;
 
     // Everything for this session is colocated in its own dir (gitignored), standard-named since
     // the dir is the unique unit (docs/permissions.md). Minting it is also the guard against
@@ -381,7 +375,7 @@ async fn prepare_minting(
         model,
         format!("{identity}{body}"),
         parts::ClientSettings {
-            temperature,
+            temperature: None,
             upstream,
             effort,
         },

@@ -1,4 +1,7 @@
-use super::super::test::{Root, codex_registry, drop_boot, minting, request};
+use super::super::test::{
+    Root, codex_registry, described_registry, drop_boot, listing_endpoint, minting, request,
+    request_for,
+};
 use super::*;
 use crate::record::log::Telemetry;
 
@@ -743,4 +746,80 @@ async fn a_changed_tool_set_is_named_in_the_notice() {
     let now = crate::record::log::recorded_tools(entries).unwrap();
     assert!(now.iter().all(|t| t["name"] != "ghost__lookup"));
     drop_boot(boot);
+}
+
+/// Rewrite a session's header to carry a temperature, as a log written before the
+/// launch control was retired would. The rest of the file is left alone.
+fn record_legacy_temperature(root: &Root, id: &str, temperature: u8) {
+    let path = root.session_dir(id).join(LOG_NAME);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let (header, rest) = text.split_once('\n').expect("a log has a header line");
+    let mut header: serde_json::Value = serde_json::from_str(header).unwrap();
+    header["metadata"]["temperature"] = serde_json::json!(temperature);
+    std::fs::write(&path, format!("{header}\n{rest}")).unwrap();
+}
+
+fn header_temperature(root: &Root, id: &str) -> Option<u8> {
+    let text = std::fs::read_to_string(root.session_dir(id).join(LOG_NAME)).unwrap();
+    let header: serde_json::Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    header["metadata"]["temperature"]
+        .as_u64()
+        .map(|value| value as u8)
+}
+
+/// A session created before the temperature retirement recorded one in its header.
+/// Resuming on a model that accepts it keeps the setting and does not rewrite the
+/// header (docs/resumption.md).
+#[tokio::test]
+async fn a_legacy_temperature_survives_resume_without_being_rewritten() {
+    let root = Root::new("resume-temperature");
+    let id = "legacy-temperature";
+    left_behind(&root, id, |_| {}).await;
+    record_legacy_temperature(&root, id, 42);
+    assert_eq!(header_temperature(&root, id), Some(42));
+
+    let registry = codex_registry(root.path(), id);
+    let (boot, options) = resume(resume_request(&root, id, &registry)).await.unwrap();
+    assert_eq!(
+        header_temperature(&root, id),
+        Some(42),
+        "the header is not rewritten"
+    );
+    assert_eq!(
+        options.temperature, None,
+        "resume does not reuse it as a request option"
+    );
+    assert_eq!(
+        boot.client.recorded_temperature(),
+        Some(42),
+        "the header's temperature reaches the client as the sampling setting"
+    );
+    drop_boot(boot);
+}
+
+/// A recorded temperature on a model known to reject one refuses the resume before
+/// the log is reopened, and leaves the header as it was found (docs/transport.md).
+#[tokio::test]
+async fn a_recorded_temperature_on_a_refusing_model_refuses_resume() {
+    let root = Root::new("resume-temperature-refused");
+    let id = "refusing-temperature";
+    let (_listing, base) = listing_endpoint(
+        r#"{"data":[{"id":"m","max_input_tokens":1000,"max_tokens":100,
+             "supported_parameters":["top_p"]}]}"#,
+    );
+    let boot = prepare(request_for(&base, root.path(), id)).await.unwrap();
+    drop_boot(boot);
+    record_legacy_temperature(&root, id, 50);
+
+    let registry = described_registry(&base);
+    let error = failure(
+        resume(resume_request(&root, id, &registry)).await,
+        "a refusing model must refuse the resume",
+    );
+    assert!(error.to_string().contains("does not accept"), "{error}");
+    assert_eq!(
+        header_temperature(&root, id),
+        Some(50),
+        "the header is not rewritten"
+    );
 }

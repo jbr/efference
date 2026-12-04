@@ -445,7 +445,7 @@ pub mod chatgpt;
 pub mod options;
 pub use options::{
     Effective, EffectiveOptions, EffectiveTriage, Issue, IssueCode, ResolvedOptions,
-    SelectionSource, SessionOptions, TEMPERATURE,
+    RetiredTemperature, SelectionSource, SessionOptions,
 };
 
 mod credential;

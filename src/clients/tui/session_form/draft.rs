@@ -64,7 +64,6 @@ pub(in crate::clients::tui) struct Draft {
     pub(in crate::clients::tui) spotter: Option<RoleDraft>,
     pub(in crate::clients::tui) triage: TriageDraft,
     pub(in crate::clients::tui) effort: Option<String>,
-    pub(in crate::clients::tui) temperature: Option<u8>,
     /// Start in its own git worktree: its own checkout and branch at
     /// `.efference/worktrees/<id>` (docs/worktrees.md). A creation-only knob the
     /// host resolves no value for, so it is absent from [`Self::to_options`] and
@@ -120,7 +119,7 @@ impl Draft {
                 }),
             },
             effort: self.effort.clone(),
-            temperature: self.temperature,
+            ..SessionOptions::default()
         }
     }
 }

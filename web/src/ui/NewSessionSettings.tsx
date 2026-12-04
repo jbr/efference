@@ -1,15 +1,9 @@
 // Launch settings (docs/web-session-creation.md). Model controls open a role-specific
-// page; effort and temperature commit overrides in place. Preview values never
-// become overrides, and field errors stay beside the controls that fix them.
+// page; effort commits an override in place. Preview values never become overrides,
+// and field errors stay beside the controls that fix them.
 import type { ReactNode } from "react";
 import type { ResolvedOptions } from "../api/types.ts";
-import {
-  EFFORTS,
-  type Draft,
-  modelText,
-  temperatureOf,
-  triageText,
-} from "./sessionForm.ts";
+import { EFFORTS, type Draft, modelText, triageText } from "./sessionForm.ts";
 import type { Role } from "./pickerRows.ts";
 import { SelectionControl } from "./SelectionControl.tsx";
 import "./NewSessionSettings.css";
@@ -74,20 +68,6 @@ export function Settings({
             </button>
           ))}
         </div>
-      </Setting>
-      <Setting
-        label="Temperature"
-        error={error("temperature")}
-        reset={
-          draft.temperature !== null
-            ? () => edit({ temperature: null })
-            : undefined
-        }
-      >
-        <TemperatureEditor
-          value={draft.temperature}
-          onCommit={(temperature) => edit({ temperature })}
-        />
       </Setting>
       <Setting
         label="Spotter model"
@@ -194,40 +174,5 @@ export function ModelControl({
     >
       {value ?? "Choose a model"}
     </SelectionControl>
-  );
-}
-
-// Commit on blur or Enter; resetting remounts the input without interrupting
-// an edit with preview replies (docs/web-session-creation.md).
-function TemperatureEditor({
-  value,
-  onCommit,
-}: {
-  value: number | null;
-  onCommit: (value: number | null) => void;
-}) {
-  const commit = (
-    event:
-      | React.FocusEvent<HTMLInputElement>
-      | React.KeyboardEvent<HTMLInputElement>,
-  ) => {
-    const next = temperatureOf(event.currentTarget.value);
-    if (next !== value) onCommit(next);
-  };
-  return (
-    <input
-      key={`${value}`}
-      className="setting-editor"
-      type="number"
-      aria-label="Temperature"
-      min={0}
-      max={100}
-      placeholder="Use default"
-      defaultValue={value ?? ""}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") commit(event);
-      }}
-    />
   );
 }

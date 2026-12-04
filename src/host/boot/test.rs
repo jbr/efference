@@ -168,17 +168,16 @@ auth = { kind = "codex-cache" }
 /// every request with the same body — a boot reads the listing once per role that
 /// resolves capabilities. Returns the upstream, which closes the port when it drops,
 /// and the base URL.
-fn listing_endpoint(body: &'static str) -> (ScriptedUpstream, String) {
+pub(crate) fn listing_endpoint(body: &'static str) -> (ScriptedUpstream, String) {
     let upstream = ScriptedUpstream::new(move |_| Canned::json(200, body));
     let base = format!("{}/v1", upstream.bind());
     (upstream, base)
 }
 
-/// A session request against a described endpoint at `base`, whose capabilities
-/// come from the listing `listing_endpoint` serves. The spotter is named in the
-/// configuration because a described endpoint publishes no catalog to pick a
-/// default from, which is a resolution failure before any capability read.
-fn request_for(base: &str, root: &Path, id: &str, temperature: Option<u8>) -> SessionRequest {
+/// A registry whose single `edge` connection is a described Responses endpoint at
+/// `base`, with its spotter named because the endpoint publishes no catalog to pick
+/// one from. Resume tests use it to reread the same capabilities a creation did.
+pub(crate) fn described_registry(base: &str) -> crate::inference::InferenceRegistry {
     let config = crate::config::user_config::InferenceConfig::from_toml(&format!(
         r#"
 [defaults]
@@ -200,17 +199,24 @@ auth = {{ kind = "env", key = "EFFERENCE_BOOT_TEST_KEY" }}
         .collect(),
     )
     .unwrap();
-    let inference = crate::inference::InferenceRegistry::from_config(
+    crate::inference::InferenceRegistry::from_config(
         config,
         Path::new("/host"),
         &host_env,
         &std::sync::Arc::new(crate::platform::secrets::Secrets::in_memory()),
     )
     .unwrap()
-    .resolve(Some("edge/m"), None, None)
-    .unwrap();
-    let mut create = CreateSession::new(root.to_path_buf());
-    create.options.temperature = temperature;
+}
+
+/// A session request against a described endpoint at `base`, whose capabilities
+/// come from the listing `listing_endpoint` serves. The spotter is named in the
+/// configuration because a described endpoint publishes no catalog to pick a
+/// default from, which is a resolution failure before any capability read.
+pub(crate) fn request_for(base: &str, root: &Path, id: &str) -> SessionRequest {
+    let inference = described_registry(base)
+        .resolve(Some("edge/m"), None, None)
+        .unwrap();
+    let create = CreateSession::new(root.to_path_buf());
     SessionRequest {
         create,
         directories: crate::config::policy::Directories::at(root),
@@ -244,48 +250,6 @@ pub(super) fn failure(result: Result<SessionBoot<MountedSpotter>, Error>, what: 
         }
         Err(error) => error,
     }
-}
-
-/// A request whose model refuses a boot-time parameter is rejected before the
-/// session dir is minted, so the name stays free and the corrected retry takes it
-/// (docs/control-channel.md). The rejection and the retry are the sequence a
-/// creating client actually runs.
-///
-/// The refusal is a temperature on a model whose listing names accepted sampling
-/// parameters without it — the one parameter refusal a source can still make
-/// offline, now that the OpenAI arms report what the provider reports and validate
-/// no effort levels of their own (`api/provider/codex.rs`). The custom arm's
-/// listing is served by a local listener because the named providers' routes are
-/// their own.
-#[tokio::test]
-async fn a_rejected_parameter_reserves_no_name() {
-    let root = Root::new("parameter");
-    let dir = root.session_dir("file-nomination");
-    let (_listing, base) = listing_endpoint(
-        r#"{"data":[{"id":"m","max_input_tokens":1000,"max_tokens":100,
-             "supported_parameters":["top_p"]}]}"#,
-    );
-
-    let refused = failure(
-        prepare(request_for(&base, root.path(), "file-nomination", Some(50))).await,
-        "a refused parameter must fail preparation",
-    );
-    assert!(
-        refused.to_string().contains("does not accept"),
-        "names the refusal: {refused}"
-    );
-    assert!(
-        !dir.exists(),
-        "a refused parameter mints nothing: {}",
-        dir.display()
-    );
-
-    let boot = prepare(request_for(&base, root.path(), "file-nomination", None))
-        .await
-        .expect("the corrected retry mints the same name");
-    assert!(dir.join(LOG_NAME).is_file(), "the retry opened its log");
-    assert!(dir.join(CONFIG_NAME).is_file(), "and its config snapshot");
-    drop_boot(boot);
 }
 
 /// A failure after the mint rolls back what the attempt minted: the session dir

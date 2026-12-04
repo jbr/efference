@@ -4,15 +4,15 @@
 //! neither route carries its own copy of the precedence rules.
 //!
 //! Every field resolves independently. A field the registry can *disprove* — a
-//! connection that is not configured, a temperature outside its range — records an
-//! issue and resolves to nothing; a field it merely cannot check — a model name the
-//! host has no catalog for — resolves from the request unquestioned. "Could not
+//! connection that is not configured, an explicitly supplied temperature — records
+//! an issue and resolves to nothing; a field it merely cannot check — a model name
+//! the host has no catalog for — resolves from the request unquestioned. "Could not
 //! validate" and "nothing known wrong with it" are the same answer here, and
 //! creation and boot stay authoritative either way.
 
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{
     Connection, InferenceRegistry, ModelReference, ResolvedRole, ResolvedTriage, SessionInference,
@@ -21,10 +21,34 @@ use super::{
 use crate::config::user_config::ModelSelection;
 use crate::inference::api::Error;
 
-/// The accepted temperature, stated once. Both control routes and the CLI reach
-/// it through [`InferenceRegistry::resolve_options`], so none of them has its
-/// own copy of the bound.
-pub const TEMPERATURE: std::ops::RangeInclusive<u8> = 0..=100;
+/// A non-null value supplied for the retired `temperature` field. Presence is
+/// the whole meaning: resolution refuses it, and no new session stores one. It
+/// accepts any JSON value, and any command-line string, so a legacy caller
+/// reaches the actionable refusal instead of a type error about a field it can no
+/// longer set (docs/control-api.md). The value is kept so a request built from a
+/// legacy client still carries the field across the control channel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RetiredTemperature(serde_json::Value);
+
+impl std::str::FromStr for RetiredTemperature {
+    type Err = std::convert::Infallible;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self(serde_json::Value::String(value.to_owned())))
+    }
+}
+
+impl Serialize for RetiredTemperature {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for RetiredTemperature {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        serde_json::Value::deserialize(deserializer).map(Self)
+    }
+}
 
 /// The editable selections a client proposes, shared by preview and creation. A
 /// role has its connection and its provider-native model separately, or has
@@ -47,8 +71,12 @@ pub struct SessionOptions {
     pub triage: Option<TriageChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// Retired: new sessions use the provider's default sampling. Kept readable so
+    /// any explicit non-null value is refused by resolution rather than silently
+    /// ignored as an unknown key; no new session sets it (docs/control-api.md).
+    #[cfg_attr(test, schemars(skip))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub temperature: Option<u8>,
+    pub temperature: Option<RetiredTemperature>,
 }
 
 /// The precedence branch that supplied an effective value. Closed, because a
@@ -184,6 +212,8 @@ pub enum IssueCode {
     InvalidType,
     /// A numeric field is outside its accepted range.
     OutOfRange,
+    /// The field was removed from the launch surface; an explicit value is refused.
+    Retired,
     /// The value is well-formed but selects nothing that exists.
     InvalidSelection,
     /// The connection is configured, but its credential is disabled or did not load.
@@ -217,7 +247,6 @@ pub struct EffectiveOptions {
     pub spotter: Effective<ModelSelection>,
     pub triage: Effective<EffectiveTriage>,
     pub effort: Effective<String>,
-    pub temperature: Effective<u8>,
 }
 
 impl ResolvedOptions {
@@ -234,9 +263,8 @@ impl ResolvedOptions {
             "spotter_model" | "spotter_connection" => effective.spotter.fail(),
             "triage" => effective.triage.fail(),
             "effort" => effective.effort.fail(),
-            "temperature" => effective.temperature.fail(),
-            // `cwd` and `config` are the host's own request fields; neither has
-            // an effective selection to blank.
+            // `cwd` and `config` are the host's own request fields, and a retired
+            // field has no effective slot; none has a selection to blank.
             _ => {}
         }
     }
@@ -277,31 +305,23 @@ impl InferenceRegistry {
             }
             (None, None) => Effective::omitted(),
         };
-        let temperature = match options.temperature {
-            Some(temperature) if TEMPERATURE.contains(&temperature) => {
-                Effective::resolved(temperature, SelectionSource::Request)
-            }
-            Some(_) => {
-                issues.push(Issue::new(
-                    "temperature",
-                    IssueCode::OutOfRange,
-                    format!(
-                        "must be a whole number from {} to {}",
-                        TEMPERATURE.start(),
-                        TEMPERATURE.end()
-                    ),
-                ));
-                Effective::failed()
-            }
-            None => Effective::omitted(),
-        };
+        // Retired with the launch control: an old request is refused rather than
+        // run at a value the operator can no longer see or edit. `None` (field
+        // absent, or JSON null) is not an explicit request and resolves as before.
+        if options.temperature.is_some() {
+            issues.push(Issue::new(
+                "temperature",
+                IssueCode::Retired,
+                "no longer a session option; remove `--temperature` or `temperature` \
+                 — new sessions use the provider default",
+            ));
+        }
         ResolvedOptions {
             effective: EffectiveOptions {
                 main,
                 spotter,
                 triage,
                 effort,
-                temperature,
             },
             issues,
             worktree: false,

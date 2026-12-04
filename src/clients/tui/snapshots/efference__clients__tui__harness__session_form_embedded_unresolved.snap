@@ -1,5 +1,5 @@
 ---
-source: src/tui/harness.rs
+source: src/clients/tui/harness.rs
 expression: self.render()
 ---
     0         1         2         3         4         5         6         7         8         9         
@@ -16,12 +16,12 @@ expression: self.render()
  8 │    │❯ start session                                                                           │    │
  9 │    │  main model     —                                                                        │    │
 10 │    │  effort         —                                                                        │    │
-11 │    │  temperature    —                                                                        │    │
-12 │    │  spotter model  —                                                                        │    │
-13 │    │  triage model   —                                                                        │    │
-14 │    │  worktree       off  its own checkout and branch at .efference/worktrees/<id>            │    │
-15 │    │  resolving this draft with the host…                                                     │    │
-16 │    │  ↑↓ move · enter picks · r resets · esc cancels                                          │    │
+11 │    │  spotter model  —                                                                        │    │
+12 │    │  triage model   —                                                                        │    │
+13 │    │  worktree       off  its own checkout and branch at .efference/worktrees/<id>            │    │
+14 │    │  resolving this draft with the host…                                                     │    │
+15 │    │  ↑↓ move · enter picks · r resets · esc cancels                                          │    │
+16 │    │                                                                                          │    │
 17 │    │                                                                                          │    │
 18 │    │                                                                                          │    │
 19 │    │                                                                                          │    │

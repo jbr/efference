@@ -79,9 +79,6 @@ Options:
       --effort <EFFORT>
           Reasoning effort for the main model, as the provider names its levels
 
-      --temperature <TEMPERATURE>
-          Sampling temperature, 0–100 (percent). 0 is (near-)deterministic; omitted uses the provider default
-
       --autonomous
           Run without anyone at the gate: calls the permission rungs do not clear are declined rather than held
 
@@ -114,7 +111,6 @@ Options:
       --triage-model <TRIAGE_MODEL>    The model that triages tool results, as its own client, `<connection>/<model>`
       --config <CONFIG>                A config file to seed the session's `config.toml` from, instead of the project template
       --effort <EFFORT>                Reasoning effort for the main model, as the provider names its levels
-      --temperature <TEMPERATURE>      Sampling temperature, 0–100 (percent). 0 is (near-)deterministic; omitted uses the provider default
       --autonomous                     Run without anyone at the gate: calls the permission rungs do not clear are declined rather than held
       --upstream <UPSTREAM>            Pin an OpenRouter session to these endpoints, in order (`google-ai-studio`, `google-vertex/global`); the request fails rather than falling back past them. Repeatable
       --detached                       Let it outlive you. By default an agent ends when the session that created it ends

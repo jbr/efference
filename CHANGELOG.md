@@ -22,6 +22,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Changed
 
+- New sessions use the provider default sampling. The temperature control is gone from the TUI and web launch forms, `--temperature` is gone from the CLI launch options, and `temperature` is gone from the `agents__create` tool and the session-creation API. A script or client that still sends a non-null value is refused before launch with a message to remove it; omitting the field, or sending null, is unchanged. A session recorded with a temperature before this change keeps it when resumed on a model that accepts one, and the stored setting is not rewritten.
 - New sessions prompt agents to use LaTeX math and relative Markdown file links in replies, and `@agent-name` and `#room-name` when referring to agents and rooms.
 - New sessions with both built-in symbol lookup tools prompt agents to start known-symbol lookups with the language server. Resumed sessions keep their original preamble.
 - `efference setup` asks its questions with the same terminal prompts as the new-session picker, so Ctrl-N/Ctrl-P, the line-editing keys and your TUI theme work the same in both.
@@ -33,7 +34,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 - `efference check` now notes when command or path rules are configured but the corresponding shell or file tools are disabled.
 - Process output reads now default to a short page, with a cursor for earlier retained output and an option for larger pages.
 - Failed model metadata lookups now point to `efference://models` for checking model IDs, without hiding the provider error.
-- The direct Anthropic connection uses API version `2026-10-21`. That version refuses sampling parameters, so a configured temperature is not sent on it, and the host says so when such a session starts or resumes. OpenRouter and custom Messages endpoints are unchanged.
+- The direct Anthropic connection uses API version `2026-10-21`. That version refuses sampling parameters, so a temperature recorded on an older session is not sent when that session resumes on the direct connection, and the model samples at its default. OpenRouter and custom Messages endpoints are unchanged.
 - The jev permission spotter counts more shell commands as reaching outside your path grants: paths inside loops, `if`/`case` blocks, subshells, functions and `$(…)`; `$HOME` written in quotes or braces; every path in a long command; and commands it cannot parse. A write into a read-only grant, by shell redirection or by `write`/`edit`, also counts as outside. A held call outside your grants is cleared only when you or a supervising agent asked for it.
 - The DarkNeon terminal theme is no longer built in.
 

@@ -1,6 +1,5 @@
 //! The boot-time model metadata lookup: what a refused one reports, and what a
-//! served one leaves alone, and the temperature a provider is not sent
-//! (docs/transport.md).
+//! served one leaves alone (docs/transport.md).
 
 use super::{Root, drop_boot, failure, listing_endpoint, prepare, request_for};
 use crate::inference::testing::upstream::{Canned, ScriptedUpstream};
@@ -25,7 +24,7 @@ async fn a_failed_lookup_keeps_its_cause_and_offers_the_catalog() {
     let (_listing, base) = refusing_listing(404, r#"{"error":{"message":"no such model"}}"#);
 
     let error = failure(
-        prepare(request_for(&base, root.path(), "lookup-refused", None)).await,
+        prepare(request_for(&base, root.path(), "lookup-refused")).await,
         "a refused lookup must fail preparation",
     );
     let diagnostic = error.to_string();
@@ -64,7 +63,7 @@ async fn a_served_lookup_boots_with_the_listed_ceilings() {
     let (_listing, base) =
         listing_endpoint(r#"{"data":[{"id":"m","max_input_tokens":1000,"max_tokens":100}]}"#);
 
-    let boot = prepare(request_for(&base, root.path(), "lookup-served", None))
+    let boot = prepare(request_for(&base, root.path(), "lookup-served"))
         .await
         .expect("a served lookup boots");
     assert_eq!(
@@ -78,29 +77,4 @@ async fn a_served_lookup_boots_with_the_listed_ceilings() {
         "so does the output cap"
     );
     drop_boot(boot);
-}
-
-/// A temperature on the direct Anthropic connection, whose API refuses sampling
-/// parameters, is reported once at boot rather than refused, so a session that recorded
-/// one still launches and resumes; every other provider is sent its temperature, and
-/// a session that set none has nothing to report (docs/transport.md).
-#[test]
-fn an_unsent_temperature_is_reported_not_refused() {
-    use crate::host::boot::model::unsent_temperature;
-    use crate::record::log::{Provider, WireDialect};
-
-    let notice = unsent_temperature(Provider::Anthropic, Some(30))
-        .expect("the direct connection sends no temperature");
-    assert!(
-        notice.contains("30") && notice.contains("not sent") && notice.contains("2026-10-21"),
-        "names the value, that it is not sent, and the version: {notice}"
-    );
-    assert_eq!(unsent_temperature(Provider::Anthropic, None), None);
-    for provider in [
-        Provider::OpenRouter,
-        Provider::Custom(WireDialect::Messages),
-        Provider::OpenAI,
-    ] {
-        assert_eq!(unsent_temperature(provider, Some(30)), None, "{provider:?}");
-    }
 }

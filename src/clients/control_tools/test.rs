@@ -113,6 +113,23 @@ async fn tools_call_status_reaches_the_daemon() {
 /// One JSON-RPC request through mcplease's dispatch against the MCP tool set, mounted
 /// against a host with no session: the schema and the argument parse are what answer.
 async fn mcp_call(method: &str, params: Value) -> JsonRpcResponse {
+    mcp_call_over(
+        Control::new(
+            Executor::client(
+                PathBuf::from("/nonexistent/efference/host.sock"),
+                Fallback::None,
+            ),
+            false,
+        ),
+        method,
+        params,
+    )
+    .await
+}
+
+/// [`mcp_call`] with the executor the test supplies: the same JSON-RPC dispatch, for
+/// a call that must reach a host rather than a missing socket.
+async fn mcp_call_over(state: Control, method: &str, params: Value) -> JsonRpcResponse {
     let request: JsonRpcRequest = serde_json::from_value(serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -122,16 +139,93 @@ async fn mcp_call(method: &str, params: Value) -> JsonRpcResponse {
     .unwrap();
     let config = mcplease::ServerConfig::new(mcplease::server_info!());
     let context = RequestContext::from_request(&request);
-    let state = Control::new(
-        Executor::client(
-            PathBuf::from("/nonexistent/efference/host.sock"),
-            Fallback::None,
-        ),
-        false,
-    );
     mcplease::handle_request::<mcp::Tools, Control>(request, state, context, &config)
         .await
         .expect("nothing here cancels")
+}
+
+/// A host client that records the `POST /sessions` body and answers with the
+/// daemon's refusal shape: the create verb's legacy path, without a bound socket.
+fn refusing_host(message: &'static str) -> (Client, Arc<std::sync::Mutex<Option<String>>>) {
+    let seen = Arc::new(std::sync::Mutex::new(None));
+    let handler = {
+        let seen = Arc::clone(&seen);
+        move |mut conn: trillium::Conn| {
+            let seen = Arc::clone(&seen);
+            async move {
+                let body = conn.request_body_string().await.unwrap_or_default();
+                *seen.lock().unwrap() = Some(body);
+                conn.with_status(400)
+                    .with_body(format!(r#"{{"error":{message:?}}}"#))
+                    .halt()
+            }
+        }
+    };
+    (
+        Client::with_connector(trillium_testing::ServerConnector::new(handler)),
+        seen,
+    )
+}
+
+/// An MCP `create` call with a non-numeric temperature is passed to the host,
+/// which refuses it: the argument decode accepts any non-null value, and the
+/// handler sends it on (docs/control-api.md).
+#[tokio::test]
+async fn an_mcp_create_with_a_non_numeric_temperature_is_refused_by_the_host() {
+    let (client, seen) = refusing_host("no longer a session option");
+    let response = mcp_call_over(
+        mounted(client, false),
+        "tools/call",
+        serde_json::json!({
+            "name": "create",
+            "arguments": {"temperature": "hot"},
+        }),
+    )
+    .await;
+    let body = seen
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the host saw POST /sessions");
+    let body: Value = serde_json::from_str(&body).expect("a JSON body");
+    assert!(
+        body.get("temperature")
+            .is_some_and(|value| !value.is_null()),
+        "the legacy value reached the host: {body}"
+    );
+    let text = format!("{response:?}");
+    assert!(text.contains("no longer a session option"), "{text}");
+}
+
+/// The command line's create handler passes a non-numeric `--temperature` to the
+/// host too. The binary's parser test covers the flag; this is the handler it feeds.
+#[tokio::test]
+async fn a_cli_create_with_a_non_numeric_temperature_is_refused_by_the_host() {
+    let (client, seen) = refusing_host("no longer a session option");
+    let create: Create = serde_json::from_value(serde_json::json!({"temperature": "hot"})).unwrap();
+    let err = create
+        .execute(
+            Control::new(
+                Executor::Client(ClientExecutor::defaulting_to(client, "child")),
+                true,
+            ),
+            RequestContext::default(),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    let body = seen
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the host saw POST /sessions");
+    let body: Value = serde_json::from_str(&body).expect("a JSON body");
+    assert!(
+        body.get("temperature")
+            .is_some_and(|value| !value.is_null()),
+        "the legacy value reached the host: {body}"
+    );
+    assert!(err.contains("no longer a session option"), "{err}");
 }
 
 /// The MCP mount includes its agent on every call but `create`, `status` and `wait`: a

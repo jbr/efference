@@ -34,7 +34,6 @@ export const preview: ResolvedOptions = {
     },
     triage: { value: { mode: "shared" }, source: "shared_main" },
     effort: { value: null, source: "provider_default" },
-    temperature: { value: null, source: "provider_default" },
   },
   issues: [],
   worktree: true,

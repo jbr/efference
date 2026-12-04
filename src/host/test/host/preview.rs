@@ -40,7 +40,6 @@ async fn query_sessions_previews_a_proposed_session_without_creating_one() {
                 },
                 "triage": {"value": {"mode": "shared"}, "source": "shared_main"},
                 "effort": {"value": null, "source": "provider_default"},
-                "temperature": {"value": null, "source": "provider_default"},
             },
             "issues": [],
             "worktree": false,
@@ -78,8 +77,7 @@ async fn a_preview_keeps_its_bytes() {
             r#"{"effective":{"main":{"value":{"connection":"test","provider":"anthropic","model":"m"},"source":"request"},"#,
             r#""spotter":{"value":{"connection":"test","provider":"anthropic","model":"claude-haiku-4-5"},"source":"main_provider"},"#,
             r#""triage":{"value":{"mode":"shared"},"source":"shared_main"},"#,
-            r#""effort":{"value":null,"source":"provider_default"},"#,
-            r#""temperature":{"value":null,"source":"provider_default"}},"issues":[],"worktree":false,"cwd":"#
+            r#""effort":{"value":null,"source":"provider_default"}},"issues":[],"worktree":false,"cwd":"#
         ), cwd_json.as_str(), "}"].concat()
     );
     assert_eq!(
@@ -95,19 +93,18 @@ async fn a_preview_keeps_its_bytes() {
             r#"{"effective":{"main":{"value":{"connection":"test","provider":"anthropic","model":"m"},"source":"request"},"#,
             r#""spotter":{"value":{"connection":"test","provider":"anthropic","model":"claude-haiku-4-5"},"source":"main_provider"},"#,
             r#""triage":{"value":{"mode":"separate","connection":"test","provider":"anthropic","model":"t","auto_choice":false},"source":"request"},"#,
-            r#""effort":{"value":"high","source":"request"},"#,
-            r#""temperature":{"value":null,"source":null}},"#,
-            r#""issues":[{"field":"temperature","code":"invalid_type","message":"must be a whole number from 0 to 100"}],"worktree":false,"cwd":"#
+            r#""effort":{"value":"high","source":"request"}},"#,
+            r#""issues":[{"field":"temperature","code":"retired","message":"Temperature is retired; remove `temperature` — new sessions use the provider default"}],"worktree":false,"cwd":"#
         ), cwd_json.as_str(), "}"].concat()
     );
     host.swansong().shut_down().await;
 }
 
-/// **One bad field does not hide the good ones.** A malformed temperature is its
-/// own issue; every independently resolvable selection still comes back, because
-/// the form has to stay usable while the operator is mid-edit.
+/// **A retired field does not hide the good ones.** An explicit temperature is
+/// its own issue; every independently resolvable selection still comes back, and
+/// the answer carries no effective temperature at all.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn query_sessions_reports_an_invalid_field_without_hiding_the_rest() {
+async fn query_sessions_refuses_a_retired_temperature_without_hiding_the_rest() {
     let roots = Roots::new();
     let host = Host::new(one_connection_registry(), baseline_env());
     let server = host_server(&host).await;
@@ -127,8 +124,8 @@ async fn query_sessions_reports_an_invalid_field_without_hiding_the_rest() {
         body["issues"],
         serde_json::json!([{
             "field": "temperature",
-            "code": "invalid_type",
-            "message": "must be a whole number from 0 to 100",
+            "code": "retired",
+            "message": "Temperature is retired; remove `temperature` — new sessions use the provider default",
         }])
     );
     assert_eq!(body["effective"]["main"]["value"]["model"], "m");
@@ -136,11 +133,8 @@ async fn query_sessions_reports_an_invalid_field_without_hiding_the_rest() {
         body["effective"]["effort"],
         serde_json::json!({"value": "high", "source": "request"})
     );
-    // The field that failed is the only one with no source.
-    assert_eq!(
-        body["effective"]["temperature"],
-        serde_json::json!({"value": null, "source": null})
-    );
+    // The retired field is not part of the effective answer at all.
+    assert!(body["effective"].get("temperature").is_none());
     assert!(host.ids().is_empty());
     host.swansong().shut_down().await;
 }

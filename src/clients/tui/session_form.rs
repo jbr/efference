@@ -38,10 +38,10 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use matcher::Chip;
 use std::path::PathBuf;
 
-/// The form page's most rows: start, main, effort, temperature, spotter, triage,
-/// worktree. The viewport is sized for this many (`render.rs`); the cursor bound is
-/// [`Form::rows`], which is one fewer where the host says a worktree cannot start.
-const FORM_ROWS: usize = 7;
+/// The form page's most rows: start, main, effort, spotter, triage, worktree. The
+/// viewport is sized for this many (`render.rs`); the cursor bound is [`Form::rows`],
+/// which is one fewer where the host says a worktree cannot start.
+const FORM_ROWS: usize = 6;
 
 /// Rows the model picker gets before it scrolls. Sized so the root view — the
 /// top recents and every connection of a typical host — fits without scrolling
@@ -93,9 +93,6 @@ enum Page {
     },
     Effort {
         selected: usize,
-    },
-    Temperature {
-        value: Line,
     },
 }
 
@@ -237,18 +234,15 @@ impl Form {
     }
 
     pub(super) fn paste(&mut self, text: &str) -> Action {
-        match &mut self.page {
-            Page::Temperature { value } => value.paste(text),
-            Page::Picker {
-                query, selected, ..
-            } => {
-                query.paste(text);
-                *selected = 0;
-                return self.refresh_on_miss();
-            }
-            _ => {}
-        }
-        Action::Continue
+        let Page::Picker {
+            query, selected, ..
+        } = &mut self.page
+        else {
+            return Action::Continue;
+        };
+        query.paste(text);
+        *selected = 0;
+        self.refresh_on_miss()
     }
 
     /// The connections available for a role. Every configured connection is
@@ -297,15 +291,6 @@ impl Form {
                     _ => Action::Continue,
                 }
             }
-            Page::Temperature { .. } => {
-                if let Page::Temperature { value } = &mut self.page {
-                    value.handle_key(key);
-                }
-                match key.code {
-                    KeyCode::Enter => self.accept_temperature(),
-                    _ => Action::Continue,
-                }
-            }
         }
     }
 
@@ -329,13 +314,10 @@ impl Form {
                             .and_then(|s| EFFORTS.iter().position(|e| e == s))
                             .unwrap_or(0),
                     },
-                    3 => Page::Temperature {
-                        value: Line::new(&self.draft.temperature.map_or_default(|t| t.to_string())),
-                    },
-                    4 => Self::picker(Role::Spotter),
+                    3 => Self::picker(Role::Spotter),
                     // A boolean: no page, and no preview — the host resolves no
                     // worktree value to re-answer (docs/worktrees.md).
-                    6 => {
+                    5 => {
                         self.draft.worktree = !self.draft.worktree;
                         return Action::Continue;
                     }
@@ -347,12 +329,11 @@ impl Form {
                 match self.selected {
                     1 => self.draft.main = None,
                     2 => self.draft.effort = None,
-                    3 => self.draft.temperature = None,
-                    4 => self.draft.spotter = None,
-                    5 => self.draft.triage = TriageDraft::Inherit,
+                    3 => self.draft.spotter = None,
+                    4 => self.draft.triage = TriageDraft::Inherit,
                     // The worktree knob is client-only, so its reset needs no
                     // preview to reconcile.
-                    6 => {
+                    5 => {
                         self.draft.worktree = false;
                         return Action::Continue;
                     }

@@ -1,6 +1,7 @@
 //! The in-session `agents__*` tools: a session driving another through the host
 //! directly, with the caller's identity enforced (docs/tools.md).
 
+use super::host::one_connection_registry;
 use super::*;
 use crate::clients::control_tools::{
     Archive, Control, Create, Executor, Interrupt, Message, Status,
@@ -33,6 +34,12 @@ impl Fixture {
     /// `grandchild` share one `.efference/` base (`child` commissioned by `parent`,
     /// `grandchild` by `child`); `stranger` sits in another project.
     async fn new() -> Self {
+        Self::with_registry(crate::inference::InferenceRegistry::empty()).await
+    }
+
+    /// [`new`](Self::new) over the given inference registry, for a test that has to
+    /// get past role resolution rather than be refused by the empty registry.
+    async fn with_registry(registry: crate::inference::InferenceRegistry) -> Self {
         use std::hash::{BuildHasher, Hasher, RandomState};
         let nonce = RandomState::new().build_hasher().finish();
         let root = std::env::temp_dir().join(format!("efference-in-session-{nonce:016x}"));
@@ -44,7 +51,7 @@ impl Fixture {
                 std::fs::create_dir_all(project.join(".efference").join(id)).unwrap();
             }
         }
-        let host = Host::new(crate::inference::InferenceRegistry::empty(), baseline_env());
+        let host = Host::new(registry, baseline_env());
         let adopt = async |id: &str, cwd: &Path, created_by: Option<String>| {
             let boot = runtime::boot_in(cwd, &cwd.join(".efference").join(id));
             host.adopt_with(
@@ -278,6 +285,32 @@ async fn a_create_outside_the_project_is_refused() {
         .to_string();
     assert!(!err.contains("outside this project"), "{err}");
 
+    fixture.host.swansong().shut_down().await;
+}
+
+/// The real tool call refuses a retired temperature that is not a number with the
+/// actionable message: the field's compatibility is presence, not a numeric parse
+/// (docs/control-api.md). No child is minted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_non_numeric_temperature_is_refused_as_retired() {
+    let fixture = Fixture::with_registry(one_connection_registry()).await;
+    let create: Create = serde_json::from_value(serde_json::json!({
+        "name": "offshoot",
+        "model": "test/m",
+        "temperature": "hot",
+    }))
+    .expect("any non-null temperature decodes");
+    let err = create
+        .execute(fixture.control("parent"), RequestContext::default())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("no longer a session option"), "{err}");
+    assert!(err.contains("temperature"), "{err}");
+    assert!(
+        !fixture.root.join("a/.efference/offshoot").exists(),
+        "nothing minted"
+    );
     fixture.host.swansong().shut_down().await;
 }
 

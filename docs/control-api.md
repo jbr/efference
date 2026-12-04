@@ -158,7 +158,7 @@ sessions from one process. Its own routes are the listener's, not a session's:
 - `QUERY /sessions` — resolve a proposed session without minting a directory or
   starting runtime preparation. The body carries an absolute `cwd`, an optional
   `config`, and the same editable selections creation takes: `connection`, `model`,
-  `spotter_connection`, `spotter_model`, tagged `triage`, `temperature`, `effort`.
+  `spotter_connection`, `spotter_model`, tagged `triage`, `effort`.
   A role has its connection and its provider-native model specified separately, or has
   the `connection/model` slug as `model` alone — naming the connection is what
   makes a native id that itself contains a slash unambiguous. The response is
@@ -166,7 +166,7 @@ sessions from one process. Its own routes are the listener's, not a session's:
   ```json
   {"effective": {"main": {"value": {"connection": …, "provider": …, "model": …},
                           "source": "user_default"},
-                 "spotter": {…}, "triage": {…}, "effort": {…}, "temperature": {…}},
+                 "spotter": {…}, "triage": {…}, "effort": {…}},
    "issues": [{"field": "model", "code": "invalid_selection", "message": …}],
    "worktree": true}
   ```
@@ -181,15 +181,24 @@ sessions from one process. Its own routes are the listener's, not a session's:
   default.
 
   **Fields resolve independently.** One unusable value never empties another: a
-  field with an issue has `value: null` *and* `source: null`, while a field nothing
-  named has `value: null` with its source — the two are different answers. An
+  field with an issue has `value: null` *and* `source: null` (a retired field has no
+  slot at all), while a field nothing named has `value: null` with its source — the
+  two are different answers. An
   invalid explicit override never silently falls back to a default. A value the
-  host can *disprove* (a connection it has not configured, a temperature outside
-  0–100) is an issue; one it merely cannot check (a model name it has no catalog
-  for) resolves unquestioned, so an empty `issues` means only that nothing is known
-  to be wrong. `code` is closed — `required`, `invalid_type`, `out_of_range`,
-  `invalid_selection`, `unavailable_connection`, `invalid_config` — and a config
-  that will not load reports that it did not, never its contents.
+  host can *disprove* (a connection it has not configured, an explicitly supplied
+  `temperature`) is an issue; one it merely cannot check (a model name it has no
+  catalog for) resolves unquestioned, so an empty `issues` means only that nothing
+  is known to be wrong. `code` is closed — `required`, `invalid_type`,
+  `out_of_range`, `retired`, `invalid_selection`, `unavailable_connection`,
+  `invalid_config` — and a config that will not load reports that it did not, never
+  its contents.
+
+  **`temperature` is retired.** New sessions use the provider's default sampling, so
+  the field is absent from the selections and from `effective`. It is still decoded
+  for an old client, and only its presence matters: any explicit non-null value — a
+  number or anything else an old form held — is an issue with code `retired` and a
+  message saying to remove it, and creation refuses the request. An absent field, or
+  an explicit `null`, is the same as not sending one.
 
   **`worktree` indicates whether the `cwd` can start a worktree**: it is inside a git work
   tree whose `HEAD` resolves, the two preconditions creation checks
@@ -222,9 +231,11 @@ sessions from one process. Its own routes are the listener's, not a session's:
   `~`-led reads "must be an absolute path or start with ~".
 - `POST /sessions` — create a session. The body is the session request: `cwd`
   (absolute, always sent), the `QUERY /sessions` selections above, and optionally
-  `env`, `name`, `config`, `temperature`, `effort`, `upstream`, `autonomous`,
+  `env`, `name`, `config`, `effort`, `upstream`, `autonomous`,
   `reauth`, `keep_scratch`, and `detached` (meaningful for a session-driven create
-  only: whether the new session outlives its creator, docs/tools.md).
+  only: whether the new session outlives its creator, docs/tools.md). A supplied
+  `temperature` (any non-null value) is refused with the `retired` issue above,
+  before the id is reserved.
   `name` omitted mints an `adjective-noun` id free on the host and under the
   session base ([session-title.md](session-title.md)). `refuse_authorization: true`
   fails the mount of an MCP server that asks for authorization instead of starting

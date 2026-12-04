@@ -93,38 +93,17 @@ fn decode_session_options(body: &Value, home: Option<&Path>) -> Option<DecodedOp
             }
         },
     };
-    // The accepted range is the resolver's rule and is checked there; this arm
-    // only has to get a number out of JSON without serde rejecting the whole
-    // body, which it would for anything past a `u8`.
-    let temperature_message = format!(
-        "must be a whole number from {} to {}",
-        crate::inference::TEMPERATURE.start(),
-        crate::inference::TEMPERATURE.end()
-    );
-    let temperature = match object.get("temperature") {
-        None | Some(Value::Null) => None,
-        Some(Value::Number(value)) => {
-            match value.as_u64().and_then(|value| u8::try_from(value).ok()) {
-                Some(value) => Some(value),
-                None => {
-                    issues.push(Issue::new(
-                        "temperature",
-                        IssueCode::OutOfRange,
-                        temperature_message,
-                    ));
-                    None
-                }
-            }
-        }
-        Some(_) => {
-            issues.push(Issue::new(
-                "temperature",
-                IssueCode::InvalidType,
-                temperature_message,
-            ));
-            None
-        }
-    };
+    // Retired with the launch control. Presence is the whole test: the value is
+    // not read, so a form left holding any old value still gets the actionable
+    // refusal rather than a type error about a field it can no longer edit.
+    if !matches!(object.get("temperature"), None | Some(Value::Null)) {
+        issues.push(Issue::new(
+            "temperature",
+            IssueCode::Retired,
+            "Temperature is retired; remove `temperature` — new sessions use the \
+             provider default",
+        ));
+    }
     Some(DecodedOptions {
         cwd,
         config,
@@ -135,7 +114,7 @@ fn decode_session_options(body: &Value, home: Option<&Path>) -> Option<DecodedOp
             spotter_model: options_string(object, "spotter_model", &mut issues),
             triage,
             effort: options_string(object, "effort", &mut issues),
-            temperature,
+            temperature: None,
         },
         issues,
     })

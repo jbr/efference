@@ -105,9 +105,10 @@ creation handler builds it from a request body. Boot progress prints to stderr
 today. Listener binding stays with whoever runs the runtime.
 
 Everything that can be judged without persistent allocation is judged before the
-mint: the config, its `[env]` references, the capability lookup, the temperature,
-and the effort level with its thinking coupling — the level is read from the
-origin, which the session's snapshot copies verbatim. A failure after the mint
+mint: the config, its `[env]` references, the capability lookup (including a
+resumed session's recorded temperature), and the effort level with its thinking
+coupling — the level is read from the origin, which the session's snapshot copies
+verbatim. A failure after the mint
 rolls back what that attempt minted: the session dir (with the config snapshot
 and the log inside it) and the scratch dir, under `--keep-scratch` the scratch is
 left as a post-mortem artifact. What may be rolled back is exactly what an

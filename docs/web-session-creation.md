@@ -97,8 +97,8 @@ separate Change action.
 
 ## Settings and preview
 
-`ui/NewSessionSettings.tsx` presents main model, effort, temperature, spotter
-model, triage model, and worktree. Model controls open the role-specific selection page.
+`ui/NewSessionSettings.tsx` presents main model, effort, spotter model, triage
+model, and worktree. Model controls open the role-specific selection page.
 An explicit override has a **Reset** action. Clearing a separate triage selection
 returns it to inheritance; the resolved shared state reads **Same as main model**.
 
@@ -113,18 +113,15 @@ session**.
 
 Effort is a discrete choice strip over low, medium, high, xhigh, and max.
 **Use default** clears the override and is separate from that ordinal scale.
-Temperature is a number input that commits on blur or Enter; empty clears its
-override. Values outside 0–100 are sent rather than silently clamped, allowing
-the host to report the issue. Model controls display the effective selection;
-preview values never become explicit overrides merely because they were shown.
+Model controls display the effective selection; preview values never become
+explicit overrides merely because they were shown.
 
 `ui/sessionForm.ts` converts the draft into one `SessionRequest` for both
 `QUERY /sessions` and `POST /sessions`. The browser omits `env`; the host prepares
 it through the user-wide environment hook or its own environment
 ([env.md](env.md)). The form does not show which hook is running.
 
-Preview requests follow committed changes, not individual temperature
-keystrokes. A request counter associates each reply or failure with the draft
+Preview requests follow committed changes, not individual keystrokes. A request counter associates each reply or failure with the draft
 it describes and ignores stale answers. Field issues appear beside their
 controls; issues without a corresponding control appear beside **Start session**.
 
@@ -205,7 +202,7 @@ interaction or scrolling clears the highlight. Hover feedback is restricted to
 hover-capable fine pointers. A connection badge uses the panel background inside
 a highlighted row so it remains distinct. Inputs and selection-field values at the ≤700px breakpoint are at least 16px.
 The input size avoids iOS focus zoom without disabling user zoom; matching
-selector values prevents a larger-looking temperature placeholder.
+selector values keeps the rows aligned.
 
 Escape clears a nonempty search, then removes a namespace level, then returns
 to settings. Backspace on an empty search removes the final namespace level.

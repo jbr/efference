@@ -127,7 +127,7 @@ test("Done hides controls and Escape exits editing before cancelling the flow", 
 });
 
 test("forgetting the selected recent keeps the draft separate as Current location", async () => {
-  const draft = { ...emptyDraft(alpha.cwd), temperature: 42 };
+  const draft = { ...emptyDraft(alpha.cwd), effort: "high" };
   const props = await render({ draft });
   await click(button("Edit recent locations"));
   await click(
@@ -309,7 +309,6 @@ const previewAnswer = (worktree = true): ResolvedOptions => ({
     spotter: { value: null, source: null },
     triage: { value: null, source: null },
     effort: { value: null, source: "provider_default" },
-    temperature: { value: null, source: "provider_default" },
   },
   issues: [],
   worktree,
@@ -351,7 +350,7 @@ test("only the current preview can match a typed home path to a remembered locat
 });
 
 test("directory disclosure commits a path without discarding settings and collapses afterward", async () => {
-  const draft = { ...emptyDraft(alpha.cwd), temperature: 42 };
+  const draft = { ...emptyDraft(alpha.cwd), effort: "high" };
   const props = await render({ draft });
   await click(host.querySelector<HTMLElement>(".directory-disclosure")!);
   const input = host.querySelector<HTMLInputElement>("#launch-directory")!;

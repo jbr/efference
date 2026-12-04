@@ -470,14 +470,15 @@ Of the three Messages changes in `2026-10-21`, one applies to a request efferenc
 user `text` block are 400s from that version on, and the projection emits neither block
 ([log-and-projection.md](log-and-projection.md)). `temperature`, `top_p` and `top_k` are
 removed: a request carrying any of them is a 400 on every model. efference sends only
-`temperature`, and only for a session that set one. On the direct connection
+`temperature`, and only for a session created before the launch control was retired,
+whose header carries one. On the direct connection
 (`Provider::refuses_sampling_parameters`) the client leaves it out of every Messages body
 it builds — turns, their retries, triage and keepalive pings alike, so a ping's envelope
-stays the turn's — and the model samples at its default. The session still launches and
-resumes with the value in its header, and `resolve_capabilities`
-(`src/host/boot/model.rs`) logs a one-line stderr notice that the temperature is not sent;
-no client displays that notice. OpenRouter and custom Messages endpoints are sent the temperature as
-before. Anthropic's migration guide lists no change to the SSE events, error shapes or response
+stays the turn's — and the model samples at its default. Resume keeps the value in the
+header and does not rewrite it; a model whose metadata names accepted sampling
+parameters without `temperature` refuses the resume in `resolve_capabilities`
+(`src/host/boot/model.rs`). OpenRouter and custom Messages endpoints are sent the
+recorded temperature as before. Anthropic's migration guide lists no change to the SSE events, error shapes or response
 fields this client reads; an unknown event type is refused like any other
 ([Upstream SSE](#upstream-sse)).
 
@@ -1562,9 +1563,10 @@ the provider serves it.
   back to the platform listing without models past their `shutdown_date`.
 
 The catalog reports no output cap, no temperature acceptance, and no cache
-policy, and those are read as the arm's baseline asserts: a model that rejects
-`--temperature` is refused by the provider rather than by the harness, and an
-unreported cap is an unreported cap (the boot line shows that it is unreported). The cache policy
+policy, and those are read as the arm's baseline asserts: where a source does not
+report temperature acceptance, a model that rejects one is refused by the provider
+rather than by the harness, and an unreported cap is an unreported cap (the boot
+line shows that it is unreported). The cache policy
 is the one exception, because it is a property of the backend rather than of a
 model — the Codex backend rejects every explicit cache parameter on every model
 it serves, so that arm reports implicit, and the platform accepts explicit

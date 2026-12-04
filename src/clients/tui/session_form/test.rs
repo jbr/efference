@@ -109,7 +109,7 @@ fn r_on_a_role_row_clears_the_pick() {
     type_str(&mut form, "gpt-5.6-mini");
     press(&mut form, KeyCode::Enter);
     assert!(matches!(form.draft.triage, TriageDraft::Separate(_)));
-    form.selected = 5;
+    form.selected = 4;
     press(&mut form, KeyCode::Char('r'));
     assert_eq!(form.draft.triage, TriageDraft::Inherit);
     assert_eq!(
@@ -125,7 +125,7 @@ fn r_on_a_role_row_clears_the_pick() {
 fn the_worktree_toggle_flips_and_rides_in_the_creation() {
     let mut form = form();
     assert!(!form.draft.worktree);
-    form.selected = 6;
+    form.selected = 5;
     assert_eq!(key(&mut form, KeyCode::Enter), Action::Continue);
     assert!(form.draft.worktree);
     // `r` resets it to the shared checkout, with no round trip.
@@ -152,10 +152,10 @@ fn the_worktree_row_is_absent_where_the_preview_says_it_cannot_start() {
     let rendered = |form: &Form| drawn(form, 12);
     let mut form = form();
     assert!(form.resolved.as_ref().unwrap().worktree);
-    assert_eq!(form.rows(), 7);
+    assert_eq!(form.rows(), 6);
     assert!(rendered(&form).contains("worktree"));
 
-    form.selected = 6;
+    form.selected = 5;
     press(&mut form, KeyCode::Enter);
     assert!(form.draft.worktree);
 
@@ -163,15 +163,15 @@ fn the_worktree_row_is_absent_where_the_preview_says_it_cannot_start() {
     answer.worktree = false;
     form.pending = Some(SessionOptions::default());
     assert_eq!(form.preview_returned(Ok(answer)), Action::Continue);
-    assert_eq!(form.rows(), 6);
+    assert_eq!(form.rows(), 5);
     assert!(!form.draft.worktree, "the draft's knob is cleared");
-    assert_eq!(form.selected, 5, "a cursor on the vanished row moves up");
+    assert_eq!(form.selected, 4, "a cursor on the vanished row moves up");
     assert!(!rendered(&form).contains("worktree"));
 
     for _ in 0..10 {
         press(&mut form, KeyCode::Down);
     }
-    assert_eq!(form.selected, 5, "the cursor cannot reach a seventh row");
+    assert_eq!(form.selected, 4, "the cursor cannot reach a sixth row");
     form.selected = 0;
     assert_eq!(
         key(&mut form, KeyCode::Enter),
@@ -194,10 +194,10 @@ fn a_superseded_preview_is_dropped_and_re_requested() {
         other => panic!("expected a preview request, got {other:?}"),
     };
     // Edit again before answering, then answer the earlier request.
-    form.draft.temperature = Some(42);
+    form.draft.effort = Some("high".into());
     let stale = resolve(&sent);
     match form.preview_returned(Ok(stale)) {
-        Action::Preview(options) => assert_eq!(options.temperature, Some(42)),
+        Action::Preview(options) => assert_eq!(options.effort.as_deref(), Some("high")),
         other => panic!("expected a re-request, got {other:?}"),
     }
 }
@@ -220,25 +220,6 @@ fn a_typed_model_id_is_accepted_and_reset_and_back() {
     form.selected = 1;
     press(&mut form, KeyCode::Char('r'));
     assert_eq!(form.draft.main, None);
-}
-
-#[test]
-fn temperature_validation_does_not_exit_editor() {
-    let mut form = form();
-    for _ in 0..3 {
-        press(&mut form, KeyCode::Down);
-    }
-    press(&mut form, KeyCode::Enter);
-    form.paste("101");
-    press(&mut form, KeyCode::Enter);
-    assert!(matches!(form.page, Page::Temperature { .. }));
-    press(&mut form, KeyCode::Backspace);
-    press(&mut form, KeyCode::Enter);
-    assert_eq!(form.draft.temperature, Some(10));
-    assert_eq!(
-        form.resolved.as_ref().unwrap().effective.temperature.value,
-        Some(10)
-    );
 }
 
 #[test]
@@ -300,7 +281,7 @@ fn render_is_rect_relative_and_survives_small_viewports() {
         form.render(&mut shifted, area, styles);
         assert_eq!(origin.content, shifted.content);
     }
-    form.selected = 5;
+    form.selected = 4;
     let area = Rect::new(0, 0, 50, 9);
     let mut buf = Buffer::empty(area);
     form.render(&mut buf, area, styles);
@@ -490,21 +471,16 @@ fn ctrl_n_and_ctrl_p_move_the_form_and_pickers() {
 }
 
 #[test]
-fn text_pages_take_the_composer_editing_binds() {
+fn the_picker_query_takes_the_composer_editing_binds() {
     let mut form = Form::new(context());
-    for _ in 0..3 {
-        press(&mut form, KeyCode::Down);
-    }
-    press(&mut form, KeyCode::Enter);
-    for c in "12345".chars() {
-        press(&mut form, KeyCode::Char(c));
-    }
+    open_picker(&mut form, Role::Main);
+    type_str(&mut form, "12345");
     ctrl(&mut form, 'a');
     ctrl(&mut form, 'k');
-    assert!(matches!(&form.page, Page::Temperature { value } if value.text().is_empty()));
+    assert!(matches!(&form.page, Page::Picker { query, .. } if query.text().is_empty()));
     press(&mut form, KeyCode::Char('7'));
     press(&mut form, KeyCode::Char('8'));
     ctrl(&mut form, 'b');
     ctrl(&mut form, 'd');
-    assert!(matches!(&form.page, Page::Temperature { value } if value.text() == "7"));
+    assert!(matches!(&form.page, Page::Picker { query, .. } if query.text() == "7"));
 }

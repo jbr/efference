@@ -5,7 +5,7 @@ use super::executor::status_in;
 use super::status::operator_relation;
 use super::verb::{ControlVerb, VerbCall};
 use super::{ClientExecutor, HostExecutor};
-use crate::inference::TriageChoice;
+use crate::inference::{RetiredTemperature, TriageChoice};
 use crate::protocol::sessions::CreateSession;
 use crate::protocol::status::Condition;
 use crate::protocol::turns::mint_submission_id;
@@ -62,13 +62,16 @@ pub struct Create {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[arg(long)]
     pub effort: Option<String>,
-    /// Sampling temperature, 0–100 (percent). 0 is (near-)deterministic; omitted
-    /// uses the provider default.
-    // docs/transport.md
+    /// Retired: new sessions use the provider default sampling. Parsed only so any
+    /// explicit non-null value is refused before launch rather than read as an
+    /// unknown flag; any JSON value and any command-line string is accepted.
+    // docs/control-api.md
+    // Unconditional, not `cfg(test)`: the MCP and in-session tool lists are built
+    // in production too, where a test-gated skip would leave the field advertised.
+    #[schemars(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[arg(long)]
-    #[schemars(range(min = 0, max = 100))]
-    pub temperature: Option<u8>,
+    #[arg(long, hide = true)]
+    pub temperature: Option<RetiredTemperature>,
     /// Run without anyone at the gate: calls the permission rungs do not clear are declined rather than held.
     #[serde(default)]
     #[arg(long)]
@@ -139,7 +142,7 @@ impl Create {
                 model: self.model.clone(),
                 spotter_model: self.spotter_model.clone(),
                 triage: self.triage()?,
-                temperature: self.temperature,
+                temperature: self.temperature.clone(),
                 effort: self.effort.clone(),
                 ..Default::default()
             },
