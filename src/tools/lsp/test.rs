@@ -95,7 +95,13 @@ async fn a_bound_session_mounts_the_tools_and_answers_without_a_server() {
         serde_json::json!({ "symbol": "main", "intent": "find main" }),
     );
     let Outcome::Done(result) = toolbox
-        .run(&call, std::future::pending(), |_| {}, |_| {}, |_| {})
+        .run(
+            &call,
+            std::future::pending(),
+            crate::platform::children::unowned_spawn,
+            |_| {},
+            |_| {},
+        )
         .await
     else {
         panic!("an lsp call does not detach");

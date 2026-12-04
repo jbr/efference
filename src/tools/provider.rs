@@ -178,9 +178,10 @@ impl Provider {
 
     /// Run a call this backend handles. `abort` is the loop's interrupt future,
     /// resolving with the operator's intent (kill or detach); backends that
-    /// can't be interrupted ignore it. `on_spawn` fires with the child's pid when
-    /// the backend spawns an OS process (only bash does — the daemon registers it
-    /// in the process monitor's process namespace, docs/process-monitor.md). `on_output` is
+    /// can't be interrupted ignore it. `spawn` is the daemon's admitted spawn
+    /// (only bash takes it — the daemon registers the child under the host's
+    /// owned-child registry and in the process monitor's namespace,
+    /// docs/process-monitor.md). `on_output` is
     /// the live-stream sink (docs/README.md): the long-running, interruptible
     /// bash tool streams its output and a connected server streams its progress
     /// ticks; the rest resolve whole as [`Outcome::Done`]. `on_notify` is the
@@ -190,12 +191,15 @@ impl Provider {
         &self,
         call: &ToolCall,
         abort: impl Future<Output = Interrupt> + Send,
-        on_spawn: impl FnOnce(Option<u32>) + Send,
+        spawn: impl FnOnce(
+            &mut tokio::process::Command,
+        ) -> std::io::Result<crate::platform::children::OwnedChild>
+        + Send,
         on_output: impl FnMut(&[u8]) + Send,
         on_notify: impl FnMut(Notification) + Send,
     ) -> Outcome {
         match self {
-            Provider::Bash(b) => b.run(&call.input, abort, on_spawn, on_output).await,
+            Provider::Bash(b) => b.run(&call.input, abort, spawn, on_output).await,
             // Fast, so these ignore `abort`, spawn no process, and stream
             // nothing; their result lands whole as one committed entry. fs and
             // semantic-edit run their bodies on tokio's blocking pool.

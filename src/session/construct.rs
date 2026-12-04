@@ -28,6 +28,9 @@ pub(crate) struct SessionParts {
     /// (docs/control-channel.md). None in tests and offline sessions, whose
     /// log lines print unattributed.
     pub id: Option<String>,
+    /// The host's owned child process groups (docs/control-channel.md). `None`
+    /// when the caller has no host.
+    pub owned_children: Option<Arc<crate::platform::children::OwnedChildren>>,
 }
 
 impl SessionParts {
@@ -46,6 +49,7 @@ impl SessionParts {
             plan: crate::inference::api::plan_state(),
             image_placement: ImagePlacement::default(),
             env_policy: crate::config::env_table::EnvPolicy::default(),
+            owned_children: None,
         }
     }
 }
@@ -166,6 +170,7 @@ impl Session {
             plan,
             image_placement,
             env_policy,
+            owned_children,
         } = parts;
         assert!(
             directories.working().is_absolute() && directories.project().is_absolute(),
@@ -301,6 +306,7 @@ impl Session {
 
             proposals: Mutex::new(Vec::new()),
             process_monitor: Mutex::new(ProcessMonitor::with_minted(minted)),
+            owned_children,
             reaped: Notify::new(),
             role,
             effective: Mutex::new(effective),

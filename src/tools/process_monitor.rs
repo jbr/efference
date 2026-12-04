@@ -17,6 +17,7 @@
 use std::process::ExitStatus;
 use std::time::{Duration, Instant};
 
+use crate::platform::children::OwnedGroup;
 use crate::platform::terminal_text::strip_formatting;
 use crate::protocol::state::ProcessState;
 use crate::record::names::tools::ASK;
@@ -121,6 +122,11 @@ struct Process {
     /// The child's process-group id (== child pid; it leads a fresh group), for
     /// `killpg` teardown. `None` only if the OS didn't report a pid.
     pgid: Option<u32>,
+    /// A non-owning handle to the host's registration of this group
+    /// (docs/process-monitor.md, docs/control-channel.md). Killing through it
+    /// takes the registry lock and acts only while the group is still armed.
+    /// `None` for entries minted by tests without a spawned child.
+    group: Option<OwnedGroup>,
     buffer: Vec<u8>,
     /// Bytes dropped off the front of `buffer` at the cap — surfaced so truncation
     /// is never silent.
@@ -336,6 +342,36 @@ impl ProcessMonitor {
         self.mint(command, pgid, call_id, false)
     }
 
+    /// Attach a non-owning handle to this entry's process group. Called by the
+    /// spawn path immediately after the mint; the registry already holds the
+    /// record and the spawning tool owns the `Child`, so this only lets the
+    /// monitor signal the group under the registry lock — it never removes the
+    /// record.
+    pub fn attach_group(&mut self, id: u64, group: OwnedGroup) {
+        if let Some(process) = self.find_mut(id) {
+            process.group = Some(group);
+        }
+    }
+
+    /// Clone the non-owning kill handle of a still-running entry, leaving the
+    /// entry and the handle in place. Callers kill after dropping this lock.
+    pub fn group_of(&self, id: u64) -> Option<OwnedGroup> {
+        self.procs
+            .iter()
+            .find(|p| p.id == id && p.running)
+            .and_then(|p| p.group.clone())
+    }
+
+    /// Every still-running entry's kill handle and bare pgid, for teardown. The
+    /// pgid is `None` only where the entry was minted without a child.
+    pub fn running_kills(&self) -> Vec<(Option<OwnedGroup>, Option<u32>)> {
+        self.procs
+            .iter()
+            .filter(|p| p.running)
+            .map(|p| (p.group.clone(), p.pgid))
+            .collect()
+    }
+
     fn mint(
         &mut self,
         command: String,
@@ -352,6 +388,7 @@ impl ProcessMonitor {
             call_id,
             background,
             pgid,
+            group: None,
             buffer: Vec::new(),
             dropped: 0,
             spawned_at: now,
@@ -384,8 +421,14 @@ impl ProcessMonitor {
     /// `tool_result`, and retaining every finished foreground command would grow the
     /// registry with the session. (Background entries instead stay through
     /// [`finish`](Self::finish) so cursor reads survive the exit.)
-    pub fn remove(&mut self, id: u64) {
-        self.procs.retain(|p| p.id != id);
+    pub fn remove(&mut self, id: u64) -> bool {
+        match self.procs.iter().position(|p| p.id == id) {
+            Some(index) => {
+                self.procs.remove(index);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Append a freshly-read output chunk to a process's bounded capture, stamp its

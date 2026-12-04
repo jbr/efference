@@ -209,8 +209,11 @@ async fn run_foreground<F: Frontend>(
         .run(
             call,
             frontend.interrupted(),
-            |pgid| {
-                fg.hold(shared.register_foreground(command, pgid, Some(spawning_call)));
+            |cmd| {
+                let (child, id) =
+                    shared.begin_foreground(cmd, command.clone(), Some(spawning_call.clone()))?;
+                fg.hold(id);
+                Ok(child)
             },
             |chunk| {
                 if let Some(id) = fg.id() {
@@ -238,6 +241,9 @@ async fn run_foreground<F: Frontend>(
             let mut process_handle = None;
             if let Some(id) = fg.release() {
                 process_handle = Some(process_monitor::handle(id));
+                // The tool's owned wait removed the host registry record before
+                // returning `Done`; this only drops the monitor entry and its
+                // non-owning kill handle.
                 shared.conclude_foreground(id);
             }
             Acquired {
@@ -313,6 +319,8 @@ impl Drop for ForegroundEntry<'_> {
             .take();
         if let Some(id) = id {
             self.shared.kill_process(id);
+            // Dropping the owned child (when the tool future is dropped) kills
+            // and reaps the group; this only removes the monitor entry.
             self.shared.conclude_foreground(id);
         }
     }

@@ -71,6 +71,10 @@ pub(super) async fn mount_toolbox(inputs: ToolboxInputs<'_>) -> Result<MountedTo
     let mut store =
         crate::tools::mcp::auth::store::KeychainStore::new(std::sync::Arc::clone(secrets));
     if let Some(host) = host {
+        // Every stdio server mounted from here on admits under the host's
+        // owned-child registry, and the session built from this toolbox inherits
+        // it for its bash spawns (docs/control-channel.md).
+        toolbox = toolbox.with_owned_children(std::sync::Arc::clone(host.owned_children()));
         toolbox.mount_resources(host.model_resource_reader(cwd));
         // A hosted session refreshes under the host's locks, so the host's
         // sessions share one refresh of a server's grant (docs/mcp-auth.md).

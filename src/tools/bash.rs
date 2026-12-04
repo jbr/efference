@@ -55,7 +55,7 @@ impl From<RawResult> for Outcome {
 /// completes a read after its bytes are in `seed`).
 pub struct DetachedBash {
     pub command: String,
-    pub child: tokio::process::Child,
+    pub child: crate::platform::children::OwnedChild,
     pub stdout: tokio::process::ChildStdout,
     pub stderr: tokio::process::ChildStderr,
     pub seed: Vec<u8>,
@@ -185,9 +185,12 @@ impl Bash {
     /// which surrenders the live child as [`Outcome::Detached`]; the loop owns
     /// the pairing there too (the handoff result, docs/process-monitor.md).
     ///
-    /// `on_spawn` fires once with the child's pid the moment the spawn succeeds —
-    /// the hook the daemon uses to register the foreground process in the
-    /// process monitor's namespace so it is addressable from spawn (docs/process-monitor.md).
+    /// `spawn` performs the spawn itself — the hook the daemon uses to admit the
+    /// child under the host's owned-child registry and mint its process-monitor
+    /// entry before the spawn is observable (docs/process-monitor.md,
+    /// docs/control-channel.md). It returns the owning handle for the child the
+    /// tool then drains; a host already forcing shutdown refuses here instead of
+    /// letting the command run unowned.
     ///
     /// Streams as it runs: instead of buffering with `wait_with_output`, both pipes
     /// are drained incrementally and each raw chunk is forwarded to `on_output` (the
@@ -199,7 +202,8 @@ impl Bash {
         &self,
         input: &Value,
         abort: impl Future<Output = Interrupt> + Send,
-        on_spawn: impl FnOnce(Option<u32>) + Send,
+        spawn: impl FnOnce(&mut Command) -> std::io::Result<crate::platform::children::OwnedChild>
+        + Send,
         mut on_output: impl FnMut(&[u8]) + Send,
     ) -> Outcome {
         let (command, background_after) = match Input::deserialize(input) {
@@ -231,17 +235,14 @@ impl Bash {
         if let Some(tmpdir) = &self.tmpdir {
             cmd.env("TMPDIR", tmpdir);
         }
-        let mut child = match crate::platform::spawn::tokio(&mut cmd) {
+        let mut child = match spawn(&mut cmd) {
             Ok(child) => child,
             Err(e) => return RawResult::error(format!("failed to spawn bash: {e}")).into(),
         };
 
-        // Grab the pgid before anything consumes the handle; `killpg` needs only it.
-        let pgid = child.id();
-        on_spawn(pgid);
         // Take the pipes so we can read them incrementally; both are piped above.
-        let mut stdout = child.stdout.take().expect("stdout is piped");
-        let mut stderr = child.stderr.take().expect("stderr is piped");
+        let mut stdout = child.take_stdout().expect("stdout is piped");
+        let mut stderr = child.take_stderr().expect("stderr is piped");
 
         // Drain both pipes in arrival order — forwarding each raw chunk live and
         // accumulating the canonical bytes — until both close or the user
@@ -274,9 +275,7 @@ impl Bash {
             .then_some(background_after);
         match interrupted {
             Some(Interrupt::Kill) => {
-                if let Some(pgid) = pgid {
-                    crate::platform::spawn::kill_group(pgid);
-                }
+                child.kill();
                 let mut content = decode(&combined);
                 push_line_break(&mut content);
                 content.push_str(KILLED);

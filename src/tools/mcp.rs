@@ -146,6 +146,7 @@ impl ConnectedProvider {
         cwd: &Path,
         credentials: Option<auth::Credentials>,
         child_env: &crate::config::env_table::ChildEnv,
+        owned_children: Option<std::sync::Arc<crate::platform::children::OwnedChildren>>,
     ) -> anyhow::Result<Self> {
         let transport = match config {
             McpTransport::Stdio { command, args, env } => {
@@ -154,7 +155,12 @@ impl ConnectedProvider {
                 // meaning here even if one was somehow stored. `child_env` is
                 // the `[env]` table's spawn-time answer (docs/env.md).
                 Transport::Stdio(stdio::StdioTransport::spawn(
-                    command, args, env, cwd, child_env,
+                    command,
+                    args,
+                    env,
+                    cwd,
+                    child_env,
+                    owned_children,
                 )?)
             }
             McpTransport::Http { url } => {

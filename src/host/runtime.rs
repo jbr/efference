@@ -106,6 +106,7 @@ impl SessionRuntime {
         boot: SessionBoot<S>,
         parent: &Swansong,
     ) -> Self {
+        let owned_children = boot.toolbox.owned_children().cloned();
         let SessionBoot {
             mut client,
             toolbox,
@@ -144,6 +145,7 @@ impl SessionRuntime {
             plan: client.plan_state(),
             image_placement: client.image_placement(),
             env_policy,
+            owned_children,
             ..SessionParts::new(paths.directories(), log)
         });
         submit_kickoff(&session, first_turn);

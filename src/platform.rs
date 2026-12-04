@@ -6,6 +6,7 @@
 //! (docs/README.md, *Dependency direction*).
 
 pub mod auth;
+pub mod children;
 pub mod cursor_report;
 pub mod devices;
 pub mod fswatch;

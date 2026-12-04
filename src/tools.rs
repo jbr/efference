@@ -373,6 +373,9 @@ pub struct Toolbox {
     /// for both. Applied at [`Toolbox::run`], the one function every call passes
     /// through (docs/tools.md).
     image_input: bool,
+    /// The host's owned-child registry (docs/control-channel.md). `None` without a
+    /// host; a stdio server mounted then runs unregistered.
+    owned_children: Option<std::sync::Arc<crate::platform::children::OwnedChildren>>,
 }
 
 pub mod bash;

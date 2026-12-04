@@ -176,6 +176,10 @@ pub struct Host {
     /// [`serve_host`](crate::listeners::serve::serve_host) stops them all when the host's
     /// shutdown begins.
     language_servers: Arc<crate::tools::lsp::LanguageServers>,
+    /// Every child process group the host's sessions started and still own
+    /// (docs/process-monitor.md). The forced-shutdown step signals them under one
+    /// deadline with the language servers (docs/control-channel.md).
+    owned_children: Arc<crate::platform::children::OwnedChildren>,
     /// The ephemeral rooms (docs/rooms.md): bounded in-memory scrollback, live session
     /// presence, and the temporary identities of external `efference mcp` mounts. A
     /// session's durable membership is its log; this is rebuilt from it on adopt.
@@ -277,12 +281,17 @@ impl Host {
             room_control: std::sync::OnceLock::new(),
             mcp_refresh_locks: Default::default(),
             language_servers: crate::tools::lsp::language_servers(),
+            owned_children: crate::platform::children::OwnedChildren::new(),
             rooms: rooms::Rooms::default(),
         })
     }
 
     pub(crate) fn language_servers(&self) -> &Arc<crate::tools::lsp::LanguageServers> {
         &self.language_servers
+    }
+
+    pub(crate) fn owned_children(&self) -> &Arc<crate::platform::children::OwnedChildren> {
+        &self.owned_children
     }
 
     pub(crate) fn mcp_refresh_locks(&self) -> crate::tools::mcp::auth::store::RefreshLocks {

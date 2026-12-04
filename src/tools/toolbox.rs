@@ -10,6 +10,7 @@ impl Toolbox {
             resources: None,
             child_env: crate::config::env_table::ChildEnv::default(),
             image_input: true,
+            owned_children: None,
         }
     }
 
@@ -37,6 +38,24 @@ impl Toolbox {
     /// Just bash — no MCP mounts, for tests and the dev views.
     pub fn bash_only() -> Self {
         Self::new(vec![Provider::Bash(Bash::default())])
+    }
+
+    /// Attach the host's owned-child registry (docs/control-channel.md): a stdio
+    /// server mounted after this point admits through it, and the session built
+    /// from this toolbox inherits it for its `bash` spawns.
+    pub fn with_owned_children(
+        mut self,
+        owned: std::sync::Arc<crate::platform::children::OwnedChildren>,
+    ) -> Self {
+        self.owned_children = Some(owned);
+        self
+    }
+
+    /// The host registry this toolbox carries, if any.
+    pub(crate) fn owned_children(
+        &self,
+    ) -> Option<&std::sync::Arc<crate::platform::children::OwnedChildren>> {
+        self.owned_children.as_ref()
     }
 
     /// Apply the `[env]` table's spawn policy to the mounted `bash` provider
@@ -115,8 +134,15 @@ impl Toolbox {
         cwd: &std::path::Path,
         credentials: Option<mcp::auth::Credentials>,
     ) -> anyhow::Result<()> {
-        let provider =
-            mcp::ConnectedProvider::mount(name, config, cwd, credentials, &self.child_env).await?;
+        let provider = mcp::ConnectedProvider::mount(
+            name,
+            config,
+            cwd,
+            credentials,
+            &self.child_env,
+            self.owned_children.clone(),
+        )
+        .await?;
         self.providers.push(Provider::Connected(Box::new(provider)));
         Ok(())
     }
@@ -310,7 +336,10 @@ impl Toolbox {
         &self,
         call: &ToolCall,
         abort: impl Future<Output = Interrupt> + Send,
-        on_spawn: impl FnOnce(Option<u32>) + Send,
+        spawn: impl FnOnce(
+            &mut tokio::process::Command,
+        ) -> std::io::Result<crate::platform::children::OwnedChild>
+        + Send,
         on_output: impl FnMut(&[u8]) + Send,
         on_notify: impl FnMut(Notification) + Send,
     ) -> Outcome {
@@ -325,7 +354,7 @@ impl Toolbox {
             Some(provider) => {
                 let call = provider.without_intent(call);
                 provider
-                    .run(&call, abort, on_spawn, on_output, on_notify)
+                    .run(&call, abort, spawn, on_output, on_notify)
                     .await
             }
             None => RawResult::error(self.unknown_tool_message(&call.name)).into(),

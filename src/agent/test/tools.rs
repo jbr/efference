@@ -326,7 +326,7 @@ async fn a_noisy_bash_run_is_captured_as_a_retained_preview() {
         .run(
             &call,
             std::future::pending::<crate::tools::Interrupt>(),
-            |_| {},
+            crate::platform::children::unowned_spawn,
             |_| {},
             |_| {},
         )

@@ -435,13 +435,20 @@ pub(crate) async fn host(flags: HostFlags, bind: Option<String>) -> CliResult {
         .then(|| tokio::spawn(std::sync::Arc::clone(&host).title_terminal(std::io::stdout())));
     // The process's signals stop this host, its sessions and its language servers
     // (docs/control-channel.md).
-    efference::listeners::signals::handle(&host)?;
+    let signal_handler = efference::listeners::signals::handle(&host)?;
     let served = efference::listeners::serve::serve_host(host, socket.clone(), bind).await;
     // The shutdown that ended the serve ends the titling, which puts back the
     // terminal title it found.
     if let Some(titling) = titling {
         let _ = titling.await;
     }
+    // A second signal's forced phase may still be running after graceful teardown
+    // returned; joining the handler here keeps the runtime alive until it exits the
+    // process (docs/control-channel.md). The error path also drives a shutdown —
+    // `serve_host_with_state` awaits `shut_down` before returning `Err` — so the
+    // handler's completion future resolves on both outcomes, and a forced phase
+    // racing a bind error is not abandoned.
+    let _ = signal_handler.await;
     served?;
     if island {
         efference::host::island::remove_island_files(&socket);

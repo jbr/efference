@@ -231,6 +231,7 @@ impl Fixture {
             &std::env::temp_dir(),
             stored_credentials(&self.store, SERVER).await.unwrap(),
             &crate::config::env_table::ChildEnv::default(),
+            None,
         )
         .await
         .unwrap()

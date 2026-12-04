@@ -64,7 +64,7 @@ async fn sessions_resolve_policy_config_references_and_children_in_their_own_roo
                     serde_json::json!({"command": "cat identity.txt"}),
                 ),
                 std::future::pending(),
-                |_| {},
+                crate::platform::children::unowned_spawn,
                 |_| {},
                 |_| {},
             )
@@ -198,7 +198,7 @@ async fn sessions_use_their_own_environment_for_bash_and_context() {
             .run(
                 &ToolCall::new("bash", "env-root", serde_json::json!({"command": command})),
                 std::future::pending(),
-                |_| {},
+                crate::platform::children::unowned_spawn,
                 |_| {},
                 |_| {},
             )

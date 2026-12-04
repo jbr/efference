@@ -877,8 +877,14 @@ its frozen preamble.
   are reaped, so the shutdown completes after them. Stopping closes admission and sends
   every server its exit request at once; a server is killed when its grace ends (two seconds, all
   servers side by side), and a call still waiting on one fails rather than answering
-  partly. After five seconds the servers are forced. A second signal forces them at once
-  and exits the process ([control-channel.md](control-channel.md#the-host-several-sessions-in-one-process)).
+  partly. After five seconds the servers are forced. A second signal forces them at once,
+  together with every bash and stdio-server group the sessions own, and exits the process
+  ([control-channel.md](control-channel.md#the-host-several-sessions-in-one-process)).
+  The forced transition closes admission and forces every registered child under the same
+  lock launch registration takes: a launch admitted just before it either registered first
+  and is forced with the rest, or is refused at registration and torn down by its own
+  launch. A server physically spawned in that race is therefore forced and reaped by that
+  launch, whose guard keeps the shutdown open until it is.
 - **Calls.** A tool body is synchronous and waits on its servers for as long as they
   need, which on a first index is minutes, so it runs on a blocking pool and races the
   loop's `abort`: a kill results in a cancelled response to the call, while the body finishes in the
@@ -930,7 +936,8 @@ names describe wire direction only and stay inside that module; efference's
 vocabulary is *host mounts provider*.
 
 The stanza's shape determines the transport — `command`/`args`/`env` spawns a stdio
-subprocess (own process group, killed on drop, stderr drained to the daemon
+subprocess (own process group, admitted under the host's owned-child registry, killed on
+drop, stderr drained to the daemon
 log; a stanza `env` value under a name the `[env]` table masks, such as `*_TOKEN`, is masked
 in the session log like the same value under `[env]`, [env.md](env.md)), `url` connects over streamable HTTP (`trillium-client`; the server may
 answer a POST as JSON or as a per-request SSE stream, and `Mcp-Session-Id` /

@@ -79,12 +79,14 @@ async fn adopt_background_continues_the_drain_and_notifies_on_exit() {
         .run(
             &serde_json::json!({ "command": "echo early; sleep 0.6; echo late" }),
             detach,
-            |pgid| {
-                *fg_id.lock().unwrap() = Some(shared.register_foreground(
+            |cmd| {
+                let (child, id) = shared.begin_foreground(
+                    cmd,
                     "echo early; sleep 0.6; echo late".into(),
-                    pgid,
                     None,
-                ));
+                )?;
+                *fg_id.lock().unwrap() = Some(id);
+                Ok(child)
             },
             |chunk| {
                 if let Some(id) = *fg_id.lock().unwrap() {

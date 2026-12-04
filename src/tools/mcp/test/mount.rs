@@ -43,6 +43,7 @@ async fn an_http_mount_error_names_the_method_and_keeps_its_type() {
             Path::new("."),
             None,
             &crate::config::env_table::ChildEnv::default(),
+            None,
         )
         .await
         .err()

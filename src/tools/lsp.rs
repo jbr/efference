@@ -127,10 +127,12 @@ impl Drop for Interest {
 /// once, so this is reached only when a call is still busy with local work.
 const FORCE_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// How long [`force`] waits for the forced servers to be reaped. Killing a process
-/// group and reaping its leader takes milliseconds; this is the bound for a reaping
-/// thread stranded on a pipe.
-const REAP_BOUND: std::time::Duration = std::time::Duration::from_secs(2);
+/// The forced-shutdown deadline, shared by everything the host owns: language
+/// servers here and the sessions' process groups in
+/// [`OwnedChildren`](crate::platform::children::OwnedChildren). Killing a process
+/// group and reaping its leader takes milliseconds; this is the bound for a
+/// reaping thread stranded on a pipe.
+pub(crate) const REAP_BOUND: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The host's language servers, reporting to the log. Constructing them starts nothing:
 /// a workspace and its servers start when a session binds.
@@ -186,15 +188,22 @@ pub async fn shut_down(servers: Arc<LanguageServers>) {
     }
 }
 
-/// Kill every language server `servers` started without what is left of their grace,
-/// and wait up to [`REAP_BOUND`] for them to be reaped: the step before a process exits
-/// without unwinding, after which nothing would stop them (docs/tools.md).
-pub async fn force(servers: Arc<LanguageServers>) {
+/// Close language-server admission and kill every server started. `force_shutdown`
+/// sets `stopped` and `forced`, shuts the lifetime `Swansong`, and forces every
+/// registered child — all under the lock `admit` and `register` take — so a launch
+/// admitted just before it either registered first (and is forced here) or is
+/// refused at registration and torn down. No separate `request_shutdown` is needed:
+/// the forced transition closes the same admission and ends the same song.
+pub(crate) fn begin_forced_exit(servers: &LanguageServers) {
     servers.force_shutdown();
+}
+
+/// Wait for the forced servers to be reaped. The caller bounds this with the
+/// shared forced-shutdown deadline ([`REAP_BOUND`]); a thread stranded here dies
+/// with the process.
+pub(crate) async fn wait_reaped(servers: Arc<LanguageServers>) {
     let reaping = tokio::task::spawn_blocking(move || servers.wait_shutdown());
-    if tokio::time::timeout(REAP_BOUND, reaping).await.is_err() {
-        log::warn!("language servers not reaped after {REAP_BOUND:?}; exiting anyway");
-    }
+    let _ = reaping.await;
 }
 
 /// structural's operator events — a server that would not start, a fallback, a language

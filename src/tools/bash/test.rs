@@ -18,9 +18,11 @@ fn sink() -> impl FnMut(&[u8]) {
     |_| {}
 }
 
-/// A spawn hook that ignores the pid — the registration path is the daemon's.
-fn no_spawn() -> impl FnOnce(Option<u32>) {
-    |_| {}
+/// The spawn hook a caller without a host registry supplies: spawn plainly, no
+/// process-monitor entry.
+fn plain_spawn()
+-> impl FnOnce(&mut Command) -> std::io::Result<crate::platform::children::OwnedChild> {
+    crate::platform::children::unowned_spawn
 }
 
 /// Unwrap the common case; the detach test matches [`Outcome::Detached`] itself.
@@ -38,7 +40,7 @@ async fn runs_command_and_captures_stdout() {
             .run(
                 &json!({ "command": "echo hello" }),
                 never(),
-                no_spawn(),
+                plain_spawn(),
                 sink(),
             )
             .await,
@@ -54,7 +56,7 @@ async fn captures_stderr_without_marking_error() {
             .run(
                 &json!({ "command": "echo oops 1>&2" }),
                 never(),
-                no_spawn(),
+                plain_spawn(),
                 sink(),
             )
             .await,
@@ -67,7 +69,12 @@ async fn captures_stderr_without_marking_error() {
 async fn nonzero_exit_is_error_and_surfaces_status() {
     let result = done(
         Bash::default()
-            .run(&json!({ "command": "exit 7" }), never(), no_spawn(), sink())
+            .run(
+                &json!({ "command": "exit 7" }),
+                never(),
+                plain_spawn(),
+                sink(),
+            )
             .await,
     );
     assert!(result.is_error);
@@ -82,7 +89,12 @@ async fn nonzero_exit_is_error_and_surfaces_status() {
 async fn malformed_input_is_an_error_result_not_a_panic() {
     let result = done(
         Bash::default()
-            .run(&json!({ "not_command": true }), never(), no_spawn(), sink())
+            .run(
+                &json!({ "not_command": true }),
+                never(),
+                plain_spawn(),
+                sink(),
+            )
             .await,
     );
     assert!(result.is_error);
@@ -96,7 +108,12 @@ async fn abort_kills_a_running_command_promptly() {
     let start = Instant::now();
     let result = done(
         Bash::default()
-            .run(&json!({ "command": "sleep 30" }), now(), no_spawn(), sink())
+            .run(
+                &json!({ "command": "sleep 30" }),
+                now(),
+                plain_spawn(),
+                sink(),
+            )
             .await,
     );
     assert!(result.is_error);
@@ -114,7 +131,7 @@ async fn streams_chunks_to_the_sink() {
         .run(
             &json!({ "command": "echo one; echo two 1>&2; echo three" }),
             never(),
-            no_spawn(),
+            plain_spawn(),
             |chunk: &[u8]| streamed.push_str(&String::from_utf8_lossy(chunk)),
         )
         .await;
@@ -149,7 +166,7 @@ async fn tmpdir_is_overridden_when_set() {
         bash.run(
             &json!({ "command": "echo $TMPDIR" }),
             never(),
-            no_spawn(),
+            plain_spawn(),
             sink(),
         )
         .await,
@@ -178,7 +195,7 @@ async fn stripped_variables_do_not_reach_the_child() {
         bash.run(
             &json!({ "command": "echo \"[${EFFERENCE_TEST_STRIPPED-unset}][$EFFERENCE_TEST_KEPT]\"" }),
             never(),
-            no_spawn(),
+            plain_spawn(),
             sink(),
         )
         .await,
@@ -216,7 +233,7 @@ async fn named_values_are_injected_into_the_child() {
         bash.run(
             &json!({ "command": "echo \"[${EFFERENCE_TEST_INJECTED-unset}]\"" }),
             never(),
-            no_spawn(),
+            plain_spawn(),
             sink(),
         )
         .await,
@@ -239,7 +256,7 @@ async fn detach_surrenders_a_live_child_with_its_output_so_far() {
         .run(
             &json!({ "command": "echo early; sleep 0.6; echo late" }),
             detach,
-            no_spawn(),
+            plain_spawn(),
             sink(),
         )
         .await;
@@ -253,7 +270,7 @@ async fn detach_surrenders_a_live_child_with_its_output_so_far() {
         String::from_utf8_lossy(&detached.seed)
     );
     assert_eq!(detached.command, "echo early; sleep 0.6; echo late");
-    let pgid = detached.child.id().expect("child still running");
+    let pgid = detached.child.pgid().expect("child still running");
 
     // The surrendered pipes continue from the seed's byte boundary: draining
     // them to EOF yields the post-detach output exactly once.
@@ -325,7 +342,7 @@ async fn a_command_past_its_deadline_detaches_instead_of_blocking() {
         .run(
             &json!({ "command": "sleep 30" }),
             never(),
-            no_spawn(),
+            plain_spawn(),
             sink(),
         )
         .await;
@@ -350,7 +367,7 @@ async fn a_command_inside_its_deadline_is_unaffected() {
             .run(
                 &json!({ "command": "echo quick" }),
                 never(),
-                no_spawn(),
+                plain_spawn(),
                 sink(),
             )
             .await,
@@ -368,7 +385,7 @@ async fn a_call_can_raise_its_own_deadline_above_the_default() {
             .run(
                 &json!({ "command": "sleep 0.4 && echo survived", "background_after": 30 }),
                 never(),
-                no_spawn(),
+                plain_spawn(),
                 sink(),
             )
             .await,
@@ -390,7 +407,7 @@ async fn a_call_cannot_raise_its_deadline_past_the_operator_ceiling() {
         .run(
             &json!({ "command": "sleep 30", "background_after": 3600 }),
             never(),
-            no_spawn(),
+            plain_spawn(),
             sink(),
         )
         .await;
@@ -412,7 +429,7 @@ async fn an_operator_detach_is_not_labelled_automatic() {
         .run(
             &json!({ "command": "sleep 30" }),
             ready(Interrupt::Detach),
-            no_spawn(),
+            plain_spawn(),
             sink(),
         )
         .await;
@@ -434,7 +451,7 @@ async fn a_shell_backgrounded_grandchild_no_longer_hangs_the_call() {
         .run(
             &json!({ "command": "sleep 30 & echo started; wait" }),
             never(),
-            no_spawn(),
+            plain_spawn(),
             sink(),
         )
         .await;
@@ -461,7 +478,7 @@ async fn the_result_is_clean_and_the_live_sink_is_raw() {
             .run(
                 &json!({ "command": r"printf '\033[31mred\033[0m\n 50%%\r100%%\n'; exit 3" }),
                 never(),
-                no_spawn(),
+                plain_spawn(),
                 |chunk| streamed.extend_from_slice(chunk),
             )
             .await,

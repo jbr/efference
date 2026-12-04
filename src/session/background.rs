@@ -10,7 +10,7 @@ use super::*;
 pub(crate) async fn drain_background(
     shared: Arc<Session>,
     id: u64,
-    mut child: tokio::process::Child,
+    mut child: crate::platform::children::OwnedChild,
     mut stdout: tokio::process::ChildStdout,
     mut stderr: tokio::process::ChildStderr,
 ) {
@@ -40,6 +40,9 @@ pub(crate) async fn drain_background(
         },
     )
     .await;
+    // The owned wait removes the registry record in the same critical section
+    // that observes the reap, so the pid cannot be signalled as stale afterwards
+    // (docs/control-channel.md).
     let status = child.wait().await.ok();
     let summary = shared.process_monitor.lock().unwrap().finish(id, status);
     // The child is reaped and out of the running set: teardown waiting on this
@@ -92,15 +95,18 @@ impl Session {
         if let Some(scratch) = &self.scratch {
             cmd.env("TMPDIR", scratch);
         }
-        let mut child = crate::platform::spawn::tokio(&mut cmd)?;
-        let pgid = child.id();
-        let stdout = child.stdout.take().expect("stdout is piped");
-        let stderr = child.stderr.take().expect("stderr is piped");
-        let id = self
-            .process_monitor
-            .lock()
-            .unwrap()
-            .register_background(command, pgid, call_id);
+        let mut child = self.spawn_admitted(&mut cmd)?;
+        let pgid = child.pgid();
+        let stdout = child.take_stdout().expect("stdout is piped");
+        let stderr = child.take_stderr().expect("stderr is piped");
+        let id = {
+            let mut monitor = self.process_monitor.lock().unwrap();
+            let id = monitor.register_background(command, pgid, call_id);
+            if let Some(handle) = child.kill_handle() {
+                monitor.attach_group(id, handle);
+            }
+            id
+        };
         self.record_mint(id);
         self.touch_state();
         tokio::spawn(drain_background(
@@ -111,6 +117,43 @@ impl Session {
             stderr,
         ));
         Ok(crate::tools::process_monitor::handle(id))
+    }
+
+    /// Spawn a bash child through the host's owned-child registry when the session
+    /// has one, so admission and the pgid record happen under one lock across the
+    /// spawn (docs/control-channel.md). A host that is already forcing refuses the
+    /// spawn instead of letting it run unowned.
+    fn spawn_admitted(
+        &self,
+        cmd: &mut Command,
+    ) -> io::Result<crate::platform::children::OwnedChild> {
+        match &self.owned_children {
+            Some(owned) => crate::platform::children::OwnedChildren::spawn(owned, cmd),
+            None => crate::platform::children::unowned_spawn(cmd),
+        }
+    }
+
+    /// Spawn the loop's *foreground* command and mint its process-monitor entry
+    /// under the same admission (docs/process-monitor.md). The caller receives
+    /// the sole owner of the `Child`; the entry holds a non-owning kill handle so
+    /// the session's teardown can signal the group under the registry lock.
+    pub(crate) fn begin_foreground(
+        &self,
+        cmd: &mut Command,
+        command: String,
+        call_id: Option<String>,
+    ) -> io::Result<(crate::platform::children::OwnedChild, u64)> {
+        let child = self.spawn_admitted(cmd)?;
+        let id = {
+            let mut monitor = self.process_monitor.lock().unwrap();
+            let id = monitor.register_foreground(command, child.pgid(), call_id);
+            if let Some(handle) = child.kill_handle() {
+                monitor.attach_group(id, handle);
+            }
+            id
+        };
+        self.touch_state();
+        Ok((child, id))
     }
 
     /// Register the loop's freshly-spawned *foreground* command in the process
@@ -158,9 +201,10 @@ impl Session {
 
     /// Drop a completed foreground command from the registry: its canonical output
     /// is the paired `tool_result` (docs/process-monitor.md).
-    pub fn conclude_foreground(&self, id: u64) {
-        self.process_monitor.lock().unwrap().remove(id);
+    pub fn conclude_foreground(&self, id: u64) -> bool {
+        let removed = self.process_monitor.lock().unwrap().remove(id);
         self.touch_state();
+        removed
     }
 
     /// Adopt a *detached foreground* command into the background (the
@@ -180,7 +224,14 @@ impl Session {
             stderr,
             ..
         } = detached;
-        self.process_monitor.lock().unwrap().make_background(id);
+        {
+            let mut monitor = self.process_monitor.lock().unwrap();
+            // The same registration carries over: the handoff is a property change,
+            // not a second spawn (docs/process-monitor.md). The monitor's
+            // non-owning kill handle stays in place; the child itself moves into
+            // the drain task below.
+            monitor.make_background(id);
+        }
         // The handle becomes a durable fact here, not at the foreground spawn:
         // this is where it enters prose the model and the operator read
         // (docs/process-monitor.md). The record's spawn stamp is the original spawn's,
@@ -357,17 +408,28 @@ impl Session {
     }
 
     /// Kill a running process by id (`DELETE /processes/:id`, and the model's
-    /// `kill_process`): `killpg` its group; the drain task then sees EOF and fires
-    /// the exit notification. `false` if no such running process. The lock is
-    /// dropped before the FFI kill (never held across it).
+    /// `kill_process`): signal its group through the host's registry handle, under
+    /// the registry lock that `force` and the owner's reap take; the drain task
+    /// then sees EOF and fires the exit notification. `false` if no such running
+    /// process. The monitor lock is dropped before the kill (never held across it).
     pub fn kill_process(&self, id: u64) -> bool {
-        let pgid = self.process_monitor.lock().unwrap().pgid_of(id);
-        match pgid {
-            Some(pgid) => {
+        let (group, pgid) = {
+            let monitor = self.process_monitor.lock().unwrap();
+            (monitor.group_of(id), monitor.pgid_of(id))
+        };
+        match (group, pgid) {
+            // The registry lock serializes this against `force` and the owner's
+            // reap, so a concluded process's pid is never signalled here.
+            (Some(group), _) => {
+                group.kill();
+                true
+            }
+            // Only entries minted without a spawned child (tests) reach this.
+            (None, Some(pgid)) => {
                 crate::platform::spawn::kill_group(pgid);
                 true
             }
-            None => false,
+            (None, None) => false,
         }
     }
 
@@ -377,16 +439,27 @@ impl Session {
         crate::tools::process_monitor::parse_handle(handle).is_some_and(|id| self.kill_process(id))
     }
 
-    /// `killpg` every still-running background child — daemon teardown (docs/process-monitor.md
-    /// ownership). Best-effort: a child that already exited is a benign `ESRCH`.
+    /// Signal every still-running background child's group — daemon teardown
+    /// (docs/process-monitor.md ownership). Each kill goes through the host
+    /// registry's handle when the entry has one, so it is serialized against a
+    /// reap; a bare pgid remains only for entries minted without a child.
+    /// Best-effort: a child that already exited is a benign `ESRCH`.
     ///
     /// Signalling only. `killpg` returns once the signal is queued, and a killed
     /// process stays in the table — answering `killpg(pgid, 0)` — until its
     /// parent waits it, so this returning does not mean the children are gone.
     /// Teardown wants [`reap_all_bg`](Self::reap_all_bg).
     pub fn kill_all_bg(&self) {
-        for pgid in self.process_monitor.lock().unwrap().running_pgids() {
-            crate::platform::spawn::kill_group(pgid);
+        let kills = self.process_monitor.lock().unwrap().running_kills();
+        for (group, pgid) in kills {
+            match group {
+                Some(group) => group.kill(),
+                None => {
+                    if let Some(pgid) = pgid {
+                        crate::platform::spawn::kill_group(pgid);
+                    }
+                }
+            }
         }
     }
 

@@ -18,18 +18,23 @@ use std::process::Stdio;
 use anyhow::Context;
 use mcplease::types::JsonRpcMessage;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{ChildStdin, ChildStdout, Command};
 
 /// The pipe to a spawned child's stdin/stdout.
 pub(super) type ChildPipe = JsonRpcPipe<BufReader<ChildStdout>, ChildStdin>;
 
-/// A spawned stdio server. The child is killed on drop (session teardown or a
-/// failed mount); its stderr — the spec's designated logging channel — drains
-/// to our `log` at debug level, never to the model.
+/// A spawned stdio server. Its
+/// [`OwnedChild`](crate::platform::children::OwnedChild) kills the group on drop
+/// (session teardown or a failed mount) and reaps it; its stderr — the spec's
+/// designated logging channel — drains to our `log` at debug level, never to
+/// the model.
 pub struct StdioTransport {
     pipe: ChildPipe,
-    // Held for lifetime (kill_on_drop), not otherwise consulted.
-    _child: Child,
+    // The sole owner of the server's process group (docs/control-channel.md).
+    // Dropping it kills the group while the registry record is still armed,
+    // then reaps the child on the runtime so the host's forced deadline can
+    // see the record leave.
+    _child: crate::platform::children::OwnedChild,
 }
 
 impl StdioTransport {
@@ -39,6 +44,7 @@ impl StdioTransport {
         env: &BTreeMap<String, String>,
         cwd: &Path,
         child_env: &crate::config::env_table::ChildEnv,
+        owned_children: Option<std::sync::Arc<crate::platform::children::OwnedChildren>>,
     ) -> anyhow::Result<Self> {
         let mut cmd = Command::new(command);
         cmd.args(args)
@@ -48,18 +54,21 @@ impl StdioTransport {
             .stderr(Stdio::piped())
             // Its own group so a Ctrl-C at the daemon's terminal doesn't
             // reach the server (mirrors bash.rs).
-            .process_group(0)
-            .kill_on_drop(true);
+            .process_group(0);
         // The table first, then the stanza's own `env` — a server explicitly
         // handed a variable in its own config is being given it deliberately, and
         // the table's blanket strip should not silently undo that (docs/env.md).
         child_env.apply_tokio(&mut cmd);
         cmd.envs(env);
-        let mut child = crate::platform::spawn::tokio(&mut cmd)
-            .with_context(|| format!("could not spawn `{command}`"))?;
-        let stdin = child.stdin.take().expect("stdin was piped");
-        let stdout = child.stdout.take().expect("stdout was piped");
-        let stderr = child.stderr.take().expect("stderr was piped");
+        let mut child = match owned_children {
+            Some(owned) => crate::platform::children::OwnedChildren::spawn(&owned, &mut cmd)
+                .with_context(|| format!("could not spawn `{command}`"))?,
+            None => crate::platform::children::unowned_spawn(&mut cmd)
+                .with_context(|| format!("could not spawn `{command}`"))?,
+        };
+        let stdin = child.take_stdin().expect("stdin was piped");
+        let stdout = child.take_stdout().expect("stdout was piped");
+        let stderr = child.take_stderr().expect("stderr was piped");
         let command = command.to_string();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stderr).lines();

@@ -108,7 +108,26 @@ equals its pgid). On teardown the daemon calls `killpg` with that pgid, taking d
 the command and any grandchildren it spawned. The `kill_group` helper in `spawn.rs`
 is shared between the foreground abort path and the process monitor's kill/teardown path.
 The process monitor registry exposes `running_pgids()` — the set of all still-running
-pgids — for the teardown sweep.
+pgids — for the teardown sweep, and `group_of`/`running_kills` for kills that must go
+through the host's registry lock instead of a bare `killpg`.
+
+Session teardown is not the only reader of that ownership. The host keeps an
+`OwnedChildren` registry (`platform::children`) for the forced half of a second
+shutdown signal. Every covered spawn — foreground and background bash, and each
+stdio MCP server — returns an `OwnedChild`: the single owner of the `Child` and
+the record of its process group. Admission and the record happen under one lock
+held across the spawn, so either the group is recorded or the spawn is refused
+before the process runs. `OwnedChild::wait` polls the wait under that lock: a
+pending poll releases it, and the poll that observes the reap removes the record
+in the same critical section. `OwnedChildren::force` takes the same lock, so it
+sees either an unreaped record — whose pid cannot have been reused — or no
+record. Every other kill (the tool's abort, the monitor's `kill_process`, the
+teardown sweep) goes through a non-owning `OwnedGroup` handle: it signals only a
+still-armed record and never removes it, so the owner's wait still reports the
+reap. Dropping an `OwnedChild` without waiting kills the group before it hands
+the child to a reaper task on the runtime that spawned it; the record stays until
+that wait actually returns. A reaper that cannot run leaves the record, and the
+forced step's deadline reports the timeout rather than assuming a reap.
 
 ### Teardown waits for the reap, not the signal
 
@@ -129,7 +148,8 @@ There is deliberately no further signal behind it. SIGKILL has already been sent
 a group that never leaves the table is blocked in the kernel and no second signal
 can move it — a bounded timer would only choose how long to wait before removing
 scratch out from under a live process. The operator's remaining move is the host's:
-a second shutdown signal ends the process outright.
+a second shutdown signal signals every owned group, gives the owners one shared
+bound to reap them, and ends the process (docs/control-channel.md).
 
 A foreground command still running when the session ends is the one exception.
 Its entry is gone before teardown starts — the call's drop guard (*Process

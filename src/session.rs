@@ -358,6 +358,11 @@ pub struct Session {
     /// immutable notification model would pile up stale snapshots). Pinned tails and
     /// exits *do* reach the durable log, but as `Ambient` notifications, not from here.
     process_monitor: Mutex<ProcessMonitor>,
+    /// The host's owned child process groups (docs/process-monitor.md,
+    /// docs/control-channel.md). `None` for a session built without a host (tests,
+    /// the dev views): its children run unregistered, as they did before the
+    /// host's forced step existed.
+    owned_children: Option<Arc<crate::platform::children::OwnedChildren>>,
     /// Fired each time a background child is reaped (`drain_background` after
     /// `child.wait()`), so teardown can await the children actually being gone
     /// rather than the kill signal merely having been sent

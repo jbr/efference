@@ -479,6 +479,7 @@ async fn live_ferritin_mount_and_call() {
         Path::new("."),
         None,
         &crate::config::env_table::ChildEnv::default(),
+        None,
     )
     .await
     .unwrap();
@@ -532,6 +533,7 @@ async fn live_cargo_mcp_stdio_mount_and_call() {
         Path::new("."),
         None,
         &crate::config::env_table::ChildEnv::default(),
+        None,
     )
     .await
     .unwrap();

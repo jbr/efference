@@ -146,11 +146,16 @@ server the host runs is built `without_signals`, and `efference --host` installs
 `listeners::signals::handle` (`src/listeners/signals.rs`) instead. The first SIGINT,
 SIGTERM, SIGQUIT or SIGHUP shuts the host's `Swansong` down, which ends every session and
 starts the language servers' exit ([tools](tools.md#the-lsp-built-ins)). A signal that
-arrives once a shutdown has begun forces the language servers, waits up to two seconds
-for them to be reaped, and exits the process without waiting for the sessions. trillium's
-own handler would exit on that second signal without stopping anything, and a language
-server leads a process group of its own, to which the terminal's interrupt is never
-delivered: a host that exits that way leaves its servers running, parented to `launchd` or `init`.
+arrives once a shutdown has begun closes all child admission, kills every process group
+the host still owns — foreground and background bash, stdio MCP servers, and language
+servers — gives their owners one shared two-second window to reap them, and exits with
+status 1 without waiting for the sessions. The binary joins the handler after
+`serve_host` returns on either outcome — the listener-bind error path also completes the
+shutdown — so a forced phase that outlives graceful teardown still reaches its exit.
+trillium's own handler would exit on that second signal without stopping anything, and
+each child leads a process group of its own, to which the terminal's interrupt is never
+delivered: a host that exits that way leaves them running, parented to `launchd` or
+`init`.
 
 An archive (`Host::end`, `src/host/end.rs`) and the watcher run at once: the
 end initiates the shutdown, and the watcher wakes when the loop returns, posts the end
