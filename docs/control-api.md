@@ -386,13 +386,21 @@ sessions from one process. Its own routes are the listener's, not a session's:
   creation leaves nothing — no directory, the id free — and answers `"state":
   "discarded"`, and a resume leaves the session dormant with its log ending in
   `Archived` ([resumption.md](resumption.md)), answering `"state": "archived"`.
-  A session that made its own git worktree also gets a `worktree` field: its
-  directory is removed when `git status --porcelain` there is empty, answering
-  `{"removed": true, "branch_deleted": <bool>}` (the branch is deleted only when
-  another branch contains its tip), and kept untouched otherwise, answering
-  `{"kept": "<reason>"}`, or `{"failed": "<git's error>"}` when git could not
-  remove it. Each outcome is logged as a `worktree` entry. A host
-  shutdown archives nothing and leaves worktrees in place.
+  A session that worked in a managed git worktree also gets a `worktree` field
+  naming what happened to it, with its `path`: its directory is removed when `git
+  status --porcelain` there is empty, answering `{"removed": true, "branch_deleted":
+  <bool>, "path": "<dir>"}` (the branch is deleted only when another branch contains
+  its tip), and kept untouched otherwise, answering `{"kept": "<reason>", "path":
+  "<dir>"}` — a clean tree another session still works in is one such reason — or
+  `{"failed": "<git's error>", "path": "<dir>"}` when git could not remove it. The
+  field is absent when the session worked in no managed worktree or its checkout was
+  already gone; the answer then carries `"worktree_absent": true` (the field is
+  omitted otherwise), and neither is a removal by this call. A host older than the
+  field never sends `worktree_absent`, and sends no `worktree` when it has none to
+  report; an answer with neither is no report, not a no-worktree answer.
+  When retirement runs, its outcome is logged as a `worktree` entry; continued
+  occupancy records no such entry. A host shutdown archives nothing and leaves
+  worktrees in place.
 - `POST /attention` — a client reports whether a person is attending
   ([web-push.md](web-push.md)). The body is `{"client", "session", "active"}`:
   `client` a per-page-load (web) or per-process (TUI) id the client mints (1 to 128 characters), `session` the

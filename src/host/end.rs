@@ -6,22 +6,65 @@
 //! ([`Departure`]).
 
 use super::*;
+use crate::protocol::sessions::RetiredWorktree;
 use crate::session::Session;
 use tokio::sync::watch;
+
+/// What archive did about the session's own worktree, as the tool reports it
+/// (docs/worktrees.md): removed, kept with the reason, a failed cleanup, nothing
+/// present, or a tree that was not examined. `InUse` and `NotPresent` both mean no
+/// removal; they differ in the response's `worktree` field: a tree another session
+/// still works in is `Kept`, while no worktree at all is absent and sets
+/// `worktree_absent`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum WorktreeOutcome {
+    /// No worktree was to be reported: no managed tree holds the session, or its
+    /// checkout was already gone.
+    NotPresent,
+    /// The worktree was not examined — the session never started, or the host shut
+    /// down while archiving nothing — so the outcome makes no claim either way.
+    NotConsidered,
+    /// Another session still works in the tree, so it was left in place.
+    InUse { path: PathBuf },
+    /// The tree was considered: removed, kept for a reason, or a failed cleanup.
+    Retired {
+        path: PathBuf,
+        outcome: worktree::Retired,
+    },
+}
+
+impl WorktreeOutcome {
+    /// The `worktree` field of an archive answer (docs/control-api.md); `None` when
+    /// there was no worktree to report.
+    fn response(&self) -> Option<RetiredWorktree> {
+        match self {
+            Self::NotPresent | Self::NotConsidered => None,
+            Self::InUse { path } => Some(RetiredWorktree::Kept {
+                kept: "still in use by another session".to_string(),
+                path: path.display().to_string(),
+            }),
+            Self::Retired { path, outcome } => outcome.response(path),
+        }
+    }
+}
 
 /// What [`Host::end`] did: the outcome for the session's own worktree, and whether
 /// the session was discarded instead of archived (docs/resumption.md).
 #[derive(Debug)]
 pub struct Ended {
-    pub retired: Option<worktree::Retired>,
+    pub(crate) retired: WorktreeOutcome,
     pub discarded: bool,
 }
 
 impl Ended {
     /// The answer to an archive (docs/control-api.md): the resulting `state`,
     /// `archived` or `discarded` when the session was removed, and the fate of its
-    /// worktree when it made one. A route adds what only it knows.
+    /// worktree when there was one to report. `worktree_absent` is set only when no
+    /// worktree remains to report, so a client can tell that absence from an older
+    /// host's silence about the worktree. A route adds what only it knows.
     pub(crate) fn answer(self, id: &str) -> SessionArchived {
+        let worktree = self.retired.response();
+        let worktree_absent = matches!(self.retired, WorktreeOutcome::NotPresent);
         SessionArchived {
             id: id.to_string(),
             state: if self.discarded {
@@ -30,7 +73,8 @@ impl Ended {
                 ArchiveOutcome::Archived
             },
             resumed: None,
-            worktree: self.retired.and_then(|retired| retired.response()),
+            worktree,
+            worktree_absent,
             ended_with: Vec::new(),
         }
     }
@@ -219,14 +263,17 @@ async fn record_end(
     let retired = if archiving {
         retire_worktree(&host, &hosted.session, &id).await
     } else {
-        None
+        WorktreeOutcome::NotConsidered
     };
     // A session that never had a turn is discarded rather than archived
     // (docs/resumption.md), unless its worktree was kept: that session has
     // work outside the log.
     let worktree_gone = !matches!(
         retired,
-        Some(worktree::Retired::Kept { .. } | worktree::Retired::Failed(_))
+        WorktreeOutcome::Retired {
+            outcome: worktree::Retired::Kept { .. } | worktree::Retired::Failed(_),
+            ..
+        }
     );
     if archiving && worktree_gone && hosted.session.log_is_empty() {
         let directories = hosted.session.directories();
@@ -277,25 +324,36 @@ async fn record_end(
 /// when this session is the tree's last occupant leaving it. Any occupant's archive
 /// considers the tree — creator and inheritor alike — and the tree's own identity,
 /// its `efference/<id>` branch, names what is retired, not the session's.
-/// `None` when the session works in no managed worktree, or when other sessions
+/// [`WorktreeOutcome::NotPresent`] when the session works in no managed worktree or
+/// its checkout is already gone (which the answer marks with `worktree_absent`), and
+/// [`WorktreeOutcome::InUse`] when other sessions
 /// still work in the tree: it stays, with no outcome to record. The outcome is
 /// appended to the session's log, which outlives the runtime's shutdown because the
 /// `Session` owns it.
-async fn retire_worktree(
-    host: &Arc<Host>,
-    session: &Arc<Session>,
-    id: &str,
-) -> Option<worktree::Retired> {
+async fn retire_worktree(host: &Arc<Host>, session: &Arc<Session>, id: &str) -> WorktreeOutcome {
     let directories = session.directories();
     let project = directories.project().to_path_buf();
-    let (root, tree_id) = crate::record::session_dir::worktree::root_of(directories.working())?;
-    let retired = host
+    let Some((root, tree_id)) =
+        crate::record::session_dir::worktree::root_of(directories.working())
+    else {
+        return WorktreeOutcome::NotPresent;
+    };
+    let Some(retired) = host
         .retire_unoccupied(&project, &root, &tree_id, session.child_env())
-        .await?;
+        .await
+    else {
+        return WorktreeOutcome::InUse { path: root };
+    };
     if let Some(event) = retired.clone().into_event(&project, &tree_id)
         && let Err(e) = session.append(0, Payload::Worktree(event))
     {
         log::warn!("session {id}: could not log the worktree outcome: {e}");
     }
-    (retired != worktree::Retired::Absent).then_some(retired)
+    match retired {
+        worktree::Retired::Absent => WorktreeOutcome::NotPresent,
+        outcome => WorktreeOutcome::Retired {
+            path: root,
+            outcome,
+        },
+    }
 }

@@ -41,8 +41,13 @@ impl ControlVerb for Archive {
         // A call over MCP names the mounting harness from its clientInfo; the command
         // line's empty context is the operator's own.
         let source = super::args::turn_source(call.context, state.mount_address().as_deref());
-        let ended_with = host.archive_session(&self.agent, source.as_deref()).await?;
-        Ok(answers::archived(&self.agent, &ended_with))
+        let answer = host.archive_session(&self.agent, source.as_deref()).await?;
+        Ok(answers::archived(
+            &self.agent,
+            &answer.ended_with,
+            answer.worktree.as_ref(),
+            answer.worktree_absent,
+        ))
     }
 
     async fn host(self, state: &HostExecutor, _call: &VerbCall<'_>) -> Result<String> {
@@ -58,7 +63,12 @@ impl ControlVerb for Archive {
         let done = host
             .end_by(&id, Some(source))
             .ok_or_else(|| anyhow!("no agent {id:?} to archive"))?;
-        done.await;
-        Ok(answers::archived(&id, &ended_with))
+        let answer = done.await.answer(&id);
+        Ok(answers::archived(
+            &id,
+            &ended_with,
+            answer.worktree.as_ref(),
+            answer.worktree_absent,
+        ))
     }
 }

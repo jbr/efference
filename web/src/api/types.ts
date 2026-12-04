@@ -1576,13 +1576,25 @@ export type ModelRole = "main" | "triage" | "spotter";
 export type RetiredWorktree =
   | {
       branch_deleted: boolean;
+      /**
+       * The checkout's path.
+       */
+      path: string;
       removed: boolean;
     }
   | {
       kept: string;
+      /**
+       * The checkout's path.
+       */
+      path: string;
     }
   | {
       failed: string;
+      /**
+       * The checkout's path.
+       */
+      path: string;
     };
 /**
  * Which loop is retrying. A triage retry and a turn retry have different
@@ -4669,9 +4681,17 @@ export interface SessionArchived {
   resumed?: boolean | null;
   state: ArchiveOutcome;
   /**
-   * The fate of the session's own worktree; absent when it made none.
+   * The fate of the session's own worktree; absent when there was none to report
+   * (the session works in no managed worktree, or its checkout was already gone).
    */
   worktree?: RetiredWorktree | null;
+  /**
+   * True when there is no worktree to report: the session works in no managed
+   * worktree, or its checkout was already gone. Omitted when false, and absent
+   * from an older host's answer entirely — an absent field means "not told", not
+   * "no worktree" (docs/control-api.md).
+   */
+  worktree_absent?: boolean;
 }
 /**
  * The `session_identity` topic: what a session is, for a client that has to name it on

@@ -75,16 +75,23 @@ async fn deleting_a_session_removes_its_clean_worktree() {
         .assert_status(200)
         .body()
         .to_string();
+    let where_ = serde_json::to_string(&path.display().to_string()).unwrap();
     assert_eq!(
         body,
-        r#"{"id":"wt-fox","state":"archived","worktree":{"branch_deleted":true,"removed":true}}"#,
+        format!(
+            r#"{{"id":"wt-fox","state":"archived","worktree":{{"branch_deleted":true,"path":{where_},"removed":true}}}}"#
+        ),
         "the answer's bytes"
     );
     let body: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(body["state"], "archived");
     assert_eq!(
         body["worktree"],
-        serde_json::json!({ "removed": true, "branch_deleted": true })
+        serde_json::json!({
+            "removed": true,
+            "branch_deleted": true,
+            "path": path.display().to_string(),
+        })
     );
     assert!(!path.exists());
     assert_eq!(
@@ -122,8 +129,9 @@ async fn archiving_a_dirty_worktree_keeps_it() {
     assert_eq!(
         raw,
         format!(
-            r#"{{"id":"wt-fox","resumed":false,"state":"archived","worktree":{{"kept":{}}}}}"#,
-            serde_json::to_string(kept).unwrap()
+            r#"{{"id":"wt-fox","resumed":false,"state":"archived","worktree":{{"kept":{},"path":{}}}}}"#,
+            serde_json::to_string(kept).unwrap(),
+            serde_json::to_string(&path.display().to_string()).unwrap()
         ),
         "a patch to archived answers `resumed: false` beside the worktree"
     );
@@ -198,8 +206,12 @@ async fn archiving_the_creator_keeps_a_worktree_the_successor_works_in() {
         .assert_status(200)
         .body()
         .to_string();
-    assert!(
-        json(&body).get("worktree").is_none(),
+    assert_eq!(
+        json(&body)["worktree"],
+        serde_json::json!({
+            "kept": "still in use by another session",
+            "path": path.display().to_string(),
+        }),
         "the successor still works here: {body}"
     );
     assert!(
@@ -215,7 +227,11 @@ async fn archiving_the_creator_keeps_a_worktree_the_successor_works_in() {
         .to_string();
     assert_eq!(
         json(&body)["worktree"],
-        serde_json::json!({ "removed": true, "branch_deleted": true }),
+        serde_json::json!({
+            "removed": true,
+            "branch_deleted": true,
+            "path": path.display().to_string(),
+        }),
         "the last occupant's archive retires the tree"
     );
     assert!(!path.exists());
@@ -346,8 +362,12 @@ async fn a_dormant_occupant_holds_a_worktree_against_another_archive() {
         .assert_status(200)
         .body()
         .to_string();
-    assert!(
-        json(&body).get("worktree").is_none(),
+    assert_eq!(
+        json(&body)["worktree"],
+        serde_json::json!({
+            "kept": "still in use by another session",
+            "path": added.path.display().to_string(),
+        }),
         "the dormant session still works here: {body}"
     );
     assert!(added.path.is_dir());
@@ -381,7 +401,11 @@ async fn an_archived_dormant_session_holds_nothing() {
         .to_string();
     assert_eq!(
         json(&body)["worktree"],
-        serde_json::json!({ "removed": true, "branch_deleted": true }),
+        serde_json::json!({
+            "removed": true,
+            "branch_deleted": true,
+            "path": added.path.display().to_string(),
+        }),
         "the archived dormant session holds nothing"
     );
     assert!(!added.path.exists());

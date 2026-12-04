@@ -94,6 +94,73 @@ fn mount_over(host: ControlClient) -> (Control, ClientExecutor) {
     let control = Control::new(Executor::Client(executor.clone()), false);
     (control, executor)
 }
+/// Which executor an archive runs through (docs/tools.md): the session's own
+/// in-process toolbox, or the `efference mcp` mount over the host's routes.
+#[derive(Clone, Copy, Debug)]
+enum Over {
+    /// The in-session `HostExecutor`, calling the host in process.
+    Hosted,
+    /// The mount's `ClientExecutor`, over `DELETE /sessions/:id`.
+    Mounted,
+}
+
+impl Over {
+    async fn control(self, host: &Arc<Host>) -> Control {
+        match self {
+            Self::Hosted => Control::new(Executor::host(host, "parent".into()), false),
+            Self::Mounted => mcp_over(host).await,
+        }
+    }
+}
+
+/// `agents__archive(agent)` over `over`, from `parent` for the in-session path.
+async fn archive_over(host: &Arc<Host>, over: Over, agent: &str) -> String {
+    Archive {
+        agent: agent.into(),
+    }
+    .execute(over.control(host).await, RequestContext::default())
+    .await
+    .unwrap()
+}
+
+/// Adopt `id` as a session working at `working`, created by `created_by`, with one
+/// turn so an archive records it rather than discarding it.
+async fn adopt_at(
+    roots: &Roots,
+    host: &Arc<Host>,
+    id: &str,
+    working: &Path,
+    created_by: Option<&str>,
+) {
+    let mut boot = runtime::boot(&roots.0.join("one"));
+    boot.paths = SessionPaths::new(
+        crate::config::policy::Directories::new(roots.0.clone(), working.to_path_buf()),
+        roots.0.join(".efference").join(id),
+    )
+    .unwrap();
+    host.adopt_with(
+        id.to_string(),
+        runtime::started(boot, host.swansong()).await,
+        created_by.map(str::to_string),
+        false,
+    )
+    .expect("the id is free in this test");
+    host.session(id)
+        .unwrap()
+        .append(1, Payload::User(vec![]))
+        .unwrap();
+}
+
+/// `parent` and the `child` it created, the child working in a fresh worktree;
+/// returns the worktree's path.
+async fn family_in_worktree(roots: &Roots, host: &Arc<Host>) -> PathBuf {
+    crate::host::worktree::testing::repository(&roots.0);
+    let env = crate::config::env_table::ChildEnv::default();
+    let added = crate::host::worktree::add(&roots.0, "child", &roots.0, &env).unwrap();
+    adopt_at(roots, host, "parent", &roots.0, None).await;
+    adopt_at(roots, host, "child", &added.path, Some("parent")).await;
+    added.path
+}
 
 /// A bash call running `command`.
 fn bash(call_id: &str, command: &str) -> ToolCall {
@@ -178,7 +245,8 @@ async fn status_empty_agent_matches_omission_on_both_executors() {
     host.swansong().shut_down().await;
 }
 
-/// An archive over the host route lists the sessions that ended with it.
+/// An archive over the host route lists the sessions that ended with it, and includes
+/// the target's own worktree in the answer (it had none).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_archive_names_its_cascade() {
     let roots = Roots::new();
@@ -191,9 +259,172 @@ async fn an_archive_names_its_cascade() {
     .unwrap();
     assert_eq!(
         said,
-        "archived parent and the session it created (child); logs stay on disk"
+        "archived parent and the session it created (child); logs stay on disk; no worktree"
     );
     host.swansong().shut_down().await;
+}
+
+/// A session that works in no managed worktree reports that, over both executors.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_no_worktree_archive_reports_none_on_both_paths() {
+    for over in [Over::Hosted, Over::Mounted] {
+        let roots = Roots::new();
+        let host = hosting_a_family(&roots).await;
+        let said = archive_over(&host, over, "child").await;
+        assert_eq!(
+            said, "archived child; its log stays on disk; no worktree",
+            "over {over:?}"
+        );
+        host.swansong().shut_down().await;
+    }
+}
+
+/// A clean worktree is removed by the archive, and the answer includes it with its
+/// path, over both executors.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_clean_worktree_is_reported_removed_on_both_paths() {
+    for over in [Over::Hosted, Over::Mounted] {
+        let roots = Roots::new();
+        let host = Host::new(one_connection_registry(), baseline_env());
+        let path = family_in_worktree(&roots, &host).await;
+        let said = archive_over(&host, over, "child").await;
+        assert_eq!(
+            said,
+            format!(
+                "archived child; its log stays on disk; its worktree was removed at {} \
+                 (branch deleted)",
+                path.display()
+            ),
+            "over {over:?}"
+        );
+        assert!(!path.exists(), "the clean worktree is gone");
+        host.swansong().shut_down().await;
+    }
+}
+
+/// A checkout already gone before the archive is reported as not present, never as a
+/// removal this call made, over both executors.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_already_absent_worktree_is_not_reported_removed_on_both_paths() {
+    for over in [Over::Hosted, Over::Mounted] {
+        let roots = Roots::new();
+        let host = Host::new(one_connection_registry(), baseline_env());
+        let path = family_in_worktree(&roots, &host).await;
+        std::fs::remove_dir_all(&path).unwrap();
+
+        let said = archive_over(&host, over, "child").await;
+        assert_eq!(
+            said, "archived child; its log stays on disk; no worktree",
+            "over {over:?}"
+        );
+        assert!(!said.contains("removed"), "over {over:?}: {said}");
+        assert!(!path.exists());
+        host.swansong().shut_down().await;
+    }
+}
+
+/// A tracked change on its own keeps the worktree, reported with its path and the
+/// change, over both executors.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tracked_change_keeps_the_worktree_on_both_paths() {
+    for over in [Over::Hosted, Over::Mounted] {
+        let roots = Roots::new();
+        let host = Host::new(one_connection_registry(), baseline_env());
+        let path = family_in_worktree(&roots, &host).await;
+        std::fs::write(path.join("modified.txt"), "one").unwrap();
+        crate::host::worktree::testing::git(&path, &["add", "modified.txt"]);
+        crate::host::worktree::testing::commit(&path, "tracked");
+        std::fs::write(path.join("modified.txt"), "two").unwrap();
+
+        let said = archive_over(&host, over, "child").await;
+        assert!(
+            said.contains(&format!("its worktree was kept at {}", path.display())),
+            "over {over:?}: {said}"
+        );
+        assert!(said.contains("modified.txt"), "over {over:?}: {said}");
+        assert!(
+            !said.contains("added.txt"),
+            "over {over:?}: only the tracked change is present: {said}"
+        );
+        assert!(path.join("modified.txt").is_file());
+        host.swansong().shut_down().await;
+    }
+}
+
+/// An untracked file on its own keeps the worktree, reported with its path and the
+/// file, over both executors.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_untracked_file_keeps_the_worktree_on_both_paths() {
+    for over in [Over::Hosted, Over::Mounted] {
+        let roots = Roots::new();
+        let host = Host::new(one_connection_registry(), baseline_env());
+        let path = family_in_worktree(&roots, &host).await;
+        std::fs::write(path.join("added.txt"), "new").unwrap();
+
+        let said = archive_over(&host, over, "child").await;
+        assert!(
+            said.contains(&format!("its worktree was kept at {}", path.display())),
+            "over {over:?}: {said}"
+        );
+        assert!(said.contains("added.txt"), "over {over:?}: {said}");
+        assert!(
+            !said.contains("modified.txt"),
+            "over {over:?}: only the untracked file is present: {said}"
+        );
+        assert!(path.join("added.txt").is_file());
+        host.swansong().shut_down().await;
+    }
+}
+
+/// A worktree another session still works in is kept, and the answer says why, over
+/// both executors.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shared_worktree_is_reported_in_use_on_both_paths() {
+    for over in [Over::Hosted, Over::Mounted] {
+        let roots = Roots::new();
+        let host = Host::new(one_connection_registry(), baseline_env());
+        let path = family_in_worktree(&roots, &host).await;
+        adopt_at(&roots, &host, "sibling", &path, None).await;
+
+        let said = archive_over(&host, over, "child").await;
+        assert_eq!(
+            said,
+            format!(
+                "archived child; its log stays on disk; its worktree was kept at {}: still in \
+                 use by another session",
+                path.display()
+            ),
+            "over {over:?}"
+        );
+        assert!(path.is_dir(), "the shared tree stays in place");
+        host.swansong().shut_down().await;
+    }
+}
+
+/// A cleanup git cannot finish is reported as a failure with the path, distinct from a
+/// deliberate keep, and the directory is left as it was, over both executors.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worktree_cleanup_failure_is_reported_on_both_paths() {
+    for over in [Over::Hosted, Over::Mounted] {
+        let roots = Roots::new();
+        let host = Host::new(one_connection_registry(), baseline_env());
+        let path = family_in_worktree(&roots, &host).await;
+        // Break the checkout so git cannot read it: the removal fails, nothing is
+        // deleted, and the answer has to include the failure rather than a removal.
+        std::fs::write(path.join(".git"), "gitdir: /nonexistent\n").unwrap();
+
+        let said = archive_over(&host, over, "child").await;
+        assert!(
+            said.contains(&format!(
+                "its worktree cleanup failed at {}:",
+                path.display()
+            )),
+            "over {over:?}: {said}"
+        );
+        assert!(!said.contains("was removed"), "over {over:?}: {said}");
+        assert!(path.is_dir(), "the tree is left as it was");
+        host.swansong().shut_down().await;
+    }
 }
 
 /// A creation specifying a model the host cannot run is refused before anything is

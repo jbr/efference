@@ -203,7 +203,13 @@ its result awaits review or another turn is needed.
 `agents__archive(agent)` ends an agent you drive and every agent it created that was not
 `detached`; logs stay on disk. The operator can reopen a session with work on record under
 the same ID from the web or TUI. Reopening restores the conversation, not live processes.
-A worktree with no uncommitted changes is removed and its branch kept unless merged. Agents you create end when you do, unless created `detached`.
+Agents you create end when you do, unless created `detached`.
+
+The answer includes the fate of the archived agent's own worktree: removed with its
+path (and whether its branch went too), kept with its path and the reason — uncommitted
+changes, or another session still working in it — a cleanup failure with its path and
+git's error, or no worktree when it worked in none. Untracked files count as uncommitted
+changes and keep the worktree in place.
 
 To land a worktree agent's work, commit it on the agent's branch, from the agent or from
 you, then merge or rebase that branch into yours. Archiving the agent then removes the

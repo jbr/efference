@@ -58,19 +58,23 @@ impl Retired {
         })
     }
 
-    /// The `worktree` field of an archive response (docs/control-api.md); `None` when
-    /// there was no worktree directory.
-    pub fn response(&self) -> Option<RetiredWorktree> {
+    /// The `worktree` field of an archive response (docs/control-api.md) for the
+    /// checkout at `path`; `None` when there was no worktree directory.
+    pub fn response(&self, path: &Path) -> Option<RetiredWorktree> {
+        let path = path.display().to_string();
         match self {
             Retired::Removed { branch_deleted } => Some(RetiredWorktree::Removed {
                 removed: true,
                 branch_deleted: *branch_deleted,
+                path,
             }),
             Retired::Kept { reason } => Some(RetiredWorktree::Kept {
                 kept: reason.clone(),
+                path,
             }),
             Retired::Failed(error) => Some(RetiredWorktree::Failed {
                 failed: error.clone(),
+                path,
             }),
             Retired::Absent => None,
         }

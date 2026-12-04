@@ -358,7 +358,7 @@ async fn an_archive_answer_keeps_its_bytes() {
     ended.assert_status(200);
     assert_eq!(
         ended.body(),
-        r#"{"ended_with":["child"],"id":"parent","state":"archived"}"#
+        r#"{"ended_with":["child"],"id":"parent","state":"archived","worktree_absent":true}"#
     );
     let patch_with_child = server
         .patch("/sessions/patch-parent")
@@ -367,13 +367,13 @@ async fn an_archive_answer_keeps_its_bytes() {
     patch_with_child.assert_status(200);
     assert_eq!(
         patch_with_child.body(),
-        r#"{"ended_with":["patch-child"],"id":"patch-parent","resumed":false,"state":"archived"}"#
+        r#"{"ended_with":["patch-child"],"id":"patch-parent","resumed":false,"state":"archived","worktree_absent":true}"#
     );
     let delete_alone = server.delete("/sessions/delete-alone").await;
     delete_alone.assert_status(200);
     assert_eq!(
         delete_alone.body(),
-        r#"{"id":"delete-alone","state":"archived"}"#
+        r#"{"id":"delete-alone","state":"archived","worktree_absent":true}"#
     );
     let patched = server
         .patch("/sessions/other")
@@ -382,7 +382,7 @@ async fn an_archive_answer_keeps_its_bytes() {
     patched.assert_status(200);
     assert_eq!(
         patched.body(),
-        r#"{"id":"other","resumed":false,"state":"archived"}"#
+        r#"{"id":"other","resumed":false,"state":"archived","worktree_absent":true}"#
     );
 
     host.swansong().shut_down().await;

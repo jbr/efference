@@ -93,18 +93,33 @@ export const sessions: {
     {
       id: "wt-fox",
       state: "archived",
-      worktree: { branch_deleted: true, removed: true },
+      worktree: {
+        branch_deleted: true,
+        path: "/work/.efference/worktrees/wt-fox",
+        removed: true,
+      },
     },
     {
       id: "wt-fox",
       resumed: false,
       state: "archived",
-      worktree: { kept: "uncommitted changes: ?? notes.txt" },
+      worktree: {
+        kept: "uncommitted changes: ?? notes.txt",
+        path: "/work/.efference/worktrees/wt-fox",
+      },
     },
     {
       id: "wt-fox",
       state: "archived",
-      worktree: { failed: "could not run git: not found" },
+      worktree: {
+        failed: "could not run git: not found",
+        path: "/work/.efference/worktrees/wt-fox",
+      },
+    },
+    {
+      id: "wt-fox",
+      state: "archived",
+      worktree_absent: true,
     },
   ],
 };

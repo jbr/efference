@@ -78,6 +78,7 @@ mod boot_resume;
 mod end;
 use end::Departure;
 pub use end::Ended;
+pub(crate) use end::WorktreeOutcome;
 
 mod island_exit;
 

@@ -87,20 +87,41 @@ fn an_archive_answer_leaves_out_what_does_not_apply() {
         state: ArchiveOutcome::Discarded,
         resumed: None,
         worktree: None,
+        worktree_absent: false,
         ended_with: Vec::new(),
     };
     assert_eq!(
         serde_json::to_string(&answer).unwrap(),
         r#"{"id":"a","state":"discarded"}"#
     );
+    // A checked absence is the one top-level word that accompanies no `worktree`.
+    let absent = SessionArchived {
+        state: ArchiveOutcome::Archived,
+        worktree_absent: true,
+        ..answer.clone()
+    };
+    assert_eq!(
+        serde_json::to_string(&absent).unwrap(),
+        r#"{"id":"a","state":"archived","worktree_absent":true}"#
+    );
+    // An older host's answer carries neither field, and parses as making no claim.
+    let legacy: SessionArchived = serde_json::from_str(r#"{"id":"a","state":"archived"}"#).unwrap();
+    assert!(legacy.worktree.is_none());
+    assert!(
+        !legacy.worktree_absent,
+        "an old answer carries no absence claim"
+    );
     let answer = SessionArchived {
         resumed: Some(false),
-        worktree: Some(RetiredWorktree::Kept { kept: "k".into() }),
+        worktree: Some(RetiredWorktree::Kept {
+            kept: "k".into(),
+            path: "/p".into(),
+        }),
         ended_with: vec!["b".into()],
         ..answer
     };
     assert_eq!(
         serde_json::to_string(&answer).unwrap(),
-        r#"{"id":"a","state":"discarded","resumed":false,"worktree":{"kept":"k"},"ended_with":["b"]}"#
+        r#"{"id":"a","state":"discarded","resumed":false,"worktree":{"kept":"k","path":"/p"},"ended_with":["b"]}"#
     );
 }

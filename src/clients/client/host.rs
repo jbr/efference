@@ -6,6 +6,7 @@ use super::*;
 
 use super::transport::{json_field, read_2xx};
 use crate::protocol::answers::{CatalogList, InventoryList};
+use crate::protocol::sessions::SessionArchived;
 use crate::protocol::sign_in::{DeviceList, PendingSignInList, SignInLink};
 use trillium_client::Method;
 
@@ -212,21 +213,16 @@ impl Client {
     }
 
     /// End a hosted session (`DELETE /sessions/:id`, docs/control-api.md):
-    /// answers once its teardown has run, with the sessions that ended with it.
+    /// answers once its teardown has run, with what became of the session's own
+    /// worktree and the sessions that ended with it.
     /// `404` for an id the host does not hold. `source` names the caller as a turn's
     /// `source` does, and the host records it on the session's `Archived` entry;
     /// `None` is the operator's own command line or TUI.
-    pub async fn archive_session(&self, id: &str, source: Option<&str>) -> Result<Vec<String>> {
+    pub async fn archive_session(&self, id: &str, source: Option<&str>) -> Result<SessionArchived> {
         let request = source.map(|source| serde_json::json!({ "source": source }).to_string());
-        let body = self
-            .send_at(Method::Delete, &format!("/sessions/{id}"), request)
-            .await?;
-        let answer: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
-        Ok(answer["ended_with"].as_array().map_or_default(|ids| {
-            ids.iter()
-                .filter_map(|id| id.as_str().map(str::to_string))
-                .collect()
-        }))
+        let path = format!("/sessions/{id}");
+        let body = self.send_at(Method::Delete, &path, request).await?;
+        serde_json::from_str(&body).with_context(|| format!("decoding DELETE {path}"))
     }
 
     /// Report whether a person is attending (`POST /attention`,

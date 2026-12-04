@@ -222,31 +222,39 @@ fn progress_redraws_keep_their_last_state() {
 #[test]
 fn a_retired_worktree_answers_with_the_key_that_names_it() {
     use crate::protocol::sessions::RetiredWorktree;
-    let answer = |retired: Retired| serde_json::to_string(&retired.response()).unwrap();
+    let path = Path::new("/work");
+    let answer = |retired: Retired| serde_json::to_string(&retired.response(path)).unwrap();
     assert_eq!(
         answer(Retired::Removed {
             branch_deleted: true
         }),
-        r#"{"removed":true,"branch_deleted":true}"#
+        r#"{"removed":true,"branch_deleted":true,"path":"/work"}"#
     );
     assert_eq!(
         answer(Retired::Kept {
             reason: "uncommitted changes: ?? notes.txt".into()
         }),
-        r#"{"kept":"uncommitted changes: ?? notes.txt"}"#
+        r#"{"kept":"uncommitted changes: ?? notes.txt","path":"/work"}"#
     );
     assert_eq!(
         answer(Retired::Failed("could not run git".into())),
-        r#"{"failed":"could not run git"}"#
+        r#"{"failed":"could not run git","path":"/work"}"#
     );
     assert_eq!(answer(Retired::Absent), "null");
     for retired in [
         RetiredWorktree::Removed {
             removed: true,
             branch_deleted: false,
+            path: "/w".into(),
         },
-        RetiredWorktree::Kept { kept: "k".into() },
-        RetiredWorktree::Failed { failed: "f".into() },
+        RetiredWorktree::Kept {
+            kept: "k".into(),
+            path: "/w".into(),
+        },
+        RetiredWorktree::Failed {
+            failed: "f".into(),
+            path: "/w".into(),
+        },
     ] {
         let text = serde_json::to_string(&retired).unwrap();
         assert_eq!(

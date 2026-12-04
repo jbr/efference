@@ -218,7 +218,7 @@ async fn archive_names_what_ended_with_it() {
     .unwrap();
     assert_eq!(
         said,
-        "archived child and the session it created (grandchild); logs stay on disk"
+        "archived child and the session it created (grandchild); logs stay on disk; no worktree"
     );
     fixture
         .host

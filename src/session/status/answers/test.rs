@@ -163,12 +163,88 @@ fn what_an_interrupt_stopped() {
 #[test]
 fn what_an_archive_ended() {
     assert_eq!(
-        archived("child", &[]),
-        "archived child; its log stays on disk"
+        archived("child", &[], None, true),
+        "archived child; its log stays on disk; no worktree"
     );
     assert_eq!(
-        archived("child", &["a".into(), "b".into()]),
-        "archived child and the 2 sessions it created (a, b); logs stay on disk"
+        archived("child", &["a".into(), "b".into()], None, true),
+        "archived child and the 2 sessions it created (a, b); logs stay on disk; no worktree"
+    );
+    // No confirmed absence: the wording from before worktree outcomes were reported.
+    assert_eq!(
+        archived("child", &[], None, false),
+        "archived child; its log stays on disk"
+    );
+}
+
+/// An answer from a host that predates worktree outcomes carries neither field, so the
+/// sentence stays as it was rather than becoming "no worktree".
+#[test]
+fn an_older_archive_answer_keeps_the_old_sentence() {
+    let legacy: crate::protocol::sessions::SessionArchived =
+        serde_json::from_str(r#"{"id":"child","state":"archived"}"#).unwrap();
+    assert!(legacy.worktree.is_none());
+    assert!(
+        !legacy.worktree_absent,
+        "an absent field is not a no-worktree claim"
+    );
+    assert_eq!(
+        archived(
+            "child",
+            &legacy.ended_with,
+            legacy.worktree.as_ref(),
+            legacy.worktree_absent,
+        ),
+        "archived child; its log stays on disk"
+    );
+    // An older answer with an outcome but no path still reports the outcome, without
+    // inventing a location.
+    let with_tree: crate::protocol::sessions::SessionArchived = serde_json::from_str(
+        r#"{"id":"child","state":"archived","worktree":{"removed":true,"branch_deleted":true}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        archived(
+            "child",
+            &with_tree.ended_with,
+            with_tree.worktree.as_ref(),
+            with_tree.worktree_absent,
+        ),
+        "archived child; its log stays on disk; its worktree was removed (branch deleted)"
+    );
+}
+
+/// The archive answer names what became of the target's own worktree: removed, kept
+/// with the reason, a failed cleanup, or nothing present (docs/worktrees.md).
+#[test]
+fn an_archive_names_its_worktree_outcome() {
+    use crate::protocol::sessions::RetiredWorktree;
+    let removed = RetiredWorktree::Removed {
+        removed: true,
+        branch_deleted: true,
+        path: "/w".into(),
+    };
+    assert_eq!(
+        archived("child", &[], Some(&removed), false),
+        "archived child; its log stays on disk; its worktree was removed at /w (branch deleted)"
+    );
+    let kept = RetiredWorktree::Kept {
+        kept: "uncommitted changes: ?? notes.txt".into(),
+        path: "/w".into(),
+    };
+    assert_eq!(
+        archived("child", &[], Some(&kept), false),
+        "archived child; its log stays on disk; its worktree was kept at /w: uncommitted \
+         changes: ?? notes.txt"
+    );
+    let failed = RetiredWorktree::Failed {
+        failed: "could not run git".into(),
+        path: "/w".into(),
+    };
+    assert_eq!(
+        archived("child", &[], Some(&failed), false),
+        "archived child; its log stays on disk; its worktree cleanup failed at /w: could not \
+         run git"
     );
 }
 

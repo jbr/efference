@@ -140,9 +140,14 @@ gate guards the rollback of a failed creation (`worktree::remove`).
 
 The archive response's `worktree` field and a `Worktree` log entry record which happened
 ([control-api.md](control-api.md)); an occupant whose archive leaves the tree to the
-sessions still working in it answers without the field and records nothing. When the
-session never had a turn, a worktree that is removed goes with a discarded session, and
-one that is kept makes it an ordinary archive ([resumption.md](resumption.md)).
+sessions still working in it answers with the tree kept, its path, and that reason, and
+records nothing. The field includes the checkout's path on every outcome, and is absent
+when the session worked in no managed worktree or its checkout was already gone — neither
+is a removal by the archive, and that checked absence sets the answer's `worktree_absent`
+so a client can tell it from an answer that omits both fields. The
+archive tool reports the same outcome as one clause of its answer. When the session
+never had a turn, a worktree that is removed goes with a discarded session, and one that
+is kept makes it an ordinary archive ([resumption.md](resumption.md)).
 
 Resume re-adds a missing tree at its original path — from its kept branch, or a fresh
 `efference/<id>` at the project's `HEAD` — for any session working at or beneath it

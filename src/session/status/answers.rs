@@ -5,6 +5,7 @@
 //! describes from wherever it can.
 
 use super::render::{Reader, Relation, activity_text, duration, render};
+use crate::protocol::sessions::RetiredWorktree;
 use crate::protocol::status::*;
 use crate::protocol::turns::Landing;
 use crate::session::transcript::code_span;
@@ -242,9 +243,17 @@ pub(crate) fn interrupted(view: &StatusView, now: u64) -> (String, bool) {
     }
 }
 
-/// An archive, naming the sessions that ended with it.
-pub(crate) fn archived(id: &str, ended_with: &[String]) -> String {
-    match ended_with {
+/// An archive, naming the sessions that ended with it and the fate of the target's own
+/// worktree (docs/worktrees.md). `worktree_absent` is set when there is no worktree to
+/// report; an older host sends neither it nor a `worktree`, and the sentence then stays
+/// as it was before worktree outcomes were reported.
+pub(crate) fn archived(
+    id: &str,
+    ended_with: &[String],
+    worktree: Option<&RetiredWorktree>,
+    worktree_absent: bool,
+) -> String {
+    let base = match ended_with {
         [] => format!("archived {id}; its log stays on disk"),
         [one] => format!("archived {id} and the session it created ({one}); logs stay on disk"),
         many => format!(
@@ -252,6 +261,41 @@ pub(crate) fn archived(id: &str, ended_with: &[String]) -> String {
             many.len(),
             many.join(", ")
         ),
+    };
+    match worktree {
+        Some(RetiredWorktree::Removed {
+            branch_deleted,
+            path,
+            ..
+        }) => format!(
+            "{base}; its worktree was removed{}{}",
+            located(path),
+            if *branch_deleted {
+                " (branch deleted)"
+            } else {
+                " (branch kept)"
+            }
+        ),
+        Some(RetiredWorktree::Kept { kept, path }) => {
+            format!("{base}; its worktree was kept{}: {kept}", located(path))
+        }
+        Some(RetiredWorktree::Failed { failed, path }) => {
+            format!(
+                "{base}; its worktree cleanup failed{}: {failed}",
+                located(path)
+            )
+        }
+        None if worktree_absent => format!("{base}; no worktree"),
+        None => base,
+    }
+}
+
+/// ` at <path>` for a reported checkout, or nothing when an older host sent no path.
+fn located(path: &str) -> String {
+    if path.is_empty() {
+        String::new()
+    } else {
+        format!(" at {path}")
     }
 }
 

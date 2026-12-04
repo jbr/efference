@@ -187,7 +187,7 @@ impl Host {
             }
         }
         Ended {
-            retired: None,
+            retired: WorktreeOutcome::NotConsidered,
             discarded: !starting.resume(),
         }
     }

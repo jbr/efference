@@ -360,7 +360,7 @@ async fn a_successor_gets_the_brief_and_may_archive_its_predecessor() {
     .expect("the successor archives its predecessor");
     assert_eq!(
         said,
-        "archived parent and the 2 sessions it created (child, grandchild); logs stay on disk"
+        "archived parent and the 2 sessions it created (child, grandchild); logs stay on disk; no worktree"
     );
     fixture
         .host

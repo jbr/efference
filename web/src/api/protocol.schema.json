@@ -6590,25 +6590,37 @@
             "branch_deleted": {
               "type": "boolean"
             },
+            "path": {
+              "default": "",
+              "description": "The checkout's path.",
+              "type": "string"
+            },
             "removed": {
               "type": "boolean"
             }
           },
           "required": [
             "removed",
-            "branch_deleted"
+            "branch_deleted",
+            "path"
           ],
           "type": "object"
         },
         {
-          "description": "Left untouched, for this reason.",
+          "description": "Left untouched, for this reason: uncommitted changes, a checkout this tree's\nidentity does not stand behind, or another session still working in it.",
           "properties": {
             "kept": {
+              "type": "string"
+            },
+            "path": {
+              "default": "",
+              "description": "The checkout's path.",
               "type": "string"
             }
           },
           "required": [
-            "kept"
+            "kept",
+            "path"
           ],
           "type": "object"
         },
@@ -6617,10 +6629,16 @@
           "properties": {
             "failed": {
               "type": "string"
+            },
+            "path": {
+              "default": "",
+              "description": "The checkout's path.",
+              "type": "string"
             }
           },
           "required": [
-            "failed"
+            "failed",
+            "path"
           ],
           "type": "object"
         }
@@ -6952,7 +6970,11 @@
               "type": "null"
             }
           ],
-          "description": "The fate of the session's own worktree; absent when it made none."
+          "description": "The fate of the session's own worktree; absent when there was none to report\n(the session works in no managed worktree, or its checkout was already gone)."
+        },
+        "worktree_absent": {
+          "description": "True when there is no worktree to report: the session works in no managed\nworktree, or its checkout was already gone. Omitted when false, and absent\nfrom an older host's answer entirely — an absent field means \"not told\", not\n\"no worktree\" (docs/control-api.md).",
+          "type": "boolean"
         }
       },
       "required": [

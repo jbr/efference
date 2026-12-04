@@ -458,11 +458,28 @@ pub enum ArchiveOutcome {
 pub enum RetiredWorktree {
     /// Clean, so its directory is removed; the branch goes too when another branch
     /// contains its tip.
-    Removed { removed: bool, branch_deleted: bool },
-    /// Left untouched, for this reason.
-    Kept { kept: String },
+    Removed {
+        removed: bool,
+        branch_deleted: bool,
+        /// The checkout's path.
+        #[serde(default)]
+        path: String,
+    },
+    /// Left untouched, for this reason: uncommitted changes, a checkout this tree's
+    /// identity does not stand behind, or another session still working in it.
+    Kept {
+        kept: String,
+        /// The checkout's path.
+        #[serde(default)]
+        path: String,
+    },
     /// Git could not remove it, for this reason.
-    Failed { failed: String },
+    Failed {
+        failed: String,
+        /// The checkout's path.
+        #[serde(default)]
+        path: String,
+    },
 }
 
 /// The answer to `DELETE /sessions/:session`, and to a `PATCH` that makes the session
@@ -475,9 +492,16 @@ pub struct SessionArchived {
     /// `false` on a patch, which says it reopened nothing; absent on `DELETE`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resumed: Option<bool>,
-    /// The fate of the session's own worktree; absent when it made none.
+    /// The fate of the session's own worktree; absent when there was none to report
+    /// (the session works in no managed worktree, or its checkout was already gone).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<RetiredWorktree>,
+    /// True when there is no worktree to report: the session works in no managed
+    /// worktree, or its checkout was already gone. Omitted when false, and absent
+    /// from an older host's answer entirely — an absent field means "not told", not
+    /// "no worktree" (docs/control-api.md).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree_absent: bool,
     /// The sessions that ended with it (its non-detached descendants), when there were any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ended_with: Vec<String>,
