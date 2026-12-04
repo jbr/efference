@@ -39,6 +39,12 @@ impl Replies {
 /// A client against an upstream answering `replies` in order, as `(status, body)`: an
 /// event stream for a 200, JSON for anything else.
 pub(super) fn scripted(replies: Vec<(u16, &'static str)>) -> (Client, Replies) {
+    scripted_as("claude-sonnet-5-5", replies)
+}
+
+/// [`scripted`] with a caller-chosen model name. Log records naming the model belong
+/// to this scenario alone under it, which matters when a test asserts over records.
+fn scripted_as(model: &str, replies: Vec<(u16, &'static str)>) -> (Client, Replies) {
     let count = replies.len();
     let upstream = ScriptedUpstream::answering(replies.into_iter().map(|(status, body)| {
         if status == 200 {
@@ -49,7 +55,7 @@ pub(super) fn scripted(replies: Vec<(u16, &'static str)>) -> (Client, Replies) {
     }));
     let client = Client::new(
         upstream.endpoint(Provider::Anthropic, "/v1/messages"),
-        "claude-sonnet-5-5",
+        model,
         "sys",
     )
     .with_thinking(ThinkingSupport {
@@ -255,4 +261,84 @@ fn a_request_ends_at_its_last_breakpoint() {
 
     let request = SentRequest::new(vec![current], Vec::new(), ToolChoice::auto());
     assert_eq!(request.through_last_breakpoint(), None);
+}
+/// This scenario's own model name and refusal text, so every record naming them belongs
+/// to it alone: parallel tests in this module script the shared [`REFUSAL`] against the
+/// shared model, and their identical records would otherwise stand in for these.
+const SCOPED_MODEL: &str = "claude-sonnet-5-5-log-severity";
+const SCOPED_MARKER: &str = "log-severity-recovered";
+const SCOPED_REFUSAL: &str = concat!(
+    r#"{"type":"error","error":{"type":"invalid_request_error","#,
+    r#""message":"tool_choice: type \"tool\" and \"any\" are not supported for "#,
+    r#"this model. [log-severity-recovered]"}}"#,
+);
+
+/// The refused attempt and the fallback that cured it are request-level diagnostics
+/// (CLAUDE.md's log-severity rubric): exactly one attempt diagnostic and exactly one
+/// learned-`auto` fallback notice, both at debug, and no record of this scenario above
+/// debug. Scoping is by this scenario's marker ([`SCOPED_MODEL`]/[`SCOPED_REFUSAL`]),
+/// which names the record on the attempt line (through the refusal detail) and on the
+/// fallback notice (through the model and the rendered refusal).
+#[tokio::test]
+async fn a_refused_forced_choice_that_recovers_logs_exactly_one_debug_notice() {
+    let cap = crate::platform::testing::capture();
+    let (client, server) = scripted_as(SCOPED_MODEL, vec![(400, SCOPED_REFUSAL), (200, STREAM)]);
+    let turns = [WireTurn::text("is this safe?")];
+    client
+        .complete(&turns, &[], ToolChoice::force("spot"), |_| {})
+        .await
+        .unwrap();
+    server.bodies();
+
+    let scoped: Vec<_> = cap
+        .records()
+        .into_iter()
+        .filter(|r| r.message.contains(SCOPED_MARKER))
+        .collect();
+    // The notice quotes the attempt's message inside it, so the attempt line is the
+    // record that *starts* with the diagnostic, not merely one containing it.
+    let attempts: Vec<_> = scoped
+        .iter()
+        .filter(|r| r.message.starts_with("upstream API returned"))
+        .collect();
+    assert_eq!(
+        attempts.len(),
+        1,
+        "the refused attempt is diagnosed once: {scoped:?}"
+    );
+    assert_eq!(attempts[0].level, log::Level::Debug, "{:?}", attempts[0]);
+    let notices: Vec<_> = scoped
+        .iter()
+        .filter(|r| r.message.contains("refused a forced tool_choice"))
+        .collect();
+    assert_eq!(
+        notices.len(),
+        1,
+        "the learned fallback is noticed exactly once: {scoped:?}"
+    );
+    assert_eq!(notices[0].level, log::Level::Debug, "{:?}", notices[0]);
+    for record in &scoped {
+        assert_eq!(
+            record.level,
+            log::Level::Debug,
+            "a record of this scenario sits above debug: {record:?}"
+        );
+    }
+}
+
+/// The outcome of a terminal rejection is the returned [`Error`], carrying the original
+/// refusal: the retry's own failure does not replace the refusal being decided about,
+/// and the outcome is carried by this value rather than a log (CLAUDE.md's log-severity
+/// rubric puts outcome reporting above the transport, at the agent's boundary).
+#[tokio::test]
+async fn a_terminal_rejection_surfaces_as_the_returned_error() {
+    let other =
+        r#"{"type":"error","error":{"type":"invalid_request_error","message":"something else"}}"#;
+    let (client, _server) = scripted(vec![(400, REFUSAL), (400, other)]);
+    let turns = [WireTurn::text("is this safe?")];
+    let error = client
+        .complete(&turns, &[], ToolChoice::force("spot"), |_| {})
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("not supported"), "{error}");
 }

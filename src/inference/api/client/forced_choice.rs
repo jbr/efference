@@ -89,7 +89,7 @@ impl Client {
             .await
         {
             Ok(completion) => {
-                log::warn!(
+                log::debug!(
                     "{} refused a forced tool_choice ({refusal}); this client sends `auto` \
                      with an instruction from here on",
                     self.model

@@ -733,13 +733,15 @@ impl Client {
 
     /// The [`Error`] for an open failure [`Self::sse_open_failure`] took apart:
     /// the status and body on a non-2xx, the transport's own text otherwise. Logged
-    /// at `error` so the daemon's log preserves it even though it also propagates.
+    /// at `debug`: an unsuccessful attempt is a diagnostic of the attempt, and the
+    /// failure it leaves is reported where the outcome is known — the error
+    /// propagates to the caller, which reports a terminal one.
     fn open_error(status: Option<Status>, detail: &str) -> Error {
         let message = match status {
             Some(status) => format!("upstream API returned {status}: {detail}"),
             None => format!("upstream SSE request failed: {detail}"),
         };
-        log::error!("{message}");
+        log::debug!("{message}");
         Box::new(OpenError::new(status.map(|s| s as u16), message, detail))
     }
 }

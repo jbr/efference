@@ -502,3 +502,65 @@ fn an_attributed_cache_miss_round_trips_through_the_usage_line() {
     assert_eq!(unknown.reason, CacheMissReason::Other);
     assert_eq!(unknown.cache_missed_input_tokens, Some(7));
 }
+
+/// A generation lookup that keeps failing exhausts its backoff schedule with nothing
+/// priced: the request counts `unpriced` — the session total stays a marked undercount
+/// (the web client prefixes it `~`) — and every log line about it is debug-level, the
+/// attempt diagnostics and the exhaustion notice alike. Connections are refused in
+/// process, and the paused clock advances the delay schedule immediately.
+#[tokio::test(start_paused = true)]
+async fn an_exhausted_generation_lookup_counts_the_request_unpriced() {
+    let cap = crate::platform::testing::capture();
+    let (usage_path, _dir) = temp_file("exhausted-lookup-test-usage.jsonl");
+    let (shared, _turns_rx) = Session::in_memory();
+    shared.attach_usage_log(&usage_path);
+    shared.enable_cost_tracking(
+        crate::inference::testing::refusing_endpoint(
+            crate::record::log::Provider::OpenRouter,
+            "/api/v1/generation",
+        )
+        .with_auth_value("Bearer test".into()),
+    );
+    let request = RequestUsage::new(Usage::default()).with_id("gen-exhausted");
+    shared.record_request(RequestOrigin::Turn, request);
+
+    // The spawned fetch sleeps across the whole delay schedule; each sleep lets the
+    // paused clock advance past whatever remains of it.
+    for _ in 0..20 {
+        if shared.cost_for_test().lock().unwrap().unpriced == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
+    {
+        let cell = shared.cost_for_test().lock().unwrap();
+        assert_eq!(cell.unpriced, 1, "the exhausted lookup counts unpriced");
+        assert_eq!(cell.total_usd, 0.0);
+    }
+    // Every record naming the generation sits at debug or below; the exhaustion
+    // notice itself must be debug specifically. Below the notice, the per-attempt
+    // diagnostics are debug and the transport traces each refused GET, which the
+    // rubric places at trace by design.
+    let mut notices = 0;
+    for r in cap.records() {
+        if !r.message.contains("gen-exhausted") {
+            continue;
+        }
+        if r.message
+            .contains("could not price generation gen-exhausted")
+        {
+            assert_eq!(
+                r.level,
+                log::Level::Debug,
+                "the exhaustion notice is a debug-level diagnostic: {r:?}"
+            );
+            notices += 1;
+        } else {
+            assert!(
+                matches!(r.level, log::Level::Trace | log::Level::Debug),
+                "a severe log carries the exhausted lookup: {r:?}"
+            );
+        }
+    }
+    assert_eq!(notices, 1, "the exhaustion notice appears exactly once");
+}

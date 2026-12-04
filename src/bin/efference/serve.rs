@@ -395,7 +395,10 @@ pub(crate) async fn host(flags: HostFlags, bind: Option<String>) -> CliResult {
     // operational failures (`warn`, `error`), and nothing else. Per-session
     // detail — the boot report, turn-loop chatter, keepalive, model prose —
     // logs at `debug`; `RUST_LOG=efference=debug` brings it back. No direct
-    // prints outside the interactive MCP authorization prompt.
+    // prints outside the interactive MCP authorization prompt. The severity rubric
+    // is defined in CLAUDE.md ("Log at the level that matches the
+    // outcome"): an unsuccessful attempt belongs below what stderr shows by
+    // default, and the failure it leaves is logged where its outcome is known.
     let _ = env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("warn,efference=info"),
     )

@@ -564,7 +564,7 @@ impl Session {
                 }
             }
             cost.lock().unwrap().unpriced += 1;
-            log::warn!("could not price generation {id}; the session cost undercounts");
+            log::debug!("could not price generation {id}; the session cost undercounts");
         });
     }
 
