@@ -99,8 +99,11 @@ separate Change action.
 
 `ui/NewSessionSettings.tsx` presents main model, effort, spotter model, triage
 model, and worktree. Model controls open the role-specific selection page.
-An explicit override has a **Reset** action. Clearing a separate triage selection
-returns it to inheritance; the resolved shared state reads **Same as main model**.
+An explicit override has a **Reset** action. The triage row also offers
+**Same as main**, which records an explicit shared choice: it sends
+`triage: {mode: "shared"}` and overrides a configured separate default.
+Inheritance is the absence of that override; clearing any triage selection
+returns to it. Either way the resolved shared state reads **Same as main model**.
 
 The worktree toggle starts the session in its own checkout and branch at
 `.efference/worktrees/<id>` (docs/worktrees.md). On it sends `worktree: true`
@@ -116,10 +119,20 @@ Effort is a discrete choice strip over low, medium, high, xhigh, and max.
 Model controls display the effective selection; preview values never become
 explicit overrides merely because they were shown.
 
-`ui/sessionForm.ts` converts the draft into one `SessionRequest` for both
-`QUERY /sessions` and `POST /sessions`. The browser omits `env`; the host prepares
-it through the user-wide environment hook or its own environment
-([env.md](env.md)). The form does not show which hook is running.
+Creation also sends `pins`: the effective main, spotter, and triage identities
+the preview showed for the roles the operator left untouched, so the launch
+uses what the form displayed even if the learned rankings moved in between.
+A touched role is sent as its own explicit selection and is not pinned. A pin
+validates like an explicit choice — a stale connection fails the creation
+rather than falling back — and its provenance is not an explicit pick. Pins are
+create-only; a preview never carries them. The form refuses **Start session**
+while its current draft is unresolved, so a launch cannot pin an obsolete
+snapshot.
+
+`ui/sessionForm.ts` converts the draft into the base `SessionRequest` that
+`QUERY /sessions` and `POST /sessions` share; creation adds `pins`. The browser
+omits `env`; the host prepares it through the user-wide environment hook or its
+own environment ([env.md](env.md)). The form does not show which hook is running.
 
 Preview requests follow committed changes, not individual keystrokes. A request counter associates each reply or failure with the draft
 it describes and ignores stale answers. Field issues appear beside their

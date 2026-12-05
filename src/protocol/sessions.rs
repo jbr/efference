@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::inference::{ResumeSwitch, SessionOptions};
+use crate::inference::{PreviewPins, ResumeSwitch, SessionOptions};
 use crate::protocol::inventory::InventoryRow;
 
 /// Body of `POST /sessions` (docs/control-api.md): a `SessionRequest` as a
@@ -48,6 +48,14 @@ pub struct CreateSession {
     /// the two routes cannot drift and a new option is one field in one place.
     #[serde(flatten)]
     pub options: SessionOptions,
+    /// The effective role choices a `QUERY /sessions` preview reported, so the
+    /// launch uses what a form displayed even if the learned rankings moved in
+    /// between. Create-only and separate from `options`: an explicit selection
+    /// wins role by role, and a pinned identity that no longer validates fails
+    /// the creation instead of falling back.
+    // (docs/control-api.md) The preview-and-create flow that supplies it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pins: Option<PreviewPins>,
     #[serde(default)]
     pub upstream: Vec<String>,
     #[serde(default)]
@@ -85,6 +93,7 @@ impl CreateSession {
             cwd,
             config: None,
             options: SessionOptions::default(),
+            pins: None,
             upstream: Vec::new(),
             autonomous: false,
             reauth: Vec::new(),

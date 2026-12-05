@@ -1,6 +1,11 @@
 use super::*;
 use crate::clients::tui::{TuiEvent, harness::Screenplay, state::UiMode};
-use crate::inference::SessionOptions;
+use crate::config::user_config::ModelSelection;
+use crate::inference::{
+    Effective, EffectiveOptions, EffectiveTriage, ResolvedOptions, SelectionSource, SessionOptions,
+    TriageChoice,
+};
+use crate::record::log::Provider;
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 
 mod fixtures;
@@ -23,12 +28,24 @@ fn an_untouched_draft_resolves_from_the_hosts_defaults() {
             .map(|s| (s.connection.as_str(), s.model.as_str())),
         Some(("work", "claude-sonnet-4-5"))
     );
-    // Nothing was edited, so creation sends no overrides at all: the host
-    // resolves the same defaults again (docs/control-api.md).
+    // Nothing was edited, so creation sends no overrides; it pins the main and
+    // shared triage the preview showed (docs/control-api.md).
+    let pins = form
+        .draft
+        .preview_pins(form.resolved.as_ref().expect("a preview landed"))
+        .expect("the untouched roles are pinned");
+    assert_eq!(
+        pins.main
+            .as_ref()
+            .map(|pin| (pin.connection.as_str(), pin.model.as_str())),
+        Some(("work", "claude-sonnet-4-5"))
+    );
+    assert_eq!(pins.triage, Some(crate::inference::TriagePin::Shared));
     assert_eq!(
         key(&mut form, KeyCode::Enter),
         Action::Create {
             options: SessionOptions::default(),
+            pins: Some(pins),
             worktree: false,
         }
     );
@@ -85,7 +102,7 @@ fn a_native_id_with_a_slash_keeps_its_connection_separate() {
     );
     assert_eq!(
         form.draft.to_options().triage,
-        Some(crate::inference::TriageChoice::Separate {
+        Some(TriageChoice::Separate {
             connection: Some("work".into()),
             model: "vendor/new-model".into(),
             auto_choice: false,
@@ -135,10 +152,14 @@ fn the_worktree_toggle_flips_and_rides_in_the_creation() {
     press(&mut form, KeyCode::Enter);
     assert!(form.draft.worktree);
     form.selected = 0;
+    let pins = form
+        .draft
+        .preview_pins(form.resolved.as_ref().expect("a preview landed"));
     assert_eq!(
         key(&mut form, KeyCode::Enter),
         Action::Create {
             options: SessionOptions::default(),
+            pins,
             worktree: true,
         }
     );
@@ -161,7 +182,7 @@ fn the_worktree_row_is_absent_where_the_preview_says_it_cannot_start() {
 
     let mut answer = resolve(&SessionOptions::default());
     answer.worktree = false;
-    form.pending = Some(SessionOptions::default());
+    form.pending = vec![SessionOptions::default()];
     assert_eq!(form.preview_returned(Ok(answer)), Action::Continue);
     assert_eq!(form.rows(), 5);
     assert!(!form.draft.worktree, "the draft's knob is cleared");
@@ -173,10 +194,14 @@ fn the_worktree_row_is_absent_where_the_preview_says_it_cannot_start() {
     }
     assert_eq!(form.selected, 4, "the cursor cannot reach a sixth row");
     form.selected = 0;
+    let pins = form
+        .draft
+        .preview_pins(form.resolved.as_ref().expect("a preview landed"));
     assert_eq!(
         key(&mut form, KeyCode::Enter),
         Action::Create {
             options: SessionOptions::default(),
+            pins,
             worktree: false,
         }
     );
@@ -235,7 +260,12 @@ fn failed_creation_preserves_every_edit() {
     assert_eq!(form.page, Page::Form);
     let draft = form.draft.clone();
     press(&mut form, KeyCode::Up);
-    let Action::Create { options, worktree } = key(&mut form, KeyCode::Enter) else {
+    let Action::Create {
+        options,
+        pins,
+        worktree,
+    } = key(&mut form, KeyCode::Enter)
+    else {
         panic!("a resolved draft starts creating")
     };
     assert!(form.creating);
@@ -246,7 +276,11 @@ fn failed_creation_preserves_every_edit() {
     // The same draft is still what a retry would send.
     assert_eq!(
         key(&mut form, KeyCode::Enter),
-        Action::Create { options, worktree }
+        Action::Create {
+            options,
+            pins,
+            worktree,
+        }
     );
 }
 
@@ -483,4 +517,201 @@ fn the_picker_query_takes_the_composer_editing_binds() {
     ctrl(&mut form, 'b');
     ctrl(&mut form, 'd');
     assert!(matches!(&form.page, Page::Picker { query, .. } if query.text() == "7"));
+}
+
+/// "Same as main" is an explicit override, distinct from leaving triage
+/// untouched: the former sends the shared mode and is never a pin, while the
+/// latter is omitted and pinned as the shared outcome the preview showed.
+#[test]
+fn same_as_main_is_an_explicit_override_distinct_from_omission() {
+    let mut form = form();
+    assert_eq!(form.draft.to_options().triage, None);
+    assert_eq!(
+        form.draft
+            .preview_pins(form.resolved.as_ref().unwrap())
+            .and_then(|pins| pins.triage),
+        Some(crate::inference::TriagePin::Shared)
+    );
+
+    open_picker(&mut form, Role::Triage);
+    // The triage root's first row is the explicit shared choice.
+    press(&mut form, KeyCode::Enter);
+    assert_eq!(form.draft.triage, TriageDraft::Shared);
+    assert_eq!(form.draft.to_options().triage, Some(TriageChoice::Shared));
+    // It is a request, not a pin; the untouched main still is one.
+    let pins = form
+        .draft
+        .preview_pins(form.resolved.as_ref().expect("a preview landed"));
+    assert!(pins.as_ref().is_none_or(|pins| pins.triage.is_none()));
+    assert!(pins.as_ref().and_then(|pins| pins.main.as_ref()).is_some());
+
+    // `r` returns the row to omission, so the two states remain distinct.
+    form.selected = 4;
+    press(&mut form, KeyCode::Char('r'));
+    assert_eq!(form.draft.triage, TriageDraft::Inherit);
+}
+
+/// Editing main refreshes the untouched suggestions without rewriting the
+/// edit, and the launch pins the refreshed values rather than re-resolving.
+#[test]
+fn a_main_edit_refreshes_untouched_pins_and_keeps_the_edit() {
+    let mut form = form();
+    open_picker(&mut form, Role::Main);
+    type_str(&mut form, "lab");
+    press(&mut form, KeyCode::Enter);
+    press(&mut form, KeyCode::Down);
+    let Action::Preview(request) = key(&mut form, KeyCode::Enter) else {
+        panic!("committing a main pick previews");
+    };
+    let edited = form.draft.main.clone().expect("the pick is in the draft");
+    assert_eq!(
+        request.connection.as_deref(),
+        Some(edited.connection.as_str())
+    );
+    assert_eq!(request.model.as_deref(), Some(edited.model.as_str()));
+
+    // The reply for the edited draft: main is the request, the untouched
+    // spotter and triage refresh around it.
+    let refreshed = ResolvedOptions {
+        effective: EffectiveOptions {
+            main: Effective {
+                value: Some(ModelSelection {
+                    connection: edited.connection.clone(),
+                    provider: Provider::OpenAI,
+                    model: edited.model.clone(),
+                }),
+                source: Some(SelectionSource::Request),
+            },
+            spotter: Effective {
+                value: Some(ModelSelection {
+                    connection: "lab".into(),
+                    provider: Provider::OpenAI,
+                    model: "gpt-5.6-mini".into(),
+                }),
+                source: Some(SelectionSource::MainProvider),
+            },
+            triage: Effective {
+                value: Some(EffectiveTriage::Shared),
+                source: Some(SelectionSource::SharedMain),
+            },
+            effort: Effective {
+                value: None,
+                source: Some(SelectionSource::ProviderDefault),
+            },
+        },
+        issues: Vec::new(),
+        worktree: true,
+        cwd: None,
+    };
+    assert_eq!(form.preview_returned(Ok(refreshed)), Action::Continue);
+
+    // The reply never rewrites the draft; the untouched suggestion did move.
+    assert_eq!(form.draft.main.as_ref(), Some(&edited));
+    assert_eq!(
+        form.resolved
+            .as_ref()
+            .unwrap()
+            .effective
+            .spotter
+            .value
+            .as_ref()
+            .map(|selection| selection.model.as_str()),
+        Some("gpt-5.6-mini")
+    );
+
+    form.selected = 0;
+    let Action::Create { options, pins, .. } = key(&mut form, KeyCode::Enter) else {
+        panic!("the edited draft starts creating")
+    };
+    assert_eq!(options.connection.as_deref(), Some("lab"));
+    assert_eq!(options.model.as_deref(), Some(edited.model.as_str()));
+    let pins = pins.expect("the untouched roles are pinned");
+    assert!(pins.main.is_none(), "an edited main is not a pin");
+    assert_eq!(
+        pins.spotter
+            .as_ref()
+            .map(|pin| (pin.connection.as_str(), pin.model.as_str())),
+        Some(("lab", "gpt-5.6-mini"))
+    );
+    assert_eq!(pins.triage, Some(crate::inference::TriagePin::Shared));
+}
+
+/// A launch is refused while a preview is outstanding, and a reply for an older
+/// draft cannot become the snapshot the launch pins.
+#[test]
+fn a_pending_preview_refuses_start_and_a_stale_reply_is_not_pinned() {
+    let mut form = form();
+    form.selected = 1;
+    let Action::Preview(_sent) = key(&mut form, KeyCode::Char('r')) else {
+        panic!("resetting a field previews");
+    };
+    form.selected = 0;
+    assert_eq!(key(&mut form, KeyCode::Enter), Action::Continue);
+    assert_eq!(
+        form.note.as_deref(),
+        Some("waiting for the host to resolve this draft…")
+    );
+
+    // The draft moves on before the reset's reply lands. The reply describes
+    // the older draft, so the current draft is re-requested instead.
+    form.draft.effort = Some("high".into());
+    let stale = resolve(&SessionOptions::default());
+    match form.preview_returned(Ok(stale)) {
+        Action::Preview(options) => assert_eq!(options.effort.as_deref(), Some("high")),
+        other => panic!("expected a re-request, got {other:?}"),
+    }
+    // Still refused: the outstanding reply is the current draft's.
+    assert_eq!(key(&mut form, KeyCode::Enter), Action::Continue);
+
+    // Its answer is what a launch then sends.
+    let current = resolve(&SessionOptions {
+        effort: Some("high".into()),
+        ..SessionOptions::default()
+    });
+    assert_eq!(form.preview_returned(Ok(current)), Action::Continue);
+    let Action::Create { options, .. } = key(&mut form, KeyCode::Enter) else {
+        panic!("the resolved draft starts creating")
+    };
+    assert_eq!(options.effort.as_deref(), Some("high"));
+}
+
+/// The container's launch command carries the pins the preview showed, so the
+/// host does not resolve a fresh (possibly changed) history at creation.
+#[test]
+fn the_launch_command_carries_the_pins_the_preview_showed() {
+    let mut play = Screenplay::new(100, 30);
+    play.state.open_sessions();
+    play.event(TuiEvent::Sessions(Ok(Vec::new())));
+    while play.took_host_cmd().is_some() {}
+    play.route_key(KeyCode::Char('n'), KeyModifiers::NONE);
+    assert!(matches!(
+        play.took_host_cmd(),
+        Some(crate::clients::tui::HostCmd::NewSession)
+    ));
+    play.event(TuiEvent::NewSession(Ok(context())));
+    let options = match play.took_host_cmd() {
+        Some(crate::clients::tui::HostCmd::Preview(options)) => options,
+        other => panic!("expected a preview request, got {other:?}"),
+    };
+    play.event(TuiEvent::Preview(Ok(resolve(&options))));
+    play.route_key(KeyCode::Enter, KeyModifiers::NONE);
+    match play.took_host_cmd() {
+        Some(crate::clients::tui::HostCmd::Create {
+            options,
+            pins,
+            worktree,
+        }) => {
+            assert_eq!(options, SessionOptions::default());
+            assert!(!worktree);
+            let pins = pins.expect("the untouched roles are pinned");
+            assert_eq!(
+                pins.main
+                    .as_ref()
+                    .map(|pin| (pin.connection.as_str(), pin.model.as_str())),
+                Some(("work", "claude-sonnet-4-5"))
+            );
+            assert_eq!(pins.triage, Some(crate::inference::TriagePin::Shared));
+        }
+        other => panic!("expected a creation, got {other:?}"),
+    }
 }

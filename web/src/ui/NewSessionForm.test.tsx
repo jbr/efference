@@ -8,7 +8,11 @@ import {
   forgetProject,
   previewSession,
 } from "../api/sessionForm.ts";
-import type { ProjectEntry, ResolvedOptions } from "../api/types.ts";
+import type {
+  ModelSelection,
+  ProjectEntry,
+  ResolvedOptions,
+} from "../api/types.ts";
 import { NewSessionForm } from "./NewSessionForm.tsx";
 import { emptyDraft } from "./sessionForm.ts";
 
@@ -312,6 +316,340 @@ const previewAnswer = (worktree = true): ResolvedOptions => ({
   },
   issues: [],
   worktree,
+});
+
+const pick = (connection: string, model: string): ModelSelection => ({
+  connection,
+  model,
+  provider: "openai",
+});
+
+/** A preview answer with the named effective fields filled in. */
+const shown = (
+  over: Partial<ResolvedOptions["effective"]> = {},
+): ResolvedOptions => ({
+  ...previewAnswer(),
+  effective: { ...previewAnswer().effective, ...over },
+});
+
+const startButton = () =>
+  host.querySelector<HTMLButtonElement>(".new-session-foot .primary")!;
+
+/** A launched page navigates by base, which reads the scroll position. */
+const launchable = () =>
+  Object.defineProperty(window, "scrollTo", {
+    value: () => {},
+    configurable: true,
+  });
+
+test("an untouched launch pins the effective roles the preview showed", async () => {
+  launchable();
+  vi.mocked(previewSession).mockResolvedValue(
+    shown({
+      main: { source: "history", value: pick("brain", "gpt-5.6") },
+      spotter: { source: "history", value: pick("brain", "gpt-5.6-mini") },
+      triage: { source: "shared_main", value: { mode: "shared" } },
+    }),
+  );
+  vi.mocked(createSession).mockResolvedValue({ id: "quiet-fox" });
+
+  await render({ draft: emptyDraft(alpha.cwd), page: "settings" });
+  await act(async () => {});
+  expect(host.textContent).toContain("brain/gpt-5.6");
+  expect(host.textContent).toContain("brain/gpt-5.6-mini");
+  expect(host.textContent).toContain("Same as main model");
+
+  await click(startButton());
+  // The preview body carries the overrides alone; only creation pins.
+  expect(previewSession).toHaveBeenLastCalledWith({ cwd: alpha.cwd });
+  expect(createSession).toHaveBeenCalledWith({
+    cwd: alpha.cwd,
+    pins: {
+      main: { connection: "brain", model: "gpt-5.6" },
+      spotter: { connection: "brain", model: "gpt-5.6-mini" },
+      triage: { mode: "shared" },
+    },
+  });
+});
+
+test("a main edit refreshes untouched roles and launches with the edit plus their shown pins", async () => {
+  launchable();
+  vi.mocked(previewSession)
+    .mockResolvedValueOnce(
+      shown({
+        main: { source: "history", value: pick("brain", "gpt-5.6") },
+        spotter: { source: "history", value: pick("brain", "gpt-5.6-mini") },
+        triage: { source: "shared_main", value: { mode: "shared" } },
+      }),
+    )
+    .mockResolvedValueOnce(
+      shown({
+        main: { source: "request", value: pick("brain", "gpt-5.6") },
+        spotter: {
+          source: "main_provider",
+          value: pick("brain", "gpt-5.7-mini"),
+        },
+        triage: { source: "shared_main", value: { mode: "shared" } },
+      }),
+    );
+  vi.mocked(createSession).mockResolvedValue({ id: "quiet-fox" });
+  const untouched = emptyDraft(alpha.cwd);
+  await render({ draft: untouched, page: "settings" });
+  await act(async () => {});
+  expect(host.textContent).toContain("gpt-5.6-mini");
+
+  const edited = {
+    ...untouched,
+    main: { connection: "brain", model: "gpt-5.6" },
+  };
+  const refreshed = await render({ draft: edited, page: "settings" });
+  await act(async () => {});
+  // The edit is what went to the preview, and the untouched spotter moved on.
+  expect(previewSession).toHaveBeenLastCalledWith({
+    cwd: alpha.cwd,
+    connection: "brain",
+    model: "gpt-5.6",
+  });
+  expect(host.textContent).toContain("gpt-5.7-mini");
+  // The reply never rewrites the draft, so the edit still stands.
+  expect(refreshed.onDraft).not.toHaveBeenCalled();
+  expect(
+    host.querySelector('button[aria-label="Reset Main model"]'),
+  ).not.toBeNull();
+
+  await click(startButton());
+  expect(createSession).toHaveBeenCalledWith({
+    cwd: alpha.cwd,
+    connection: "brain",
+    model: "gpt-5.6",
+    pins: {
+      spotter: { connection: "brain", model: "gpt-5.7-mini" },
+      triage: { mode: "shared" },
+    },
+  });
+});
+
+test("changing location and config refreshes the shown suggestions while an edit stands, and launches with it", async () => {
+  launchable();
+  const configured: ProjectEntry = {
+    ...entry("/work/gamma"),
+    config: "team.toml",
+    config_key: "team",
+  };
+  vi.mocked(fetchProjects).mockResolvedValue({
+    projects: [alpha, beta, configured],
+  });
+  vi.mocked(previewSession)
+    .mockResolvedValueOnce(
+      shown({
+        main: { source: "request", value: pick("brain", "gpt-5.6") },
+        spotter: { source: "history", value: pick("brain", "gpt-5.6-mini") },
+        triage: { source: "request", value: { mode: "shared" } },
+      }),
+    )
+    .mockResolvedValueOnce(
+      shown({
+        main: { source: "request", value: pick("brain", "gpt-5.6") },
+        spotter: {
+          source: "main_provider",
+          value: pick("brain", "gpt-5.8-mini"),
+        },
+        triage: { source: "request", value: { mode: "shared" } },
+      }),
+    );
+  vi.mocked(createSession).mockResolvedValue({ id: "quiet-fox" });
+
+  // An existing model edit and an explicit "Same as main" triage edit.
+  const edited = {
+    ...emptyDraft(alpha.cwd),
+    main: { connection: "brain", model: "gpt-5.6" },
+    triage: { mode: "shared" as const },
+  };
+  const props = await render({ draft: edited, page: "location" });
+  await act(async () => {});
+  expect(previewSession).toHaveBeenLastCalledWith({
+    cwd: alpha.cwd,
+    connection: "brain",
+    model: "gpt-5.6",
+    triage: { mode: "shared" },
+  });
+
+  // Choosing another remembered location carries that row's configuration;
+  // the location edit keeps the settings chosen beside it.
+  const recent = [...host.querySelectorAll<HTMLElement>(".location")].find(
+    (row) => row.textContent?.includes("gamma"),
+  )!;
+  await click(recent.querySelector<HTMLElement>(".location-pick")!);
+  expect(props.onDraft).toHaveBeenCalledWith({
+    cwd: "/work/gamma",
+    config: "team.toml",
+    main: { connection: "brain", model: "gpt-5.6" },
+    spotter: null,
+    triage: { mode: "shared" },
+    effort: null,
+    worktree: false,
+  });
+  expect(props.onNavigate).toHaveBeenCalledWith("settings");
+
+  // The parent applies that location change; the next preview refreshes the
+  // untouched spotter, while the edits are still what the draft sends.
+  const applied = { ...edited, cwd: "/work/gamma", config: "team.toml" };
+  await render({ draft: applied, page: "settings" });
+  await act(async () => {});
+  expect(previewSession).toHaveBeenLastCalledWith({
+    cwd: "/work/gamma",
+    config: "team.toml",
+    connection: "brain",
+    model: "gpt-5.6",
+    triage: { mode: "shared" },
+  });
+  expect(host.textContent).toContain("brain/gpt-5.6");
+  expect(host.textContent).toContain("gpt-5.8-mini");
+  expect(
+    host.querySelector('button[aria-label="Reset Main model"]'),
+  ).not.toBeNull();
+  expect(
+    host.querySelector('button[aria-label="Reset Triage model"]'),
+  ).not.toBeNull();
+
+  await click(startButton());
+  // The preview body never carries the shown values; only creation pins the
+  // untouched spotter, and the two edits travel as their own request fields.
+  expect(previewSession).toHaveBeenLastCalledWith({
+    cwd: "/work/gamma",
+    config: "team.toml",
+    connection: "brain",
+    model: "gpt-5.6",
+    triage: { mode: "shared" },
+  });
+  expect(createSession).toHaveBeenCalledWith({
+    cwd: "/work/gamma",
+    config: "team.toml",
+    connection: "brain",
+    model: "gpt-5.6",
+    triage: { mode: "shared" },
+    pins: { spotter: { connection: "brain", model: "gpt-5.8-mini" } },
+  });
+});
+
+test("Same as main is an explicit override and launches without a triage pin", async () => {
+  launchable();
+  vi.mocked(previewSession)
+    .mockResolvedValueOnce(
+      shown({
+        main: { source: "history", value: pick("brain", "gpt-5.6") },
+        spotter: { source: "history", value: pick("brain", "gpt-5.6-mini") },
+        triage: {
+          source: "provider_default",
+          value: {
+            mode: "separate",
+            connection: "brain",
+            model: "gpt-5.6-terra",
+            auto_choice: true,
+            provider: "openai",
+          },
+        },
+      }),
+    )
+    .mockResolvedValueOnce(
+      shown({
+        main: { source: "history", value: pick("brain", "gpt-5.6") },
+        spotter: { source: "history", value: pick("brain", "gpt-5.6-mini") },
+        triage: { source: "request", value: { mode: "shared" } },
+      }),
+    );
+  vi.mocked(createSession).mockResolvedValue({ id: "quiet-fox" });
+  const untouched = emptyDraft(alpha.cwd);
+  const props = await render({ draft: untouched, page: "settings" });
+  await act(async () => {});
+  expect(host.textContent).toContain("brain/gpt-5.6-terra");
+
+  const share = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Same as main",
+  )!;
+  await click(share);
+  expect(props.onDraft).toHaveBeenCalledWith({
+    ...untouched,
+    triage: { mode: "shared" },
+  });
+
+  // The parent applies the edit, and the next preview resolves it as a request.
+  const explicit = { ...untouched, triage: { mode: "shared" as const } };
+  await render({ draft: explicit, page: "settings" });
+  await act(async () => {});
+  expect(
+    host.querySelector('button[aria-label="Reset Triage model"]'),
+  ).not.toBeNull();
+  expect(host.textContent).toContain("Same as main model");
+
+  await click(startButton());
+  expect(createSession).toHaveBeenCalledWith({
+    cwd: alpha.cwd,
+    triage: { mode: "shared" },
+    pins: {
+      main: { connection: "brain", model: "gpt-5.6" },
+      spotter: { connection: "brain", model: "gpt-5.6-mini" },
+    },
+  });
+});
+
+test("a launch refuses a pending preview, and a late reply cannot replace the shown pins", async () => {
+  launchable();
+  let first!: (answer: ResolvedOptions) => void;
+  let second!: (answer: ResolvedOptions) => void;
+  vi.mocked(previewSession)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          first = resolve;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          second = resolve;
+        }),
+    );
+  vi.mocked(createSession).mockResolvedValue({ id: "quiet-fox" });
+
+  const untouched = emptyDraft(alpha.cwd);
+  await render({ draft: untouched, page: "settings" });
+  expect(startButton().disabled).toBe(true);
+  await click(startButton());
+  expect(createSession).not.toHaveBeenCalled();
+
+  // A committed edit moves the draft on while its reply is still pending.
+  const edited = { ...untouched, effort: "high" };
+  await render({ draft: edited, page: "settings" });
+  await act(async () => {});
+  expect(previewSession).toHaveBeenCalledTimes(2);
+  expect(startButton().disabled).toBe(true);
+  await click(startButton());
+  expect(createSession).not.toHaveBeenCalled();
+
+  const current = shown({
+    main: { source: "history", value: pick("brain", "gpt-5.6") },
+  });
+  await act(async () => second(current));
+  expect(host.textContent).toContain("brain/gpt-5.6");
+  expect(startButton().disabled).toBe(false);
+
+  // The first reply lands after the draft moved on: it is dropped, so the
+  // launch still pins what is on screen.
+  await act(async () =>
+    first(
+      shown({ main: { source: "history", value: pick("brain", "gpt-5.9") } }),
+    ),
+  );
+  expect(host.textContent).toContain("brain/gpt-5.6");
+  expect(host.textContent).not.toContain("gpt-5.9");
+
+  await click(startButton());
+  expect(createSession).toHaveBeenCalledWith({
+    cwd: alpha.cwd,
+    effort: "high",
+    pins: { main: { connection: "brain", model: "gpt-5.6" } },
+  });
 });
 
 test("only the current preview can match a typed home path to a remembered location", async () => {

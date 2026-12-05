@@ -65,12 +65,18 @@ fn the_root_shows_recents_then_every_connection_for_main() {
 }
 
 #[test]
-fn the_root_for_spotter_and_triage_is_the_connections_alone() {
-    for role in [Role::Spotter, Role::Triage] {
-        let mut form = form();
-        open_picker(&mut form, role);
-        assert_eq!(ids(&form), ["blank", "lab", "router", "work"], "{role:?}");
-    }
+fn the_role_roots_list_no_main_recents_and_triage_offers_same_as_main() {
+    let mut form = form();
+    open_picker(&mut form, Role::Spotter);
+    assert_eq!(ids(&form), ["blank", "lab", "router", "work"]);
+
+    // Triage adds the explicit same-as-main row ahead of the connections.
+    let mut form = self::form();
+    open_picker(&mut form, Role::Triage);
+    assert_eq!(
+        ids(&form),
+        ["same as main", "blank", "lab", "router", "work"]
+    );
 }
 
 #[test]

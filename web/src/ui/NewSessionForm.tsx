@@ -1,5 +1,6 @@
 // Routed launch pages (docs/web-session-creation.md). The list owns the draft;
-// preview and creation both consume its raw overrides.
+// preview consumes its raw overrides, and creation consumes them plus the pins
+// of the effective roles the last preview showed.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../api/http.ts";
 import {
@@ -16,6 +17,7 @@ import {
   type Answered,
   type Draft,
   canStart,
+  creationRequest,
   draftFor,
   emptyDraft,
   locationFor,
@@ -237,13 +239,27 @@ export function NewSessionForm({
   }
 
   async function start() {
-    if (draft === null || creating) return;
+    // A launch pins the effective roles this form displayed, so it needs the
+    // reply for the draft on screen: mid-resolve there is no snapshot to pin,
+    // and an older reply describes a draft the operator is no longer looking
+    // at. The button is already disabled in both cases; this keeps a stale
+    // snapshot out of the creation body.
+    if (
+      draft === null ||
+      creating ||
+      answered === null ||
+      answered.request !== request ||
+      answered.draft !== draft
+    )
+      return;
     setElapsed(0);
     setCreating(true);
     setNote(null);
     setRetrying(null);
     try {
-      const created = await createSession(sessionRequest(draft));
+      const created = await createSession(
+        creationRequest(draft, answered.answer),
+      );
       // Kept by the id, so a start that fails can reopen the form on it.
       launchedFrom(created.id, draft);
       // A navigation, like opening a card: the base changes, so the page loads

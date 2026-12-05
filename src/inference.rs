@@ -456,8 +456,8 @@ pub(crate) mod testing;
 pub mod chatgpt;
 pub mod options;
 pub use options::{
-    Effective, EffectiveOptions, EffectiveTriage, Issue, IssueCode, ResolvedOptions,
-    RetiredTemperature, SelectionSource, SessionOptions,
+    Effective, EffectiveOptions, EffectiveTriage, Issue, IssueCode, ModelPin, PreviewPins,
+    ResolvedOptions, RetiredTemperature, SelectionSource, SessionOptions, TriagePin,
 };
 
 mod credential;

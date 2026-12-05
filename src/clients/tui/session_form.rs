@@ -33,7 +33,7 @@ pub(in crate::clients::tui) use draft::{Draft, RoleDraft, TriageDraft};
 
 use crate::clients::client::ConnectionCatalog;
 use crate::clients::tui::inline_list::Line;
-use crate::inference::{ConnectionInventory, ResolvedOptions, SessionOptions};
+use crate::inference::{ConnectionInventory, PreviewPins, ResolvedOptions, SessionOptions};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use matcher::Chip;
 use std::path::PathBuf;
@@ -100,15 +100,19 @@ enum Page {
 pub(super) struct Form {
     context: NewSessionContext,
     draft: Draft,
-    /// The host's last answer about [`draft`](Self::draft). `None` before the
-    /// first preview lands; stale between an edit and its reply, which the
-    /// rendering marks rather than blanking — a blank form on every keystroke
-    /// reads worse than a value one edit behind.
+    /// The host's last accepted answer about [`draft`](Self::draft). `None`
+    /// before the first preview lands; stale between an edit and its reply,
+    /// which the rendering marks rather than blanking — a blank form on every
+    /// keystroke reads worse than a value one edit behind.
     resolved: Option<ResolvedOptions>,
-    /// A preview is out for a draft that has since changed again. The reply to
-    /// the earlier request describes a draft nobody is looking at, so it is
-    /// dropped and the current draft is re-sent (see [`Form::preview`]).
-    pending: Option<SessionOptions>,
+    /// The request [`resolved`](Self::resolved) answered, so a launch can tell
+    /// whether the values on screen describe the current draft.
+    resolved_for: Option<SessionOptions>,
+    /// Preview requests whose replies have not been folded in, oldest first.
+    /// Replies arrive in request order, so the front is the request the next
+    /// reply answers. A reply for a draft the operator has since moved on from
+    /// is dropped and the current draft re-sent.
+    pending: Vec<SessionOptions>,
     selected: usize,
     page: Page,
     /// True from the moment creation is posted until the host answers. Creation
@@ -130,8 +134,13 @@ pub(super) enum Action {
     /// environment, which never enter the UI thread (docs/env.md). `worktree` is
     /// creation-only — the options in `options` are exactly what a preview
     /// resolves, and the host resolves no worktree value (docs/worktrees.md).
+    /// `pins` are the effective identities the current preview showed for the
+    /// roles the draft left untouched, so the launch uses what was on screen
+    /// even if the learned rankings moved in between. They are create-only and
+    /// never become draft overrides (docs/control-api.md).
     Create {
         options: SessionOptions,
+        pins: Option<PreviewPins>,
         worktree: bool,
     },
     /// Read one connection's catalog entry again, awaiting the provider when
@@ -149,7 +158,8 @@ impl Form {
             context,
             draft: Draft::default(),
             resolved: None,
-            pending: None,
+            resolved_for: None,
+            pending: Vec::new(),
             selected: 0,
             page: Page::Form,
             creating: false,
@@ -178,17 +188,27 @@ impl Form {
         self.context.connections = connections;
     }
 
-    /// Fold in a preview reply. Dropped when the draft has moved on since the
-    /// request went out — the answer describes a draft that no longer exists.
+    /// Fold in a preview reply. A reply for a draft that has since moved on is
+    /// dropped, and the current draft is re-sent if it has no request of its
+    /// own outstanding. A successful reply records the request it answered, so
+    /// a launch pins exactly what is on screen; a failed one keeps the last
+    /// answer for display but marks it not current, so a stale snapshot cannot
+    /// be launched.
     pub(crate) fn preview_returned(&mut self, resolved: Result<ResolvedOptions, String>) -> Action {
-        if let Some(superseded) = self.pending.take()
-            && superseded != self.draft.to_options()
-        {
-            return self.preview();
+        let current = self.draft.to_options();
+        // Replies arrive in request order, so the front names the draft this
+        // reply describes.
+        let answered = (!self.pending.is_empty()).then(|| self.pending.remove(0));
+        if answered.as_ref() != Some(&current) {
+            if self.pending.last() != Some(&current) {
+                return self.preview();
+            }
+            return Action::Continue;
         }
         match resolved {
             Ok(resolved) => {
                 self.resolved = Some(resolved);
+                self.resolved_for = Some(current);
                 self.note = None;
                 // A directory that cannot start a worktree takes the row away, and
                 // the draft's knob with it, so creation never sends what the host
@@ -198,7 +218,10 @@ impl Form {
                     self.selected = self.selected.min(self.rows() - 1);
                 }
             }
-            Err(error) => self.note = Some(error),
+            Err(error) => {
+                self.resolved_for = None;
+                self.note = Some(error);
+            }
         }
         Action::Continue
     }
@@ -229,7 +252,7 @@ impl Form {
     /// a reply that arrives after the next edit can be recognized as stale.
     fn preview(&mut self) -> Action {
         let options = self.draft.to_options();
-        self.pending = Some(options.clone());
+        self.pending.push(options.clone());
         Action::Preview(options)
     }
 
@@ -346,32 +369,38 @@ impl Form {
         Action::Continue
     }
 
-    /// Enter on `Start session`. Refused while the host has not answered a
-    /// preview, or has answered with something it would refuse anyway: posting a
-    /// creation the host is known to reject spends a round trip to learn what is
-    /// already on screen.
+    /// Enter on `Start session`. Refused while a preview is in flight, or while
+    /// the last answer does not describe the current draft (there is no
+    /// snapshot to pin), or when the host flagged a field it would refuse
+    /// anyway: posting a creation the host is known to reject spends a round
+    /// trip to learn what is already on screen.
     fn start(&mut self) -> Action {
         if self.creating {
             return Action::Continue;
         }
-        match &self.resolved {
-            None => {
-                self.note = Some("waiting for the host to resolve this draft…".into());
-                Action::Continue
-            }
-            Some(resolved) if !resolved.issues.is_empty() => {
-                self.note =
-                    Some("this draft has unresolved fields — the marked ones need a value.".into());
-                Action::Continue
-            }
-            Some(_) => {
-                self.creating = true;
-                self.note = Some("creating the session…".into());
-                Action::Create {
-                    options: self.draft.to_options(),
-                    worktree: self.draft.worktree,
-                }
-            }
+        let current = self.draft.to_options();
+        let answer = self
+            .resolved
+            .as_ref()
+            .filter(|_| self.resolved_for.as_ref() == Some(&current));
+        // Read the facts that need the answer before mutating the form.
+        let issues = answer.map(|resolved| !resolved.issues.is_empty());
+        let pins = answer.and_then(|resolved| self.draft.preview_pins(resolved));
+        if issues.is_none() || !self.pending.is_empty() {
+            self.note = Some("waiting for the host to resolve this draft…".into());
+            return Action::Continue;
+        }
+        if issues == Some(true) {
+            self.note =
+                Some("this draft has unresolved fields — the marked ones need a value.".into());
+            return Action::Continue;
+        }
+        self.creating = true;
+        self.note = Some("creating the session…".into());
+        Action::Create {
+            options: current,
+            pins,
+            worktree: self.draft.worktree,
         }
     }
 }

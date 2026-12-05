@@ -27,8 +27,16 @@ impl<'a> InteractiveState<'a> {
             Action::Preview(options) => {
                 let _ = self.host_tx.send(HostCmd::Preview(options));
             }
-            Action::Create { options, worktree } => {
-                let _ = self.host_tx.send(HostCmd::Create { options, worktree });
+            Action::Create {
+                options,
+                pins,
+                worktree,
+            } => {
+                let _ = self.host_tx.send(HostCmd::Create {
+                    options,
+                    pins,
+                    worktree,
+                });
             }
             Action::RefreshCatalog {
                 connection,

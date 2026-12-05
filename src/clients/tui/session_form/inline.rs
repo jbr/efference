@@ -113,9 +113,15 @@ fn drive(
 pub(super) fn dispatch(commands: &tokio::sync::mpsc::UnboundedSender<HostCmd>, action: Action) {
     let _ = match action {
         Action::Preview(options) => commands.send(HostCmd::Preview(options)),
-        Action::Create { options, worktree } => {
-            commands.send(HostCmd::Create { options, worktree })
-        }
+        Action::Create {
+            options,
+            pins,
+            worktree,
+        } => commands.send(HostCmd::Create {
+            options,
+            pins,
+            worktree,
+        }),
         Action::RefreshCatalog {
             connection,
             max_age,
@@ -158,9 +164,13 @@ pub fn run() -> io::Result<()> {
     })();
     viewport.close()?;
     match outcome? {
-        Action::Create { options, worktree } => {
+        Action::Create {
+            options,
+            pins,
+            worktree,
+        } => {
             println!(
-                "Accepted (no host attached, so nothing was created): {options:?} · worktree: {worktree}"
+                "Accepted (no host attached, so nothing was created): {options:?} · pins: {pins:?} · worktree: {worktree}"
             );
         }
         _ => println!("Cancelled."),

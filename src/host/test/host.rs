@@ -19,6 +19,8 @@ mod discovery;
 mod files;
 mod island;
 mod model_resource;
+mod observations;
+mod pinning;
 mod preview;
 mod projects;
 mod resume;

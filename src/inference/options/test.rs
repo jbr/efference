@@ -4,6 +4,8 @@
 
 use super::*;
 use crate::config::env_table::EnvSnapshot;
+use crate::config::observations::ranking::Ranking;
+use crate::config::observations::{Observation, ObservationTriage};
 use crate::config::user_config::InferenceConfig;
 use crate::platform::secrets::Secrets;
 use std::path::Path;
@@ -919,4 +921,971 @@ async fn the_borrowed_spotter_default_reads_the_catalog() {
         unheld.effective.spotter.value.map(|s| s.model).as_deref(),
         Some("claude-haiku-4-5")
     );
+}
+// --- Learned launch observations resolve omitted roles (docs/state-store.md) ---
+
+const LEARNED_NOW: i64 = 1_800_000_000;
+
+/// A main and a second connection, both able to serve a turn.
+const LEARNED_CONNECTIONS: &str = r#"
+[connections.main]
+provider = "anthropic"
+auth = { kind = "env", key = "ANTHROPIC_KEY" }
+
+[connections.other]
+provider = "anthropic"
+auth = { kind = "env", key = "OPENAI_KEY" }
+"#;
+
+fn learned_scope() -> crate::config::history::Scope {
+    crate::config::history::Scope {
+        cwd: PathBuf::from("/code/project"),
+        config_key: crate::config::history::BUILTIN_CONFIG_KEY.to_string(),
+    }
+}
+
+fn learned_selection(connection: &str, model: &str) -> ModelSelection {
+    ModelSelection {
+        connection: connection.to_string(),
+        // An observation stores only the identity; the provider is the
+        // constructor's required field and is not what is under test.
+        provider: crate::record::log::Provider::Anthropic,
+        model: model.to_string(),
+    }
+}
+
+fn observed(
+    at: i64,
+    scope: &crate::config::history::Scope,
+    main: (&str, &str),
+    spotter: (&str, &str),
+    triage: ObservationTriage,
+) -> Observation {
+    Observation::new(
+        at,
+        scope,
+        &learned_selection(main.0, main.1),
+        &learned_selection(spotter.0, spotter.1),
+        triage,
+    )
+}
+
+fn shared_triage() -> ObservationTriage {
+    ObservationTriage::Shared
+}
+
+fn separate_triage(connection: &str, model: &str) -> ObservationTriage {
+    ObservationTriage::Separate {
+        connection: connection.to_string(),
+        model: model.to_string(),
+    }
+}
+
+/// One usable launch seeds the main suggestion, and it stands ahead of the
+/// legacy pick table — both are reported as `History`, so the model proves
+/// which one won.
+#[test]
+fn a_learned_main_beats_the_legacy_history_pick() {
+    let (registry, store, scope, _dir) = historied(LEARNED_CONNECTIONS);
+    let now = crate::config::history::now();
+    store.record(&crate::config::history::Pick {
+        at: now,
+        cwd: "/code/elsewhere".to_string(),
+        config_key: crate::config::history::BUILTIN_CONFIG_KEY.to_string(),
+        connection: "main".to_string(),
+        provider: "anthropic".to_string(),
+        model: "legacy-model".to_string(),
+    });
+    let rows = vec![observed(
+        now,
+        &scope,
+        ("main", "learned-model"),
+        ("main", "claude-haiku-4-5"),
+        shared_triage(),
+    )];
+    let ranking = Ranking::new(&rows, &scope, now);
+    let resolved = registry.resolve_options_ranked(
+        &SessionOptions::default(),
+        None,
+        Some((&store, &scope)),
+        Some(&ranking),
+    );
+    assert!(resolved.issues.is_empty(), "{:?}", resolved.issues);
+    assert_eq!(
+        resolved.effective.main.value.map(|s| s.model),
+        Some("learned-model".to_string())
+    );
+    assert_eq!(
+        resolved.effective.main.source,
+        Some(SelectionSource::History)
+    );
+}
+
+/// An explicit request stands outside the learned ordering and still wins.
+#[test]
+fn an_explicit_main_beats_the_learned_ranking() {
+    let scope = learned_scope();
+    let rows = vec![observed(
+        LEARNED_NOW,
+        &scope,
+        ("main", "learned-model"),
+        ("main", "claude-haiku-4-5"),
+        shared_triage(),
+    )];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let resolved = registry(LEARNED_CONNECTIONS).resolve_options_ranked(
+        &options(serde_json::json!({"connection": "main", "model": "explicit-model"})),
+        None,
+        None,
+        Some(&ranking),
+    );
+    assert_eq!(
+        resolved.effective.main.value.map(|s| s.model),
+        Some("explicit-model".to_string())
+    );
+    assert_eq!(
+        resolved.effective.main.source,
+        Some(SelectionSource::Request)
+    );
+}
+
+/// A learned winner on a connection this host does not have is skipped, not
+/// refused: the next usable outcome wins.
+#[test]
+fn an_unusable_learned_winner_is_skipped() {
+    let scope = learned_scope();
+    let rows = vec![
+        observed(
+            LEARNED_NOW,
+            &scope,
+            ("retired", "old-model"),
+            ("main", "claude-haiku-4-5"),
+            shared_triage(),
+        ),
+        observed(
+            LEARNED_NOW,
+            &scope,
+            ("retired", "old-model"),
+            ("main", "claude-haiku-4-5"),
+            shared_triage(),
+        ),
+        observed(
+            LEARNED_NOW,
+            &scope,
+            ("main", "usable-model"),
+            ("main", "claude-haiku-4-5"),
+            shared_triage(),
+        ),
+    ];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let resolved = registry(LEARNED_CONNECTIONS).resolve_options_ranked(
+        &SessionOptions::default(),
+        None,
+        None,
+        Some(&ranking),
+    );
+    assert!(resolved.issues.is_empty(), "{:?}", resolved.issues);
+    assert_eq!(
+        resolved.effective.main.value.map(|s| s.model),
+        Some("usable-model".to_string())
+    );
+    assert_eq!(
+        resolved.effective.main.source,
+        Some(SelectionSource::History)
+    );
+}
+
+/// When no learned outcome is usable, the unchanged history fallback applies.
+#[test]
+fn an_all_unusable_ranking_leaves_the_history_fallback_unchanged() {
+    let (registry, store, scope, _dir) = historied(LEARNED_CONNECTIONS);
+    let now = crate::config::history::now();
+    store.record(&crate::config::history::Pick {
+        at: now,
+        cwd: "/code/elsewhere".to_string(),
+        config_key: crate::config::history::BUILTIN_CONFIG_KEY.to_string(),
+        connection: "main".to_string(),
+        provider: "anthropic".to_string(),
+        model: "legacy-model".to_string(),
+    });
+    let rows = vec![observed(
+        now,
+        &scope,
+        ("retired", "old-model"),
+        ("retired", "old-model"),
+        shared_triage(),
+    )];
+    let ranking = Ranking::new(&rows, &scope, now);
+    let resolved = registry.resolve_options_ranked(
+        &SessionOptions::default(),
+        None,
+        Some((&store, &scope)),
+        Some(&ranking),
+    );
+    assert_eq!(
+        resolved.effective.main.value.map(|s| s.model),
+        Some("legacy-model".to_string())
+    );
+    assert_eq!(
+        resolved.effective.main.source,
+        Some(SelectionSource::History)
+    );
+}
+
+/// A top-score tie prefers today's fallback, even when its identity would lose
+/// the stable identity order.
+#[test]
+fn a_top_score_tie_prefers_the_legacy_fallback() {
+    let (registry, store, scope, _dir) = historied(LEARNED_CONNECTIONS);
+    let now = crate::config::history::now();
+    store.record(&crate::config::history::Pick {
+        at: now,
+        cwd: "/code/elsewhere".to_string(),
+        config_key: crate::config::history::BUILTIN_CONFIG_KEY.to_string(),
+        connection: "main".to_string(),
+        provider: "anthropic".to_string(),
+        model: "zzz-fallback".to_string(),
+    });
+    let rows = vec![
+        observed(
+            now,
+            &scope,
+            ("main", "aaa-other"),
+            ("main", "claude-haiku-4-5"),
+            shared_triage(),
+        ),
+        observed(
+            now,
+            &scope,
+            ("main", "zzz-fallback"),
+            ("main", "claude-haiku-4-5"),
+            shared_triage(),
+        ),
+    ];
+    let ranking = Ranking::new(&rows, &scope, now);
+    let resolved = registry.resolve_options_ranked(
+        &SessionOptions::default(),
+        None,
+        Some((&store, &scope)),
+        Some(&ranking),
+    );
+    assert_eq!(
+        resolved.effective.main.value.map(|s| s.model),
+        Some("zzz-fallback".to_string())
+    );
+}
+
+/// Without a fallback to prefer, equal scores break by stable outcome
+/// identity.
+#[test]
+fn a_top_score_tie_without_a_fallback_uses_identity_order() {
+    let scope = learned_scope();
+    let rows = vec![
+        observed(
+            LEARNED_NOW,
+            &scope,
+            ("main", "zulu-model"),
+            ("main", "claude-haiku-4-5"),
+            shared_triage(),
+        ),
+        observed(
+            LEARNED_NOW,
+            &scope,
+            ("main", "alpha-model"),
+            ("main", "claude-haiku-4-5"),
+            shared_triage(),
+        ),
+    ];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let resolved = registry(LEARNED_CONNECTIONS).resolve_options_ranked(
+        &SessionOptions::default(),
+        None,
+        None,
+        Some(&ranking),
+    );
+    assert_eq!(
+        resolved.effective.main.value.map(|s| s.model),
+        Some("alpha-model".to_string())
+    );
+}
+
+/// The secondary roles rank conditionally on the main that resolved: two
+/// mains with different learned spotters keep them apart.
+#[test]
+fn a_learned_spotter_is_conditioned_on_the_resolved_main() {
+    let scope = learned_scope();
+    let rows = vec![
+        observed(
+            LEARNED_NOW,
+            &scope,
+            ("main", "model-a"),
+            ("other", "a-spotter"),
+            shared_triage(),
+        ),
+        observed(
+            LEARNED_NOW,
+            &scope,
+            ("main", "model-a"),
+            ("other", "a-spotter"),
+            shared_triage(),
+        ),
+        observed(
+            LEARNED_NOW,
+            &scope,
+            ("main", "model-b"),
+            ("other", "b-spotter"),
+            shared_triage(),
+        ),
+    ];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let resolved = registry(LEARNED_CONNECTIONS).resolve_options_ranked(
+        &options(serde_json::json!({"connection": "main", "model": "model-b"})),
+        None,
+        None,
+        Some(&ranking),
+    );
+    let spotter = resolved.effective.spotter.value.expect("a learned spotter");
+    assert_eq!(spotter.connection, "other");
+    assert_eq!(spotter.model, "b-spotter");
+    assert_eq!(
+        resolved.effective.spotter.source,
+        Some(SelectionSource::History)
+    );
+}
+
+/// A learned spotter is ahead of `[defaults].spotter`.
+#[test]
+fn a_learned_spotter_beats_the_configured_default() {
+    let scope = learned_scope();
+    let rows = vec![observed(
+        LEARNED_NOW,
+        &scope,
+        ("main", "model-a"),
+        ("other", "learned-spotter"),
+        shared_triage(),
+    )];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let resolved = registry(
+        r#"
+[defaults]
+spotter = "other/configured-spotter"
+
+[connections.main]
+provider = "anthropic"
+auth = { kind = "env", key = "ANTHROPIC_KEY" }
+
+[connections.other]
+provider = "anthropic"
+auth = { kind = "env", key = "OPENAI_KEY" }
+"#,
+    )
+    .resolve_options_ranked(
+        &options(serde_json::json!({"connection": "main", "model": "model-a"})),
+        None,
+        None,
+        Some(&ranking),
+    );
+    let spotter = resolved.effective.spotter.value.expect("a learned spotter");
+    assert_eq!(spotter.connection, "other");
+    assert_eq!(spotter.model, "learned-spotter");
+    assert_eq!(
+        resolved.effective.spotter.source,
+        Some(SelectionSource::History)
+    );
+}
+
+/// With no ranking at all, resolution is exactly the configured fallback's.
+#[test]
+fn no_ranking_leaves_the_configured_spotter_unchanged() {
+    let resolved = registry(
+        r#"
+[defaults]
+spotter = "other/configured-spotter"
+
+[connections.main]
+provider = "anthropic"
+auth = { kind = "env", key = "ANTHROPIC_KEY" }
+
+[connections.other]
+provider = "anthropic"
+auth = { kind = "env", key = "OPENAI_KEY" }
+"#,
+    )
+    .resolve_options(
+        &options(serde_json::json!({"connection": "main", "model": "model-a"})),
+        None,
+        None,
+    );
+    let spotter = resolved
+        .effective
+        .spotter
+        .value
+        .expect("a configured spotter");
+    assert_eq!(spotter.connection, "other");
+    assert_eq!(spotter.model, "configured-spotter");
+    assert_eq!(
+        resolved.effective.spotter.source,
+        Some(SelectionSource::UserDefault)
+    );
+}
+
+/// Resolve a spotter ranking where `aaa-learned` and `fallback` tie at one
+/// launch each: the ordinary fallback must win over the identity order, and
+/// the fallback that is used must not surface an issue. `config` supplies the
+/// fallback — configured through `[defaults].spotter`, or automatic through
+/// the main connection's `spotter-model` — so both policies share one
+/// observation fixture.
+fn tied_spotter_prefers(config: &str, fallback: (&str, &str)) {
+    let scope = learned_scope();
+    let rows = vec![
+        observed(
+            LEARNED_NOW,
+            &scope,
+            ("main", "model-a"),
+            ("main", "aaa-learned"),
+            shared_triage(),
+        ),
+        observed(
+            LEARNED_NOW,
+            &scope,
+            ("main", "model-a"),
+            fallback,
+            shared_triage(),
+        ),
+    ];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let resolved = registry(config).resolve_options_ranked(
+        &options(serde_json::json!({"connection": "main", "model": "model-a"})),
+        None,
+        None,
+        Some(&ranking),
+    );
+    let spotter = resolved
+        .effective
+        .spotter
+        .value
+        .expect("a resolved spotter");
+    assert_eq!(spotter.connection, fallback.0);
+    assert_eq!(spotter.model, fallback.1);
+    assert_eq!(
+        resolved.effective.spotter.source,
+        Some(SelectionSource::History)
+    );
+    assert!(
+        resolved.issues.is_empty(),
+        "a used fallback emits no issue: {:?}",
+        resolved.issues
+    );
+}
+
+/// A tied learned spotter prefers the configured ordinary fallback, even when
+/// the other tied outcome sorts first.
+#[test]
+fn a_tied_learned_spotter_prefers_the_configured_fallback() {
+    tied_spotter_prefers(
+        r#"
+[defaults]
+spotter = "other/zzz-configured"
+
+[connections.main]
+provider = "anthropic"
+auth = { kind = "env", key = "ANTHROPIC_KEY" }
+
+[connections.other]
+provider = "anthropic"
+auth = { kind = "env", key = "OPENAI_KEY" }
+"#,
+        ("other", "zzz-configured"),
+    );
+}
+
+/// A tied learned spotter also prefers an automatic fallback — here the main
+/// connection's own `spotter-model`.
+#[test]
+fn a_tied_learned_spotter_prefers_the_automatic_fallback() {
+    tied_spotter_prefers(
+        r#"
+[connections.main]
+provider = "anthropic"
+auth = { kind = "env", key = "ANTHROPIC_KEY" }
+spotter-model = "zzz-auto"
+"#,
+        ("main", "zzz-auto"),
+    );
+}
+
+/// A usable learned spotter answers before the ordinary fallback is consulted,
+/// so an unavailable configured default contributes no issue.
+#[test]
+fn a_usable_learned_spotter_suppresses_an_unavailable_configured_default() {
+    let scope = learned_scope();
+    let rows = vec![observed(
+        LEARNED_NOW,
+        &scope,
+        ("main", "model-a"),
+        ("main", "learned-spotter"),
+        shared_triage(),
+    )];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let resolved = registry(
+        r#"
+[defaults]
+spotter = "other/configured-spotter"
+
+[connections.main]
+provider = "anthropic"
+auth = { kind = "env", key = "ANTHROPIC_KEY" }
+
+[connections.other]
+provider = "anthropic"
+auth = { kind = "env", key = "ABSENT_KEY" }
+"#,
+    )
+    .resolve_options_ranked(
+        &options(serde_json::json!({"connection": "main", "model": "model-a"})),
+        None,
+        None,
+        Some(&ranking),
+    );
+    let spotter = resolved.effective.spotter.value.expect("a learned spotter");
+    assert_eq!(spotter.connection, "main");
+    assert_eq!(spotter.model, "learned-spotter");
+    assert_eq!(
+        resolved.effective.spotter.source,
+        Some(SelectionSource::History)
+    );
+    assert!(
+        resolved.issues.is_empty(),
+        "the unused fallback's issue is suppressed: {:?}",
+        resolved.issues
+    );
+}
+
+/// Learned shared triage is history's answer, not the shared-main fallback:
+/// the source tells a client which reason for `shared` applies.
+#[test]
+fn a_learned_shared_triage_reports_history() {
+    let scope = learned_scope();
+    let rows = vec![
+        observed(
+            LEARNED_NOW,
+            &scope,
+            ("main", "model-a"),
+            ("main", "claude-haiku-4-5"),
+            shared_triage(),
+        ),
+        observed(
+            LEARNED_NOW,
+            &scope,
+            ("main", "model-a"),
+            ("main", "claude-haiku-4-5"),
+            shared_triage(),
+        ),
+    ];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let resolved = registry(LEARNED_CONNECTIONS).resolve_options_ranked(
+        &options(serde_json::json!({"connection": "main", "model": "model-a"})),
+        None,
+        None,
+        Some(&ranking),
+    );
+    assert_eq!(
+        resolved.effective.triage.value,
+        Some(EffectiveTriage::Shared)
+    );
+    assert_eq!(
+        resolved.effective.triage.source,
+        Some(SelectionSource::History)
+    );
+}
+
+/// A learned separate triage resolves to its own client and prepares to the
+/// same selection preview reported.
+#[test]
+fn a_learned_separate_triage_resolves_and_prepares() {
+    let scope = learned_scope();
+    let rows = vec![observed(
+        LEARNED_NOW,
+        &scope,
+        ("main", "model-a"),
+        ("main", "claude-haiku-4-5"),
+        separate_triage("other", "triage-model"),
+    )];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let registry = registry(LEARNED_CONNECTIONS);
+    let resolved = registry.resolve_options_ranked(
+        &options(serde_json::json!({"connection": "main", "model": "model-a"})),
+        None,
+        None,
+        Some(&ranking),
+    );
+    assert!(resolved.issues.is_empty(), "{:?}", resolved.issues);
+    assert_eq!(
+        resolved.effective.triage.source,
+        Some(SelectionSource::History)
+    );
+    let (selection, auto_choice) = match resolved.effective.triage.value.clone() {
+        Some(EffectiveTriage::Separate {
+            selection,
+            auto_choice,
+        }) => (selection, auto_choice),
+        other => panic!("expected a learned separate triage, got {other:?}"),
+    };
+    assert_eq!(selection.connection, "other");
+    assert_eq!(selection.model, "triage-model");
+    assert!(
+        !auto_choice,
+        "a learned separate client is not an auto choice"
+    );
+    let previewed = resolved.effective.clone();
+    let prepared = registry.prepare(resolved).expect("learned selections boot");
+    assert_eq!(Some(prepared.main().0.clone()), previewed.main.value);
+    assert_eq!(Some(prepared.spotter().0.clone()), previewed.spotter.value);
+    assert_eq!(
+        prepared
+            .triage()
+            .map(|(selection, _, _)| (*selection).clone()),
+        Some(selection)
+    );
+}
+
+/// An explicit Shared overrides a learned separate choice and stays a request.
+#[test]
+fn an_explicit_shared_triage_beats_a_learned_separate_one() {
+    let scope = learned_scope();
+    let rows = vec![observed(
+        LEARNED_NOW,
+        &scope,
+        ("main", "model-a"),
+        ("main", "claude-haiku-4-5"),
+        separate_triage("other", "triage-model"),
+    )];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let resolved = registry(LEARNED_CONNECTIONS).resolve_options_ranked(
+        &options(serde_json::json!({
+            "connection": "main",
+            "model": "model-a",
+            "triage": {"mode": "shared"},
+        })),
+        None,
+        None,
+        Some(&ranking),
+    );
+    assert_eq!(
+        resolved.effective.triage.value,
+        Some(EffectiveTriage::Shared)
+    );
+    assert_eq!(
+        resolved.effective.triage.source,
+        Some(SelectionSource::Request)
+    );
+}
+
+// --- Preview pins from a creation (docs/control-api.md) ---
+
+fn pin(connection: &str, model: &str) -> ModelPin {
+    ModelPin {
+        connection: connection.to_string(),
+        model: model.to_string(),
+    }
+}
+
+/// A pinned main is the choice a form displayed, so it stands ahead of a
+/// learned default and reports its own provenance.
+#[test]
+fn a_pinned_main_beats_the_learned_ranking() {
+    let scope = learned_scope();
+    let rows = vec![observed(
+        LEARNED_NOW,
+        &scope,
+        ("main", "learned-model"),
+        ("main", "spotter-model"),
+        shared_triage(),
+    )];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let pins = PreviewPins {
+        main: Some(pin("other", "pinned-model")),
+        ..Default::default()
+    };
+    let resolved = registry(LEARNED_CONNECTIONS).resolve_options_with_pins(
+        &SessionOptions::default(),
+        None,
+        None,
+        Some(&ranking),
+        Some(&pins),
+    );
+    assert!(resolved.issues.is_empty(), "{:?}", resolved.issues);
+    let main = resolved.effective.main.value.expect("a pinned main");
+    assert_eq!(
+        (main.connection.as_str(), main.model.as_str()),
+        ("other", "pinned-model")
+    );
+    assert_eq!(
+        resolved.effective.main.source,
+        Some(SelectionSource::Preview)
+    );
+}
+
+/// An explicit edit wins for its own role and leaves the other pins standing.
+#[test]
+fn an_explicit_role_wins_over_its_pin() {
+    let pins = PreviewPins {
+        main: Some(pin("other", "pinned-model")),
+        spotter: Some(pin("main", "pinned-spotter")),
+        triage: Some(TriagePin::Shared),
+    };
+    let resolved = registry(LEARNED_CONNECTIONS).resolve_options_with_pins(
+        &options(serde_json::json!({"connection": "main", "model": "explicit-model"})),
+        None,
+        None,
+        None,
+        Some(&pins),
+    );
+    assert!(resolved.issues.is_empty(), "{:?}", resolved.issues);
+    assert_eq!(
+        resolved
+            .effective
+            .main
+            .value
+            .map(|selection| selection.model),
+        Some("explicit-model".to_string())
+    );
+    assert_eq!(
+        resolved.effective.main.source,
+        Some(SelectionSource::Request)
+    );
+    assert_eq!(
+        resolved
+            .effective
+            .spotter
+            .value
+            .map(|selection| selection.model),
+        Some("pinned-spotter".to_string())
+    );
+    assert_eq!(
+        resolved.effective.spotter.source,
+        Some(SelectionSource::Preview)
+    );
+    assert_eq!(
+        resolved.effective.triage.value,
+        Some(EffectiveTriage::Shared)
+    );
+    assert_eq!(
+        resolved.effective.triage.source,
+        Some(SelectionSource::Preview)
+    );
+}
+
+/// A spotter pin stands ahead of the learned and ordinary fallbacks.
+#[test]
+fn a_pinned_spotter_beats_the_learned_ranking() {
+    let scope = learned_scope();
+    let rows = vec![observed(
+        LEARNED_NOW,
+        &scope,
+        ("main", "model-a"),
+        ("main", "learned-spotter"),
+        shared_triage(),
+    )];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let pins = PreviewPins {
+        spotter: Some(pin("other", "pinned-spotter")),
+        ..Default::default()
+    };
+    let resolved = registry(LEARNED_CONNECTIONS).resolve_options_with_pins(
+        &SessionOptions::default(),
+        None,
+        None,
+        Some(&ranking),
+        Some(&pins),
+    );
+    assert!(resolved.issues.is_empty(), "{:?}", resolved.issues);
+    let spotter = resolved.effective.spotter.value.expect("a pinned spotter");
+    assert_eq!(
+        (spotter.connection.as_str(), spotter.model.as_str()),
+        ("other", "pinned-spotter")
+    );
+    assert_eq!(
+        resolved.effective.spotter.source,
+        Some(SelectionSource::Preview)
+    );
+}
+
+/// A shared pin is shared even when main moved to another client: the two
+/// triage modes are not inferred from identity.
+#[test]
+fn a_pinned_shared_triage_stays_shared() {
+    let scope = learned_scope();
+    let rows = vec![observed(
+        LEARNED_NOW,
+        &scope,
+        ("main", "model-a"),
+        ("main", "spotter-model"),
+        separate_triage("other", "triage-model"),
+    )];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let pins = PreviewPins {
+        main: Some(pin("other", "pinned-model")),
+        triage: Some(TriagePin::Shared),
+        ..Default::default()
+    };
+    let registry = registry(LEARNED_CONNECTIONS);
+    let resolved = registry.resolve_options_with_pins(
+        &SessionOptions::default(),
+        None,
+        None,
+        Some(&ranking),
+        Some(&pins),
+    );
+    assert!(resolved.issues.is_empty(), "{:?}", resolved.issues);
+    assert_eq!(
+        resolved.effective.triage.value,
+        Some(EffectiveTriage::Shared)
+    );
+    assert_eq!(
+        resolved.effective.triage.source,
+        Some(SelectionSource::Preview)
+    );
+    assert!(
+        registry
+            .prepare(resolved)
+            .expect("the pinned choices boot")
+            .triage()
+            .is_none(),
+        "shared prepares with no triage client"
+    );
+}
+
+/// A separate pin that names the main client remains separate in the prepared
+/// session.
+#[test]
+fn a_pinned_separate_triage_naming_main_stays_separate() {
+    let pins = PreviewPins {
+        triage: Some(TriagePin::Separate {
+            connection: "main".to_string(),
+            model: "model-a".to_string(),
+            auto_choice: false,
+        }),
+        ..Default::default()
+    };
+    let registry = registry(LEARNED_CONNECTIONS);
+    let resolved = registry.resolve_options_with_pins(
+        &options(serde_json::json!({"connection": "main", "model": "model-a"})),
+        None,
+        None,
+        None,
+        Some(&pins),
+    );
+    assert!(resolved.issues.is_empty(), "{:?}", resolved.issues);
+    assert_eq!(
+        resolved.effective.triage.source,
+        Some(SelectionSource::Preview)
+    );
+    assert!(
+        matches!(
+            &resolved.effective.triage.value,
+            Some(EffectiveTriage::Separate {
+                selection,
+                auto_choice: false,
+            }) if selection.connection == "main" && selection.model == "model-a"
+        ),
+        "a separate pin naming main is still separate"
+    );
+    let prepared = registry.prepare(resolved).expect("the pinned choices boot");
+    let identity = prepared.identity();
+    assert!(!identity.triage.shared);
+    assert_eq!(identity.triage.selection.model, "model-a");
+}
+
+/// A separate pin keeps the preview's `auto_choice`, because it changes the
+/// triage request (`tool_choice`), not just the identity.
+#[test]
+fn a_pinned_separate_triage_keeps_auto_choice() {
+    let pins = PreviewPins {
+        triage: Some(TriagePin::Separate {
+            connection: "main".to_string(),
+            model: "model-a".to_string(),
+            auto_choice: true,
+        }),
+        ..Default::default()
+    };
+    let registry = registry(LEARNED_CONNECTIONS);
+    let resolved = registry.resolve_options_with_pins(
+        &options(serde_json::json!({"connection": "main", "model": "model-a"})),
+        None,
+        None,
+        None,
+        Some(&pins),
+    );
+    assert!(resolved.issues.is_empty(), "{:?}", resolved.issues);
+    let prepared = registry.prepare(resolved).expect("the pinned choices boot");
+    let (_, _, triage) = prepared.triage().expect("a separate triage");
+    assert!(triage.auto_choice);
+}
+
+/// A pin that no longer validates fails like an explicit choice: its own issue,
+/// no value, and no silent fallback to the learned ranking.
+#[test]
+fn an_unavailable_pin_fails_like_an_explicit_choice() {
+    let registry = registry(
+        r#"
+[connections.main]
+provider = "anthropic"
+auth = { kind = "env", key = "ANTHROPIC_KEY" }
+
+[connections.gone]
+provider = "anthropic"
+auth = { kind = "env", key = "ABSENT_KEY" }
+"#,
+    );
+    let scope = learned_scope();
+    let rows = vec![observed(
+        LEARNED_NOW,
+        &scope,
+        ("main", "learned-model"),
+        ("main", "spotter-model"),
+        shared_triage(),
+    )];
+    let ranking = Ranking::new(&rows, &scope, LEARNED_NOW);
+    let pins = PreviewPins {
+        main: Some(pin("gone", "pinned-model")),
+        ..Default::default()
+    };
+    let resolved = registry.resolve_options_with_pins(
+        &SessionOptions::default(),
+        None,
+        None,
+        Some(&ranking),
+        Some(&pins),
+    );
+    assert_eq!(
+        codes(&resolved),
+        vec![("model", IssueCode::UnavailableConnection)],
+        "the stale pin is the only refusal; nothing falls back"
+    );
+    assert_eq!(resolved.effective.main.value, None);
+    assert_eq!(resolved.effective.main.source, None);
+    assert!(
+        registry.prepare(resolved).is_err(),
+        "creation refuses the stale pin"
+    );
+}
+
+/// A pinned model with no name is the same `Required` issue an explicit edit
+/// with that shape gets, not a fallback.
+#[test]
+fn an_empty_pinned_model_is_required() {
+    let pins = PreviewPins {
+        main: Some(pin("main", "")),
+        ..Default::default()
+    };
+    let resolved = registry(LEARNED_CONNECTIONS).resolve_options_with_pins(
+        &SessionOptions::default(),
+        None,
+        None,
+        None,
+        Some(&pins),
+    );
+    assert_eq!(codes(&resolved), vec![("model", IssueCode::Required)]);
+    assert_eq!(resolved.effective.main.value, None);
 }

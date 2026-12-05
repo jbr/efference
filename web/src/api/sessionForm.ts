@@ -6,11 +6,12 @@
 // of any of them, so they are addressed at the root under either binding
 // (api/base.ts), like the listing above.
 //
-// Preview and creation take one body (`sessionRequest` in ui/sessionForm.ts),
-// because the host resolves both through the same flow: what preview reports is
-// what creation builds. The client posts its own overrides to creation, never
-// the effective values preview answered with — folding resolved values back in
-// would turn every inherited default into an explicit override.
+// Preview and creation take one base body (`sessionRequest` in
+// ui/sessionForm.ts), because the host resolves both through the same flow:
+// what preview reports is what creation builds. The client posts its own
+// overrides; the effective values preview answered with travel only as the
+// create-only `pins` for untouched roles, because folding them into the
+// overrides would turn every inherited default into an explicit one.
 
 import { requestAt } from "./http.ts";
 import type {

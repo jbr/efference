@@ -116,6 +116,12 @@ impl Form {
             return Action::Continue;
         };
         let role = *role;
+        if matches!(&target, Target::SameAsMain) {
+            self.draft.triage = TriageDraft::Shared;
+            self.page = Page::Form;
+            self.note = None;
+            return self.preview();
+        }
         let (Target::Model {
             connection, model, ..
         }

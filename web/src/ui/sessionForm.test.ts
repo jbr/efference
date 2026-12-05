@@ -3,6 +3,7 @@
 
 import { expect, test } from "vitest";
 import type {
+  ModelSelection,
   PreviewIssue,
   ProjectEntry,
   ResolvedOptions,
@@ -11,12 +12,14 @@ import {
   EFFORTS,
   type Draft,
   canStart,
+  creationRequest,
   draftFor,
   emptyDraft,
   locationFor,
   modelText,
   nextRequest,
   orphanIssues,
+  previewPins,
   rowKey,
   sessionRequest,
   showsConfig,
@@ -52,6 +55,20 @@ const answer = (issues: ResolvedOptions["issues"] = []): ResolvedOptions =>
     },
     issues,
   }) as ResolvedOptions;
+
+/** An answer whose named effective fields override the empty ones. */
+const resolved = (
+  effective: Partial<ResolvedOptions["effective"]>,
+): ResolvedOptions => ({
+  ...answer(),
+  effective: { ...answer().effective, ...effective },
+});
+
+const selection = (connection: string, model: string): ModelSelection => ({
+  connection,
+  model,
+  provider: "openai",
+});
 
 test("a draft asks for its directory, and names a configuration only when it has one", () => {
   expect(sessionRequest(draft())).toEqual({
@@ -99,6 +116,91 @@ test("triage sharing main sends nothing of its own", () => {
   expect(sessionRequest(draft({ triage: { mode: "inherit" } }))).toEqual({
     cwd: "/tmp/one",
   });
+});
+test("an explicit Same as main is an override, distinct from inheritance", () => {
+  // Inheriting sends nothing (above); an explicit shared is a request, because
+  // it also overrides a configured separate default.
+  expect(sessionRequest(draft({ triage: { mode: "shared" } }))).toEqual({
+    cwd: "/tmp/one",
+    triage: { mode: "shared" },
+  });
+});
+
+test("creation pins each untouched role with the effective identity shown", () => {
+  const shown = resolved({
+    main: { source: "history", value: selection("brain", "gpt-5.6") },
+    spotter: {
+      source: "main_provider",
+      value: selection("brain", "gpt-5.6-mini"),
+    },
+    triage: {
+      source: "decision_connection",
+      value: {
+        mode: "separate",
+        connection: "brain",
+        model: "gpt-5.6-terra",
+        auto_choice: false,
+        provider: "openai",
+      },
+    },
+  });
+  expect(creationRequest(draft(), shown)).toEqual({
+    cwd: "/tmp/one",
+    pins: {
+      main: { connection: "brain", model: "gpt-5.6" },
+      spotter: { connection: "brain", model: "gpt-5.6-mini" },
+      triage: {
+        mode: "separate",
+        connection: "brain",
+        model: "gpt-5.6-terra",
+        auto_choice: false,
+      },
+    },
+  });
+  // The preview body never carries pins: it asks the host to resolve the draft.
+  expect(sessionRequest(draft())).toEqual({ cwd: "/tmp/one" });
+});
+
+test("a touched role is sent as itself and is not pinned", () => {
+  const shown = resolved({
+    main: { source: "request", value: selection("brain", "gpt-5.6") },
+    spotter: { source: "history", value: selection("brain", "gpt-5.6-mini") },
+    triage: {
+      source: "request",
+      value: {
+        mode: "separate",
+        connection: "brain",
+        model: "gpt-5.6-terra",
+        auto_choice: true,
+        provider: "openai",
+      },
+    },
+  });
+  const edited = draft({
+    main: { connection: "brain", model: "gpt-5.6" },
+    triage: { mode: "separate", connection: "brain", model: "gpt-5.6-terra" },
+  });
+  expect(previewPins(edited, shown)).toEqual({
+    spotter: { connection: "brain", model: "gpt-5.6-mini" },
+  });
+});
+
+test("an untouched shared triage pins the mode; an explicit one is not pinned", () => {
+  const shown = resolved({
+    triage: { source: "shared_main", value: { mode: "shared" } },
+  });
+  expect(previewPins(draft(), shown)).toEqual({ triage: { mode: "shared" } });
+  const explicit = draft({ triage: { mode: "shared" } });
+  expect(sessionRequest(explicit)).toEqual({
+    cwd: "/tmp/one",
+    triage: { mode: "shared" },
+  });
+  expect(previewPins(explicit, shown)).toBeUndefined();
+});
+
+test("a role with no effective value pins nothing", () => {
+  expect(previewPins(draft(), answer())).toBeUndefined();
+  expect(creationRequest(draft(), answer())).toEqual({ cwd: "/tmp/one" });
 });
 
 test("the worktree toggle is sent only when on", () => {

@@ -85,6 +85,15 @@ export function Settings({
       <Setting
         label="Triage model"
         error={error("triage")}
+        action={
+          <button
+            className="quiet"
+            aria-pressed={draft.triage.mode === "shared"}
+            onClick={() => edit({ triage: { mode: "shared" } })}
+          >
+            Same as main
+          </button>
+        }
         reset={
           draft.triage.mode !== "inherit"
             ? () => edit({ triage: { mode: "inherit" } })

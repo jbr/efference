@@ -106,6 +106,10 @@ pub struct Host {
     /// Where sessions have been launched, in the same database (docs/control-api.md).
     /// Written by every successful creation and read by the index route.
     pub(crate) remembered: remembered::Projects,
+    /// Complete launch observations, in the same database (docs/state-store.md).
+    /// Written by every successful creation, and read by preview and creation
+    /// through one shared resolution.
+    pub(crate) observations: crate::config::observations::Observations,
     /// The host-wide register of session ids, in the same database
     /// (`session_ids.rs`, docs/session-title.md).
     session_ids: session_ids::SessionIds,
@@ -254,6 +258,14 @@ impl Host {
             .map_or_else(remembered::Projects::disabled, |path| {
                 remembered::Projects::at(path.to_owned())
             });
+        // The same file as the picks, and disabled with them: a config with no
+        // home directory has no place to record a launch.
+        let observations = inference
+            .history()
+            .state_path()
+            .map_or_else(crate::config::observations::Observations::default, |path| {
+                crate::config::observations::Observations::at(path.to_owned())
+            });
         let start_pass = Self::backfill_session_ids(&session_ids, &remembered);
         Arc::new(Self {
             swansong: Swansong::new(),
@@ -261,6 +273,7 @@ impl Host {
             // The same file as the catalog and the picks, and disabled with them:
             // a config that named no home directory names no place to remember.
             remembered,
+            observations,
             session_ids,
             inference,
             sessions: Mutex::new(Sessions::default()),

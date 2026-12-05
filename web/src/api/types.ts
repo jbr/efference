@@ -697,6 +697,25 @@ export type ContextItem =
       };
     };
 /**
+ * The effective triage mode from a preview. The two modes stay distinct: a
+ * `Shared` pin remains shared when main changes, and a separate pin that names
+ * the main client remains separate. `auto_choice` is carried from the
+ * preview's effective mode because it is behavioral.
+ *
+ * This interface was referenced by `ControlChannel`'s JSON-Schema
+ * via the `definition` "TriagePin".
+ */
+export type TriagePin =
+  | {
+      mode: "shared";
+    }
+  | {
+      auto_choice: boolean;
+      connection: string;
+      mode: "separate";
+      model: string;
+    };
+/**
  * The triage choice a session creator makes. Omission inherits the configured
  * default; `Shared` explicitly bypasses a configured separate default; `Separate`
  * names the independent client and its tool-choice setting.
@@ -874,6 +893,7 @@ export type Disposition = "Pin" | "Dismiss";
  */
 export type SelectionSource =
   | "request"
+  | "preview"
   | "history"
   | "user_default"
   | "main_provider"
@@ -2687,6 +2707,14 @@ export interface CreateSession {
    * `plain_id` requires.
    */
   name?: string | null;
+  /**
+   * The effective role choices a `QUERY /sessions` preview reported, so the
+   * launch uses what a form displayed even if the learned rankings moved in
+   * between. Create-only and separate from `options`: an explicit selection
+   * wins role by role, and a pinned identity that no longer validates fails
+   * the creation instead of falling back.
+   */
+  pins?: PreviewPins | null;
   reauth: string[];
   /**
    * Fail the mount of an MCP server that asks for authorization, naming why, instead
@@ -2703,6 +2731,38 @@ export interface CreateSession {
    * (docs/worktrees.md).
    */
   worktree: boolean;
+}
+/**
+ * The effective role choices a `QUERY /sessions` preview reported, sent back
+ * with a creation so the launch uses what a form displayed even if the learned
+ * rankings changed in between. It is create-only and separate from
+ * [`SessionOptions`]: a pin is not an edit, so an explicit selection still
+ * wins, role by role, and an absent pin resolves as if none was sent. A
+ * pinned identity validates like an explicit choice — a connection that is
+ * gone records an issue instead of falling back to a newer default — and its
+ * provenance is [`SelectionSource::Preview`], so it is never recorded in the
+ * legacy explicit-pick tables.
+ *
+ * This interface was referenced by `ControlChannel`'s JSON-Schema
+ * via the `definition` "PreviewPins".
+ */
+export interface PreviewPins {
+  main?: ModelPin | null;
+  spotter?: ModelPin | null;
+  triage?: TriagePin | null;
+}
+/**
+ * One role's effective identity from a preview: its connection and the
+ * provider-native model sent upstream. The provider is deliberately absent;
+ * the registry supplies it from the connection rather than trusting a value
+ * from the client.
+ *
+ * This interface was referenced by `ControlChannel`'s JSON-Schema
+ * via the `definition` "ModelPin".
+ */
+export interface ModelPin {
+  connection: string;
+  model: string;
 }
 /**
  * The answer to `POST /sessions`: the id the session was reserved under. The session is

@@ -543,14 +543,18 @@ it finally posts.
 `session_form.rs` holds the operator's raw overrides and the host's latest answer about
 them side by side. The answer never replaces the draft — folding resolved values back in
 would turn every inherited default into an explicit override on the first preview — and
-creation sends the overrides, not the resolved values.
+creation sends the overrides plus, for the roles left untouched, the create-only `pins`
+of the identities the current preview showed. A pin is not an override: it never enters
+the draft, an explicit selection still wins over it, and it is not recorded as a legacy
+pick (docs/control-api.md).
 
 Every field renders its value and the precedence branch that supplied it, because an
 inherited default and an explicit override display the same string otherwise. A field the
 host flagged is a third case with neither a value nor a source, and its message replaces
-the source column. `Start session` is refused while the host has not answered, or has
-answered with issues: posting a creation the host is known to reject spends a round trip
-to learn what is already on screen.
+the source column. `Start session` is refused while a preview is in flight, while the
+last answer does not describe the current draft (there is no snapshot to pin), or when
+the host has answered with issues: posting a creation the host is known to reject spends
+a round trip to learn what is already on screen.
 
 The one field with no host-resolved value is **worktree** (docs/worktrees.md): a
 client-only toggle — `⏎` on its row flips it, `r` puts it back off — whose choice creation
@@ -565,8 +569,10 @@ reachable by the cursor, and the draft's toggle is cleared so creation does not 
 Preview is recomputed on *committed* edits — leaving a picker, accepting an editor, `r`
 resetting a field — never per keystroke, so the request rate follows selections and no
 debounce timer is needed. A reply that arrives after the draft moved on is dropped and the
-current draft re-sent. Opening resolves the untouched draft, so the form shows the defaults
-a session would actually get rather than blanks.
+current draft re-sent, and a launch is refused until the current draft's reply lands, so
+the pins it sends are the values on screen even if the learned rankings change in between.
+Opening resolves the untouched draft, so the form shows the defaults a session would
+actually get rather than blanks.
 
 The working root and environment are the invoking client's, captured on the tokio side
 in `host_dispatch.rs`. The root is displayed, not edited: editing it alone would pair it
@@ -582,8 +588,9 @@ taken so far, then the query, as in `[openrouter] [z-ai] gl▏`.
 
 What the rows are depends on the path and the role. The root with nothing typed lists,
 for the main role, the top five recent picks across connections (as
-`connection/model`, trailer `recent`) and then every connection; the spotter and triage
-roles list the connections alone, since history records only main picks. Under a
+`connection/model`, trailer `recent`) and then every connection; the spotter role lists
+the connections alone, and triage prepends an explicit `same as main` row before them,
+since history records only main picks. Under a
 connection chip the main role lists that connection's top five recents first, then its groups by
 name (trailer `N models`) or, for a provider without groups, its models in catalog order;
 under a group chip, its models. A connection row shows its provider and, when relevant, a
@@ -635,7 +642,9 @@ preview. Tab on a leaf pushes its ancestor chips (connection, then group) and fi
 its own id (`~` alias marker kept) so a variant can be typed.
 Backspace on an empty query removes the last chip whole. Esc clears a non-empty query and
 otherwise returns to the form; `r` on a form row resets that role. There is no inherit row:
-the form's `r` is the reset.
+the form's `r` is the reset. Triage's root row `same as main` sets an explicit shared
+override, a different request from the omission `r` restores; its effective source reads
+`you set` rather than `nothing configured`.
 
 The form reads `GET /inference/catalog` when it opens (stored copies, never waiting on a
 provider), then the dispatcher awaits `GET /inference/catalog/:connection` for every
@@ -696,7 +705,8 @@ from the origin down, so the second starts where the first began. Rows pack to t
 the slack falls below the key hint rather than between the fields and it.
 
 `session_form.rs` owns the draft, focus, and page transitions; `draft.rs` is the override
-state and its conversion to the request; `pages.rs` is where the editors commit; `picker.rs`,
+state, its conversion to the request, and the create-only pins for the roles it leaves
+untouched; `pages.rs` is where the editors commit; `picker.rs`,
 `picker_rows.rs`, and `matcher.rs` are the model picker's keys, rows, and matching rule, and
 `picker_render.rs` gives it its columns and chips for `inline_list.rs`; `render.rs` renders into a supplied rectangle with supplied styles; `inline.rs` is the wired and the offline entry points (the viewport lifecycle is `tui/inline.rs`).
 `sessions.rs`, `keyboard.rs`, and `render_sessions.rs` are the embedded integration. The form receives Escape and Ctrl-C before the session's handlers and

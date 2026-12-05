@@ -9,6 +9,11 @@
 //! the host has no catalog for — resolves from the request unquestioned. "Could not
 //! validate" and "nothing known wrong with it" are the same answer here, and
 //! creation and boot stay authoritative either way.
+//!
+//! When the caller supplies a launch-observation ranking, an omitted role
+//! resolves through the learned outcomes ahead of the legacy, configured, and
+//! automatic fallbacks; explicit requests stand outside that ordering, and a
+//! creation's preview pins stand between the two.
 
 use std::path::PathBuf;
 
@@ -18,6 +23,7 @@ use super::{
     Connection, InferenceRegistry, ModelReference, ResolvedRole, ResolvedTriage, SessionInference,
     TriageChoice, TriageModel, role_secret_values,
 };
+use crate::config::observations::ranking::{LearnedOutcome, Ranking, ScoredOutcome};
 use crate::config::user_config::ModelSelection;
 use crate::inference::api::Error;
 
@@ -79,6 +85,58 @@ pub struct SessionOptions {
     pub temperature: Option<RetiredTemperature>,
 }
 
+/// The effective role choices a `QUERY /sessions` preview reported, sent back
+/// with a creation so the launch uses what a form displayed even if the learned
+/// rankings changed in between. It is create-only and separate from
+/// [`SessionOptions`]: a pin is not an edit, so an explicit selection still
+/// wins, role by role, and an absent pin resolves as if none was sent. A
+/// pinned identity validates like an explicit choice — a connection that is
+/// gone records an issue instead of falling back to a newer default — and its
+/// provenance is [`SelectionSource::Preview`], so it is never recorded in the
+/// legacy explicit-pick tables.
+// (docs/control-api.md) The create-only request field, and the preview that
+// supplies its values.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct PreviewPins {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<ModelPin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spotter: Option<ModelPin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triage: Option<TriagePin>,
+}
+
+/// One role's effective identity from a preview: its connection and the
+/// provider-native model sent upstream. The provider is deliberately absent;
+/// the registry supplies it from the connection rather than trusting a value
+/// from the client.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct ModelPin {
+    pub connection: String,
+    pub model: String,
+}
+
+/// The effective triage mode from a preview. The two modes stay distinct: a
+/// `Shared` pin remains shared when main changes, and a separate pin that names
+/// the main client remains separate. `auto_choice` is carried from the
+/// preview's effective mode because it is behavioral.
+// (docs/triage.md) `auto_choice` selects `tool_choice: auto` rather than
+// forcing the triage tool.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum TriagePin {
+    Shared,
+    Separate {
+        connection: String,
+        model: String,
+        #[serde(default)]
+        auto_choice: bool,
+    },
+}
+
 /// The precedence branch that supplied an effective value. Closed, because a
 /// client renders each branch differently: an inherited value is editable in
 /// place, a requested one is the edit.
@@ -88,8 +146,16 @@ pub struct SessionOptions {
 pub enum SelectionSource {
     /// The request named it.
     Request,
-    /// Past explicit picks, decayed (docs/transport.md): the project mode
-    /// past its mass threshold, else the system-wide aggregate.
+    /// The creation sent back the effective value a `QUERY /sessions` preview
+    /// reported, so the launch uses the choice a form displayed. Not an edit:
+    /// an explicit request wins over it, and it is not recorded as a legacy
+    /// pick.
+    // (docs/control-api.md) The preview-and-create flow that supplies it.
+    Preview,
+    /// A learned default from past launches (docs/transport.md,
+    /// docs/state-store.md): the decayed explicit picks, or the launch
+    /// observations, whose project mass is smoothed by the broader
+    /// distribution.
     History,
     /// `[defaults]` in the user's inference config.
     UserDefault,
@@ -279,6 +345,49 @@ enum Requested {
     /// The request named something unusable. Its issue is already recorded.
     Failed,
 }
+/// Which role a learned outcome resolves, for the usability rule that differs
+/// by role: main and a separate triage run a turn, so their provider must
+/// serve inference; the spotter may sit on a decision-model connection
+/// (docs/permissions.md).
+#[derive(Clone, Copy)]
+enum LearnedRole {
+    Main,
+    Spotter,
+    Triage,
+}
+/// The ordinary answer for a role, computed once ahead of the learned ranking.
+/// Its issues are held back: the learned branch compares against `effective`
+/// without reporting problems for a fallback it does not use, and only a
+/// fallback that becomes the answer commits them.
+struct OrdinaryFallback {
+    effective: Effective<ModelSelection>,
+    issues: Vec<Issue>,
+}
+
+impl OrdinaryFallback {
+    /// The fallback's identity for the learned tie rule, when it is usable for
+    /// `role` — a fallback that could not run is never preferred over a
+    /// learned outcome that can.
+    fn identity(&self, registry: &InferenceRegistry, role: LearnedRole) -> Option<LearnedOutcome> {
+        let selection = self.effective.value.as_ref()?;
+        registry
+            .usable_selection(&selection.connection, &selection.model, role)
+            .map(|selection| LearnedOutcome::Named {
+                connection: selection.connection,
+                model: selection.model,
+            })
+    }
+}
+
+/// Main's identity once it resolved, for ranking the secondary roles after it
+/// ([`Ranking::spotter`], [`Ranking::triage`]). `None` when main did not
+/// resolve: no learned secondary role can condition on it.
+fn learned_main(main: &Effective<ModelSelection>) -> Option<LearnedOutcome> {
+    main.value.as_ref().map(|selection| LearnedOutcome::Named {
+        connection: selection.connection.clone(),
+        model: selection.model.clone(),
+    })
+}
 
 impl InferenceRegistry {
     /// Resolve every option independently, without constructing an endpoint or
@@ -294,10 +403,48 @@ impl InferenceRegistry {
             &crate::config::history::Scope,
         )>,
     ) -> ResolvedOptions {
+        self.resolve_options_ranked(options, project_effort, history, None)
+    }
+
+    /// [`Self::resolve_options`] with a launch-observation ranking supplied by
+    /// the caller. An omitted role resolves through the learned outcomes ahead
+    /// of the legacy, configured, and automatic fallbacks; an explicit request
+    /// stands before both. `None` for the ranking is exactly
+    /// [`Self::resolve_options`].
+    pub fn resolve_options_ranked(
+        &self,
+        options: &SessionOptions,
+        project_effort: Option<&str>,
+        history: Option<(
+            &crate::config::history::History,
+            &crate::config::history::Scope,
+        )>,
+        ranking: Option<&Ranking<'_>>,
+    ) -> ResolvedOptions {
+        self.resolve_options_with_pins(options, project_effort, history, ranking, None)
+    }
+
+    /// [`Self::resolve_options_ranked`] with a creation's preview pins
+    /// ([`PreviewPins`]). An explicit request wins role by role; an omitted
+    /// role with a pin resolves from it, before the learned ranking and the
+    /// ordinary fallback, and a pin that no longer validates records an issue
+    /// rather than falling back. `None` is exactly
+    /// [`Self::resolve_options_ranked`].
+    pub fn resolve_options_with_pins(
+        &self,
+        options: &SessionOptions,
+        project_effort: Option<&str>,
+        history: Option<(
+            &crate::config::history::History,
+            &crate::config::history::Scope,
+        )>,
+        ranking: Option<&Ranking<'_>>,
+        pins: Option<&PreviewPins>,
+    ) -> ResolvedOptions {
         let mut issues = Vec::new();
-        let main = self.resolve_main(options, history, &mut issues);
-        let spotter = self.resolve_spotter(options, &main, &mut issues);
-        let triage = self.resolve_triage(options, &mut issues);
+        let main = self.resolve_main(options, pins, history, ranking, &mut issues);
+        let spotter = self.resolve_spotter(options, &main, pins, ranking, &mut issues);
+        let triage = self.resolve_triage(options, &main, pins, ranking, &mut issues);
         let effort = match (&options.effort, project_effort) {
             (Some(effort), _) => Effective::resolved(effort.clone(), SelectionSource::Request),
             (None, Some(effort)) => {
@@ -332,10 +479,12 @@ impl InferenceRegistry {
     fn resolve_main(
         &self,
         options: &SessionOptions,
+        pins: Option<&PreviewPins>,
         history: Option<(
             &crate::config::history::History,
             &crate::config::history::Scope,
         )>,
+        ranking: Option<&Ranking<'_>>,
         issues: &mut Vec<Issue>,
     ) -> Effective<ModelSelection> {
         match self.requested(
@@ -355,10 +504,26 @@ impl InferenceRegistry {
             // through to the refusal, since no request named it
             // (docs/transport.md).
             Requested::Omitted => {
-                if let Some((store, scope)) = history
-                    && let Some(candidate) = store.default(scope, crate::config::history::now())
-                    && let Some(selected) =
-                        self.select_if_usable(&candidate.connection, &candidate.model)
+                // A pinned choice is what the form displayed. It validates
+                // like an explicit selection: a connection that is gone
+                // records its issue and fails, rather than falling back to a
+                // learned or ordinary default.
+                if let Some(pin) = pins.and_then(|pins| pins.main.as_ref()) {
+                    return inference_only(self.select_pin(pin, "model", issues), "model", issues);
+                }
+                // The learned distribution comes first, with the ordinary
+                // fallback preferred only on a top-score tie. An unusable
+                // candidate is skipped silently; with no usable one, the same
+                // fallback — and its issue, if it has none to offer — is the
+                // answer.
+                let ordinary = self.ordinary_main(history);
+                if let Some(ranking) = ranking
+                    && let Some(LearnedOutcome::Named { connection, model }) = self.learned_outcome(
+                        &ranking.main(),
+                        LearnedRole::Main,
+                        ordinary.identity(self, LearnedRole::Main).as_ref(),
+                    )
+                    && let Some(selected) = self.select_if_usable(&connection, &model)
                 {
                     return inference_only(
                         Effective::resolved(selected, SelectionSource::History),
@@ -366,25 +531,30 @@ impl InferenceRegistry {
                         issues,
                     );
                 }
-                issues.push(Issue::new(
-                    "model",
-                    IssueCode::Required,
-                    "no model was given and no past pick applies",
-                ));
-                Effective::failed()
+                issues.extend(ordinary.issues);
+                inference_only(ordinary.effective, "model", issues)
             }
         }
     }
 
-    /// The history candidate, when its connection is still configured and
-    /// available. Silent (`None`) otherwise, so a stale pick falls through to
-    /// the refusal rather than erroring on a request nobody made.
-    fn select_if_usable(&self, connection: &str, model: &str) -> Option<ModelSelection> {
+    /// A named selection, when its connection is configured and available for
+    /// `role`. Main and a separate triage need a provider that serves a turn;
+    /// the spotter may use a decision-model connection (docs/permissions.md).
+    /// Silent (`None`) otherwise, so an unusable candidate is skipped rather
+    /// than refused.
+    fn usable_selection(
+        &self,
+        connection: &str,
+        model: &str,
+        role: LearnedRole,
+    ) -> Option<ModelSelection> {
         let configured = self.connections.get(connection)?;
         if configured.disabled || configured.credential.is_err() {
             return None;
         }
-        if !configured.provider.serves_inference() {
+        if matches!(role, LearnedRole::Main | LearnedRole::Triage)
+            && !configured.provider.serves_inference()
+        {
             return None;
         }
         Some(ModelSelection {
@@ -394,6 +564,149 @@ impl InferenceRegistry {
         })
     }
 
+    /// The main history candidate, when its connection is still configured and
+    /// available. Silent (`None`) otherwise, so a stale pick falls through to
+    /// the refusal rather than erroring on a request nobody made.
+    fn select_if_usable(&self, connection: &str, model: &str) -> Option<ModelSelection> {
+        self.usable_selection(connection, model, LearnedRole::Main)
+    }
+
+    /// The highest-scoring usable outcome in `outcomes`. Usable outcomes at
+    /// the top score are ties: prefer `fallback` when it is one of them, else
+    /// take the first in the ranking's identity order. `None` leaves the
+    /// caller's ordinary fallback untouched — an empty or wholly unusable
+    /// ranking changes nothing.
+    fn learned_outcome(
+        &self,
+        outcomes: &[ScoredOutcome],
+        role: LearnedRole,
+        fallback: Option<&LearnedOutcome>,
+    ) -> Option<LearnedOutcome> {
+        let mut top: Option<f64> = None;
+        for scored in outcomes {
+            if self.usable_learned(role, &scored.outcome) {
+                top = Some(top.map_or(scored.score, |best| best.max(scored.score)));
+            }
+        }
+        let top = top?;
+        let tied: Vec<&ScoredOutcome> = outcomes
+            .iter()
+            .filter(|scored| scored.score == top && self.usable_learned(role, &scored.outcome))
+            .collect();
+        if let Some(fallback) = fallback
+            && tied.iter().any(|scored| &scored.outcome == fallback)
+        {
+            return Some(fallback.clone());
+        }
+        tied.first().map(|scored| scored.outcome.clone())
+    }
+
+    /// Whether a learned outcome can be used for `role` at all: a triage
+    /// `Shared` stands only for triage, and a named outcome needs a configured,
+    /// available connection — one that serves a turn for main and a separate
+    /// triage.
+    fn usable_learned(&self, role: LearnedRole, outcome: &LearnedOutcome) -> bool {
+        match outcome {
+            LearnedOutcome::Shared => matches!(role, LearnedRole::Triage),
+            LearnedOutcome::Named { connection, model } => {
+                self.usable_selection(connection, model, role).is_some()
+            }
+        }
+    }
+
+    /// Main's ordinary fallback: the legacy past pick, when its connection is
+    /// still usable. The clock is read once here; the learned tie rule and the
+    /// no-learned answer both consume the returned fallback. A stale pick is
+    /// not an issue — it leaves the fallback with the refusal to offer.
+    fn ordinary_main(
+        &self,
+        history: Option<(
+            &crate::config::history::History,
+            &crate::config::history::Scope,
+        )>,
+    ) -> OrdinaryFallback {
+        let selection = history.and_then(|(store, scope)| {
+            let candidate = store.default(scope, crate::config::history::now())?;
+            self.select_if_usable(&candidate.connection, &candidate.model)
+        });
+        match selection {
+            Some(selection) => OrdinaryFallback {
+                effective: Effective::resolved(selection, SelectionSource::History),
+                issues: Vec::new(),
+            },
+            None => OrdinaryFallback {
+                effective: Effective::failed(),
+                issues: vec![Issue::new(
+                    "model",
+                    IssueCode::Required,
+                    "no model was given and no past pick applies",
+                )],
+            },
+        }
+    }
+
+    /// Spotter's ordinary fallback: `[defaults].spotter` when configured, else
+    /// the main connection's `spotter-model`, a decision model, then the main
+    /// provider's cheap band. Issues are held until the fallback is used, so a
+    /// learned winner suppresses them. An explicit spotter resolves before
+    /// this and never reaches it.
+    fn ordinary_spotter(&self, main: &Effective<ModelSelection>) -> OrdinaryFallback {
+        let mut issues = Vec::new();
+        let effective = match self.defaults.spotter.as_ref() {
+            Some(default) => self.select(
+                default,
+                "spotter_model",
+                SelectionSource::UserDefault,
+                &mut issues,
+            ),
+            None => match main.value.as_ref() {
+                // The main connection's own configuration comes first
+                // (`spotter-model`), then the arm's built-in default. Both are
+                // answers about a catalog this harness does not compile, so a
+                // connection with its own cheap model is the more specific of
+                // the two.
+                Some(main) => match self
+                    .connections
+                    .get(&main.connection)
+                    .and_then(|connection| connection.spotter_model.clone())
+                    .map(|model| (main_selection(main, model), SelectionSource::MainProvider))
+                    .or_else(|| {
+                        self.decision_spotter()
+                            .map(|selection| (selection, SelectionSource::DecisionConnection))
+                    })
+                    .or_else(|| {
+                        self.default_spotter(main).map(|model| {
+                            (main_selection(main, model), SelectionSource::MainProvider)
+                        })
+                    }) {
+                    Some((selection, source)) => Effective::resolved(selection, source),
+                    // A custom endpoint has no cheap band to borrow and no
+                    // catalog to read one from: whatever the operator pointed
+                    // at is the whole domain, so the spotter has to be named
+                    // rather than guessed.
+                    None => {
+                        issues.push(Issue::new(
+                            "spotter_model",
+                            IssueCode::Required,
+                            format!(
+                                "{} publishes no model catalog to pick a default spotter \
+                                 from — name one in [defaults].spotter or on the \
+                                 connection as `spotter-model`",
+                                main.provider
+                            ),
+                        ));
+                        Effective::failed()
+                    }
+                },
+                // No main to borrow a provider from: the spotter is
+                // unresolvable for a reason main's issue already states, so
+                // this adds no second issue for one mistake.
+                None => Effective::failed(),
+            },
+        };
+        OrdinaryFallback { effective, issues }
+    }
+
     /// Spotter falls back to the main connection's provider default, so it needs
     /// main's selection — but only for that branch. An explicit spotter resolves
     /// whether or not main did, which is what keeps the two independent.
@@ -401,6 +714,8 @@ impl InferenceRegistry {
         &self,
         options: &SessionOptions,
         main: &Effective<ModelSelection>,
+        pins: Option<&PreviewPins>,
+        ranking: Option<&Ranking<'_>>,
         issues: &mut Vec<Issue>,
     ) -> Effective<ModelSelection> {
         match self.requested(
@@ -416,61 +731,34 @@ impl InferenceRegistry {
                 SelectionSource::Request,
                 issues,
             ),
-            Requested::Omitted => match self.defaults.spotter.as_ref() {
-                Some(default) => self.select(
-                    default,
-                    "spotter_model",
-                    SelectionSource::UserDefault,
-                    issues,
-                ),
-                // Then the main connection's own `spotter-model`, then a decision
-                // model on any connection with access to one, then the main
-                // provider's cheap band.
-                None => match main.value.as_ref() {
-                    // The main connection's own configuration comes first
-                    // (`spotter-model`), then the arm's built-in default. Both are
-                    // answers about a catalog this harness does not compile, so a
-                    // connection with its own cheap model is the more
-                    // specific of the two.
-                    Some(main) => match self
-                        .connections
-                        .get(&main.connection)
-                        .and_then(|connection| connection.spotter_model.clone())
-                        .map(|model| (main_selection(main, model), SelectionSource::MainProvider))
-                        .or_else(|| {
-                            self.decision_spotter()
-                                .map(|selection| (selection, SelectionSource::DecisionConnection))
-                        })
-                        .or_else(|| {
-                            self.default_spotter(main).map(|model| {
-                                (main_selection(main, model), SelectionSource::MainProvider)
-                            })
-                        }) {
-                        Some((selection, source)) => Effective::resolved(selection, source),
-                        // A custom endpoint has no cheap band to borrow and no
-                        // catalog to read one from: whatever the operator pointed
-                        // at is the whole domain, so the spotter has to be named
-                        // rather than guessed.
-                        None => {
-                            issues.push(Issue::new(
-                                "spotter_model",
-                                IssueCode::Required,
-                                format!(
-                                    "{} publishes no model catalog to pick a default spotter \
-                                     from — name one in [defaults].spotter or on the \
-                                     connection as `spotter-model`",
-                                    main.provider
-                                ),
-                            ));
-                            Effective::failed()
-                        }
-                    },
-                    // No main to borrow a provider from: the spotter is unresolvable
-                    // for a reason main's issue already states, so this adds no
-                    // second issue for one mistake.
-                    None => Effective::failed(),
-                },
-            },
+            Requested::Omitted => {
+                // A pinned spotter is what the form displayed. It validates
+                // like an explicit selection and fails with its own issue when
+                // it no longer does, rather than taking a learned or configured
+                // replacement.
+                if let Some(pin) = pins.and_then(|pins| pins.spotter.as_ref()) {
+                    return self.select_pin(pin, "spotter_model", issues);
+                }
+                // A learned spotter comes first, with the ordinary fallback —
+                // configured or automatic — preferred only on a top-score tie.
+                // With nothing learned usable, the same fallback, and its
+                // issue, is the answer.
+                let ordinary = self.ordinary_spotter(main);
+                if let Some(ranking) = ranking
+                    && let Some(main_outcome) = learned_main(main)
+                    && let Some(LearnedOutcome::Named { connection, model }) = self.learned_outcome(
+                        &ranking.spotter(&main_outcome),
+                        LearnedRole::Spotter,
+                        ordinary.identity(self, LearnedRole::Spotter).as_ref(),
+                    )
+                    && let Some(selection) =
+                        self.usable_selection(&connection, &model, LearnedRole::Spotter)
+                {
+                    return Effective::resolved(selection, SelectionSource::History);
+                }
+                issues.extend(ordinary.issues);
+                ordinary.effective
+            }
         }
     }
 
@@ -496,12 +784,58 @@ impl InferenceRegistry {
         })
     }
 
+    /// A triage pin as the preview reported it. A shared pin is shared even
+    /// when main resolves differently; a separate pin validates like an
+    /// explicit separate choice, so an unusable one fails with its own issue
+    /// rather than becoming shared, and it keeps the preview's `auto_choice`.
+    fn pinned_triage(
+        &self,
+        pin: &TriagePin,
+        issues: &mut Vec<Issue>,
+    ) -> Effective<EffectiveTriage> {
+        match pin {
+            TriagePin::Shared => {
+                Effective::resolved(EffectiveTriage::Shared, SelectionSource::Preview)
+            }
+            TriagePin::Separate {
+                connection,
+                model,
+                auto_choice,
+            } => {
+                let selected = self.select_pin(
+                    &ModelPin {
+                        connection: connection.clone(),
+                        model: model.clone(),
+                    },
+                    "triage",
+                    issues,
+                );
+                let Some(selection) = selected.value else {
+                    return Effective::failed();
+                };
+                if !requires_inference(&selection, "triage", issues) {
+                    return Effective::failed();
+                }
+                Effective::resolved(
+                    EffectiveTriage::Separate {
+                        selection,
+                        auto_choice: *auto_choice,
+                    },
+                    SelectionSource::Preview,
+                )
+            }
+        }
+    }
+
     /// The effective triage client is what a session would actually get: the
     /// request's choice, else main's own client: there is no configured triage
     /// default (docs/transport.md).
     fn resolve_triage(
         &self,
         options: &SessionOptions,
+        main: &Effective<ModelSelection>,
+        pins: Option<&PreviewPins>,
+        ranking: Option<&Ranking<'_>>,
         issues: &mut Vec<Issue>,
     ) -> Effective<EffectiveTriage> {
         let (selection, auto_choice, source) = match &options.triage {
@@ -525,9 +859,51 @@ impl InferenceRegistry {
                 };
                 (reference, *auto_choice, SelectionSource::Request)
             }
-            // No configured triage: an omitted triage shares the main client,
-            // whatever main resolved to (docs/transport.md).
+            // No configured triage: a learned triage comes first, with shared
+            // main preferred on a top-score tie. With nothing learned usable,
+            // an omitted triage shares the main client, whatever main resolved
+            // to (docs/transport.md).
             None => {
+                // A pinned triage is the effective mode the form displayed,
+                // and its two modes stay distinct: a shared pin is shared even
+                // when main changed, and a separate pin that names main is
+                // still separate.
+                if let Some(pin) = pins.and_then(|pins| pins.triage.as_ref()) {
+                    return self.pinned_triage(pin, issues);
+                }
+                if let Some(ranking) = ranking
+                    && let Some(main_outcome) = learned_main(main)
+                    && let Some(outcome) = self.learned_outcome(
+                        &ranking.triage(&main_outcome),
+                        LearnedRole::Triage,
+                        Some(&LearnedOutcome::Shared),
+                    )
+                {
+                    match outcome {
+                        LearnedOutcome::Shared => {
+                            return Effective::resolved(
+                                EffectiveTriage::Shared,
+                                SelectionSource::History,
+                            );
+                        }
+                        LearnedOutcome::Named { connection, model } => {
+                            if let Some(selection) =
+                                self.usable_selection(&connection, &model, LearnedRole::Triage)
+                            {
+                                return Effective::resolved(
+                                    EffectiveTriage::Separate {
+                                        selection,
+                                        // The observation records what ran, not
+                                        // whether a form auto-picked it; a learned
+                                        // separate client is not an automatic choice.
+                                        auto_choice: false,
+                                    },
+                                    SelectionSource::History,
+                                );
+                            }
+                        }
+                    }
+                }
                 return Effective::resolved(EffectiveTriage::Shared, SelectionSource::SharedMain);
             }
         };
@@ -637,6 +1013,23 @@ impl InferenceRegistry {
             },
             source,
         )
+    }
+    /// A pinned identity, resolved through the same splitter as an explicit
+    /// request: an empty model gets that edit's `Required` issue and an unknown
+    /// connection gets `select`'s. Only the source differs — a pin is
+    /// [`SelectionSource::Preview`], not `Request`.
+    fn select_pin(
+        &self,
+        pin: &ModelPin,
+        field: &'static str,
+        issues: &mut Vec<Issue>,
+    ) -> Effective<ModelSelection> {
+        let reference = match self.requested(Some(&pin.connection), Some(&pin.model), field, issues)
+        {
+            Requested::Reference(reference) => reference,
+            Requested::Omitted | Requested::Failed => return Effective::failed(),
+        };
+        self.select(&reference, field, SelectionSource::Preview, issues)
     }
 
     /// Creation's half: refuse anything preview would have flagged, then attach

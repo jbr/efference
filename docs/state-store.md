@@ -16,8 +16,9 @@ schema.
 
 | Table | One row per | Held by | What reads it |
 |---|---|---|---|
-| `model_picks` | an explicit model pick | `src/config/history.rs` | the recent menu and the omitted-branch default ([transport.md](transport.md)) |
-| `triage_picks` | an explicit separate triage pick, with the main model it ran with | `src/config/history.rs` | nothing yet; recorded for a later pairing default |
+| `model_picks` | an explicit model pick | `src/config/history.rs` | recent menus and the main-model fallback when there is no usable learned default |
+| `triage_picks` | an explicit separate triage pick, with the main model it ran with | `src/config/history.rs` | not used for learned defaults |
+| `launch_observations` | a successful launch with its time, project/config scope, effective main and spotter, and shared or separate triage | `src/config/observations.rs` | default suggestions for preview and creation |
 | `model_catalog` | a connection | `src/inference/catalog.rs` | the model menus ([model-catalog.md](model-catalog.md)) |
 | `remembered_projects` | a directory a session was started in | `src/host/remembered.rs` | the launch index, `GET /projects` ([control-api.md](control-api.md)) |
 | `session_ids` | a session id and the root holding it | `src/host/session_ids.rs` | id minting, explicit names and resume ([session-title.md](session-title.md)) |

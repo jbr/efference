@@ -77,6 +77,10 @@ impl Row {
 fn source_label(source: SelectionSource) -> &'static str {
     match source {
         SelectionSource::Request => "you set",
+        // Only a creation resolves a pin; a preview never does, so this row is
+        // not reached from the form today. Kept exhaustive for the branch the
+        // enum defines.
+        SelectionSource::Preview => "preview",
         SelectionSource::History => "recent pick",
         SelectionSource::UserDefault => "your default",
         SelectionSource::MainProvider => "main's provider",
@@ -211,7 +215,7 @@ impl Form {
     /// waiting for. A preview in flight and no host at all are different states,
     /// and an all-`—` column means the second one when nothing was ever sent.
     pub(super) fn status(&self) -> String {
-        match (&self.note, self.pending.is_some(), &self.resolved) {
+        match (&self.note, !self.pending.is_empty(), &self.resolved) {
             (Some(note), _, _) => note.clone(),
             (None, true, _) => "resolving this draft with the host…".into(),
             (None, false, None) => "no host is resolving this draft".into(),

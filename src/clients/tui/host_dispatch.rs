@@ -54,8 +54,13 @@ pub(super) async fn serve(
                 }
                 continue;
             }
-            HostCmd::Create { options, worktree } => {
-                let created = create_session(&client, origin.as_deref(), options, worktree).await;
+            HostCmd::Create {
+                options,
+                pins,
+                worktree,
+            } => {
+                let created =
+                    create_session(&client, origin.as_deref(), options, pins, worktree).await;
                 if events.send(TuiEvent::Created(created)).is_err() {
                     break;
                 }
@@ -234,6 +239,7 @@ async fn create_session(
     client: &Client,
     origin: Result<&std::path::Path, &std::io::Error>,
     options: crate::inference::SessionOptions,
+    pins: Option<crate::inference::PreviewPins>,
     worktree: bool,
 ) -> Result<String, String> {
     let cwd = origin
@@ -246,6 +252,7 @@ async fn create_session(
     // is not `detached` (docs/tools.md).
     let request = crate::protocol::sessions::CreateSession {
         options,
+        pins,
         worktree,
         env: Some(env),
         ..crate::protocol::sessions::CreateSession::new(cwd)

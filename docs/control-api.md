@@ -173,9 +173,11 @@ sessions from one process. Its own routes are the listener's, not a session's:
 
   **`effective` is what a session would actually get**, field by field: the value
   and the precedence branch that supplied it. `source` is closed —
-  `request`, `history`, `user_default`, `main_provider`, `decision_connection`,
-  `project_config`, `provider_default`, `shared_main` — and only the branches that
-  apply to a field occur for it.
+  `request`, `preview`, `history`, `user_default`, `main_provider`,
+  `decision_connection`, `project_config`, `provider_default`, `shared_main` — and
+  only the branches that apply to a field occur for it. `preview` is a
+  creation-only branch: a preview never resolves its own pins, so a
+  `QUERY /sessions` response cannot carry it.
   `triage` resolves to `{"mode": "shared"}` or a flattened separate selection; with
   no triage in the request it is `shared`, since there is no configured triage
   default.
@@ -211,10 +213,10 @@ sessions from one process. Its own routes are the listener's, not a session's:
 
   Only malformed JSON or a non-object body is `400`; every field-level problem is
   an issue inside a `200`. This is a preview, not a reservation: the host retains
-  nothing, and a client sends its own overrides — not these effective values — to
-  creation, which resolves again through the same flow (`inference/options.rs`).
-  Available on every authenticated listener, Unix and TCP alike: it mints nothing
-  and reads no environment.
+  nothing. Creation resolves again through the same flow (`inference/options.rs`),
+  whether the client sends only its own overrides or also sends these effective
+  values back as `pins` (see `POST /sessions`). Available on every authenticated
+  listener, Unix and TCP alike: it mints nothing and reads no environment.
 - A working directory a client sends may begin with `~`, alone or followed by `/`: the
   host reads it as its own process's home directory before checking that the path is
   absolute. That covers the `cwd` of `QUERY /sessions`, `POST /sessions` and an `active`
@@ -231,11 +233,23 @@ sessions from one process. Its own routes are the listener's, not a session's:
   `~`-led reads "must be an absolute path or start with ~".
 - `POST /sessions` — create a session. The body is the session request: `cwd`
   (absolute, always sent), the `QUERY /sessions` selections above, and optionally
-  `env`, `name`, `config`, `effort`, `upstream`, `autonomous`,
+  `pins`, `env`, `name`, `config`, `effort`, `upstream`, `autonomous`,
   `reauth`, `keep_scratch`, and `detached` (meaningful for a session-driven create
   only: whether the new session outlives its creator, docs/tools.md). A supplied
   `temperature` (any non-null value) is refused with the `retired` issue above,
   before the id is reserved.
+  `pins` is optional and create-only: the effective role choices the client's
+  `QUERY /sessions` request reported, so the launch uses what a form displayed
+  even if the learned rankings changed in between. Each role is independent:
+  `main` and `spotter` name a `connection` and `model` (the provider is resolved
+  from the registry, not supplied), and `triage` is `{"mode": "shared"}` or a
+  separate `{"mode": "separate", "connection": …, "model": …, "auto_choice": …}`.
+  An explicit selection for a role wins over its pin; an untouched pin resolves
+  ahead of the learned and ordinary defaults, validates like an explicit choice —
+  a connection that is gone is a `400` before anything is reserved — and carries
+  a `preview` source. A pin is not recorded as a legacy pick. A shared pin stays
+  shared even when main resolves elsewhere, and a separate pin that names main
+  stays separate.
   `name` omitted mints an `adjective-noun` id free on the host and under the
   session base ([session-title.md](session-title.md)). `refuse_authorization: true`
   fails the mount of an MCP server that asks for authorization instead of starting
@@ -244,8 +258,8 @@ sessions from one process. Its own routes are the listener's, not a session's:
   then `boot::prepare` with the MCP mounts — runs after the answer (*A starting
   session*, below). `400` with the reason when what the request alone specifies is
   unusable — the body, the name, the cwd, a supplied environment, a role
-  selection — in which case nothing was reserved. A failure during preparation is
-  the starting session's, read from its `starting` topic.
+  selection, a stale pin — in which case nothing was reserved. A failure during
+  preparation is the starting session's, read from its `starting` topic.
   `env` is the session's complete base environment and is optional: supplied, it
   is used outright and no hook runs; omitted, the host establishes one for `cwd`
   from the user-wide `env_hook`, or from the environment the host itself started

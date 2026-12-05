@@ -33,6 +33,9 @@ pub(super) enum Target {
         connection: String,
         model: String,
     },
+    /// Explicitly share the main client. Offered at the triage root so the
+    /// explicit choice stays distinct from leaving the role untouched.
+    SameAsMain,
 }
 
 impl Target {
@@ -352,6 +355,12 @@ impl Form {
                 }
             })
             .collect();
+        // The triage root offers "same as main" separately from leaving the
+        // role untouched: the former is an explicit override, the latter
+        // inherits a configured default.
+        if *role == Role::Triage && path.is_empty() && text.trim().is_empty() {
+            rows.insert(0, same_as_main_row());
+        }
         if let Some(Chip::Connection(connection)) = level.first()
             && !text.is_empty()
             && !text.chars().any(char::is_whitespace)
@@ -371,20 +380,41 @@ impl Form {
             if listed {
                 return rows;
             }
-            rows.push(PickerRow {
-                target: Target::Typed {
-                    connection: connection.clone(),
-                    model: model.clone(),
-                },
-                id: format!("use `{model}` as model id"),
-                name: String::new(),
-                context: None,
-                price: None,
-                created: None,
-                trailer: String::new(),
-                dim: false,
-            });
+            rows.push(typed_id_row(connection.clone(), &model));
         }
         rows
+    }
+}
+
+/// The triage picker's explicit "same as main" row, offered before the
+/// connections at the root. It is a pick like any other, even though it names
+/// no model: choosing it sets the explicit shared override.
+fn same_as_main_row() -> PickerRow {
+    PickerRow {
+        target: Target::SameAsMain,
+        id: "same as main".into(),
+        name: String::new(),
+        context: None,
+        price: None,
+        created: None,
+        trailer: String::new(),
+        dim: false,
+    }
+}
+
+/// A typed model id offered as a leaf under its connection chip.
+fn typed_id_row(connection: String, model: &str) -> PickerRow {
+    PickerRow {
+        target: Target::Typed {
+            connection,
+            model: model.to_string(),
+        },
+        id: format!("use `{model}` as model id"),
+        name: String::new(),
+        context: None,
+        price: None,
+        created: None,
+        trailer: String::new(),
+        dim: false,
     }
 }

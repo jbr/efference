@@ -159,7 +159,10 @@ impl Scope {
         Self { cwd, config_key }
     }
 
-    fn matches(&self, cwd: &str, config_key: &str) -> bool {
+    /// Whether a stored row's flattened scope columns name this scope — the
+    /// text encoding [`Scope::for_request`] produces. Shared with the
+    /// observation ranking, which narrows pooled rows to the creating scope.
+    pub(crate) fn matches(&self, cwd: &str, config_key: &str) -> bool {
         self.cwd.to_string_lossy() == cwd && self.config_key == config_key
     }
 }
@@ -445,8 +448,10 @@ fn aggregate(picks: Vec<&Pick>, connection: Option<&str>, now: i64) -> Vec<Ranke
 
 /// One row's vote at `now`: exponential decay with half-life
 /// [`HALF_LIFE_DAYS`]. A pick from the future (clock skew across machines
-/// sharing a home directory) counts full rather than overflowing.
-fn weight(at: i64, now: i64) -> f64 {
+/// sharing a home directory) counts full rather than overflowing. Shared
+/// with the observation ranking ([`super::observations::ranking`]), which
+/// weights launch observations on the same curve.
+pub(crate) fn weight(at: i64, now: i64) -> f64 {
     let age_days = ((now - at).max(0) as f64) / 86_400.0;
     0.5f64.powf(age_days / HALF_LIFE_DAYS)
 }

@@ -238,6 +238,9 @@ pub(crate) enum HostCmd {
     /// the resolvable options (docs/worktrees.md).
     Create {
         options: crate::inference::SessionOptions,
+        /// The effective identities the form's current preview showed for the
+        /// roles it left untouched (docs/control-api.md).
+        pins: Option<crate::inference::PreviewPins>,
         worktree: bool,
     },
     /// `GET /sessions?state=archived` for the dispatcher's working root — the

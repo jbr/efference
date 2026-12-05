@@ -167,12 +167,6 @@ fn session_options_response(host: &Host, decoded: DecodedOptions, worktree: bool
         options,
         mut issues,
     } = decoded;
-    // The omitted branch defaults to past picks in the proposed root, keyed
-    // the way creation keys them — so preview reports the default creation
-    // would build. If the root cannot be scoped, there is no history to use.
-    let scope = cwd
-        .as_ref()
-        .map(|cwd| crate::config::history::Scope::for_request(cwd, config.as_deref()));
     // Effort can be inherited from the project config, so preview reads the one
     // creation would select. A config that will not load is an issue, never its
     // contents or the parser's view of them.
@@ -192,12 +186,24 @@ fn session_options_response(host: &Host, decoded: DecodedOptions, worktree: bool
         // roles depends on it.
         None => None,
     };
-    let history = scope
-        .as_ref()
-        .map(|scope| (host.inference.history(), scope));
-    let mut resolved = host
-        .inference
-        .resolve_options(&options, project_effort.as_deref(), history);
+    // The same resolution creation runs: one scope, one observation snapshot,
+    // and one clock, so preview reports the default creation would build. A root
+    // that did not decode has no scope; its own issue already says so.
+    let mut resolved = match cwd.as_deref() {
+        Some(cwd) => {
+            host.resolve_creation_options(
+                &options,
+                project_effort.as_deref(),
+                cwd,
+                config.as_deref(),
+                None,
+            )
+            .resolved
+        }
+        None => host
+            .inference
+            .resolve_options(&options, project_effort.as_deref(), None),
+    };
     // A field the decoder rejected never reached resolution, which would report
     // it as an ordinary omission. Blank it, so every issue's field reads the same.
     for issue in &issues {

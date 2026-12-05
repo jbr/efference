@@ -489,6 +489,7 @@ pub mod env;
 pub mod env_table;
 pub mod guide;
 pub mod history;
+pub mod observations;
 pub mod policy;
 pub mod user_config;
 

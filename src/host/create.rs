@@ -48,7 +48,7 @@ impl Host {
             ),
             None => None,
         };
-        let plan = self.plan_creation(&body, &project)?;
+        let plan = self.plan_creation(&body)?;
         // The session base is what an id must be free in, on disk and in the live
         // map — a dead session's directory still holds its name
         // (docs/session-title.md). A candidate is also taken when the creation mints
@@ -120,23 +120,60 @@ impl Host {
         Ok(starting)
     }
 
+    /// The resolution preview and creation share: one working root and config
+    /// determine one scope, the launch observations are read once as one snapshot,
+    /// and one clock ages them. `cwd` is the caller's canonical working root; a
+    /// root inside a managed worktree scopes to its project, the root creations
+    /// record under (docs/state-store.md). `project_effort` is the selected
+    /// config's `[transport].effort`, already loaded by the caller. `pins` are a
+    /// creation's preview choices; preview passes `None` and resolves the ordinary
+    /// defaults. Resolution reads no files and no credential material.
+    pub(crate) fn resolve_creation_options(
+        &self,
+        options: &SessionOptions,
+        project_effort: Option<&str>,
+        cwd: &std::path::Path,
+        config: Option<&std::path::Path>,
+        pins: Option<&crate::inference::PreviewPins>,
+    ) -> CreationResolution {
+        let root = crate::record::session_dir::worktree::project_of(cwd)
+            .unwrap_or_else(|| cwd.to_path_buf());
+        let scope = crate::config::history::Scope::for_request(&root, config);
+        let at = crate::config::history::now();
+        let snapshot = self.observations.all();
+        let ranking = crate::config::observations::ranking::Ranking::new(&snapshot, &scope, at);
+        let resolved = self.inference.resolve_options_with_pins(
+            options,
+            project_effort,
+            Some((self.inference.history(), &scope)),
+            Some(&ranking),
+            pins,
+        );
+        CreationResolution {
+            resolved,
+            scope,
+            at,
+        }
+    }
+
     /// What a creation resolves from its request alone, before anything is reserved:
     /// the role selections and the history and index records a started session
     /// leaves.
-    fn plan_creation(
-        &self,
-        body: &CreateSession,
-        project: &std::path::Path,
-    ) -> Result<CreationPlan, String> {
+    fn plan_creation(&self, body: &CreateSession) -> Result<CreationPlan, String> {
         // The same resolution preview reports, then credentials for the roles it
-        // selected. Project effort is boot's to apply, so it is not resolved here.
-        // History is resolved here: the omitted branch defaults to past picks
-        // in this project, and the write below records an explicit pick.
-        let scope = crate::config::history::Scope::for_request(project, body.config.as_deref());
-        let resolved = self.inference.resolve_options(
+        // selected: one scope and clock for the ranking, the legacy fallback, and
+        // the observation this creation records if it starts. Project effort is
+        // boot's to apply, so it is not resolved here.
+        let CreationResolution {
+            resolved,
+            scope,
+            at,
+        } = self.resolve_creation_options(
             &body.options,
             None,
-            Some((self.inference.history(), &scope)),
+            &body.cwd,
+            body.config.as_deref(),
+            body.pins.as_ref(),
         );
         // Whether the main model was an explicit human pick: only those are
         // recorded, never an inherited default, so the default cannot reinforce
@@ -155,6 +192,24 @@ impl Host {
             .inference
             .prepare(resolved)
             .map_err(|error| format!("{error}; {}", self.offered_models()))?;
+        // One complete row of what this creation launches with, built from the
+        // clients it will actually run. Recorded only after adoption below, so a
+        // creation that never starts leaves none (docs/state-store.md).
+        let observation = crate::config::observations::Observation::new(
+            at,
+            &scope,
+            inference.main().0,
+            inference.spotter().0,
+            match inference.triage() {
+                None => crate::config::observations::ObservationTriage::Shared,
+                Some((selection, _, _)) => {
+                    crate::config::observations::ObservationTriage::Separate {
+                        connection: selection.connection.clone(),
+                        model: selection.model.clone(),
+                    }
+                }
+            },
+        );
         // Remember the pick this creation made, for the omitted-branch default
         // and the recent menus. Built before the request moves the inference
         // away; recorded after the session starts, so only sessions that
@@ -163,7 +218,7 @@ impl Host {
         let pick = main_explicit.then(|| {
             let (selection, _) = inference.main();
             crate::config::history::Pick {
-                at: crate::config::history::now(),
+                at,
                 cwd: scope.cwd.to_string_lossy().into_owned(),
                 config_key: scope.config_key.clone(),
                 connection: selection.connection.clone(),
@@ -175,7 +230,7 @@ impl Host {
         // for later pairing defaults (docs/state-store.md). Never the shared
         // fallback, which has no triage client to name.
         let triage_pick = crate::config::history::TriagePick::for_creation(
-            crate::config::history::now(),
+            at,
             &scope,
             triage_explicit,
             inference.main().0,
@@ -188,7 +243,7 @@ impl Host {
         // the template configuration's spelling, never the session's own copy, so
         // the index can hand a client back exactly what to create with.
         let launch = remembered::Project {
-            last_used_at: crate::config::history::now(),
+            last_used_at: at,
             cwd: scope.cwd.clone(),
             config_key: scope.config_key.clone(),
             config: body.config.clone(),
@@ -196,6 +251,7 @@ impl Host {
         Ok(CreationPlan {
             options: body.options.clone(),
             inference,
+            observation,
             pick,
             triage_pick,
             launch,
@@ -229,6 +285,7 @@ impl Host {
         let CreationPlan {
             options,
             inference,
+            observation,
             pick,
             triage_pick,
             launch,
@@ -266,6 +323,10 @@ impl Host {
             Some(starting),
         )?;
         self.record_options(&id, options);
+        // One complete observation of what this launch actually ran with. After
+        // adoption, so a creation that does not start leaves none; best-effort,
+        // so the store never fails a creation that did (docs/state-store.md).
+        self.observations.record(&observation);
         // Remember the pick this creation made, for the omitted-branch default
         // and the recent menus, and the directory it started in, for the index.
         // Both after the session exists, so neither remembers a creation that
@@ -288,7 +349,18 @@ impl Host {
 struct CreationPlan {
     options: SessionOptions,
     inference: crate::inference::SessionInference,
+    /// The complete row this launch records once the session adopts.
+    observation: crate::config::observations::Observation,
     pick: Option<crate::config::history::Pick>,
     triage_pick: Option<crate::config::history::TriagePick>,
     launch: remembered::Project,
+}
+
+/// What the shared creation resolution settled, beside the resolved options:
+/// the scope the omitted-role defaults and the observation key on, and the one
+/// clock both the ranking and the observation use.
+pub(crate) struct CreationResolution {
+    pub resolved: crate::inference::ResolvedOptions,
+    pub scope: crate::config::history::Scope,
+    pub at: i64,
 }

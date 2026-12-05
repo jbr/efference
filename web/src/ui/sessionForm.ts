@@ -8,7 +8,9 @@
 // raw overrides and the host's answer never replaces it** — folding resolved
 // values back in would turn every inherited default into an explicit override
 // on the first preview — so `sessionRequest` sends the overrides and never the
-// effective values. And **one request counter answers staleness**: a reply
+// effective values. Creation is the one place they travel, as the create-only
+// `pins` for untouched roles, and they are never written back into the draft.
+// And **one request counter answers staleness**: a reply
 // that lands after the draft moved on describes a draft nobody is looking at,
 // so it is dropped rather than shown.
 
@@ -16,6 +18,7 @@ import type {
   EffectiveTriage,
   ModelSelection,
   PreviewIssue,
+  PreviewPins,
   ProjectEntry,
   ResolvedOptions,
 } from "../api/types.ts";
@@ -51,9 +54,11 @@ export interface RoleDraft {
 }
 
 /** Triage either shares the main client or names its own. Inheriting sends
- * nothing, so an untouched triage resolves to sharing main. */
+ * nothing, leaving the host's configured default in charge; an explicit
+ * `shared` is an operator override that also bypasses a configured separate
+ * default, so the two are not the same request even where both resolve shared. */
 export type TriageDraft =
-  { mode: "inherit" } | ({ mode: "separate" } & RoleDraft);
+  { mode: "inherit" } | { mode: "shared" } | ({ mode: "separate" } & RoleDraft);
 
 /** An empty draft: a session with nothing overridden, which is what the host
  * resolves on its own. */
@@ -70,8 +75,9 @@ export const emptyDraft = (
   worktree: false,
 });
 
-/** The body both `QUERY /sessions` and `POST /sessions` take. One conversion
- * feeds both, so the preview and the creation cannot drift.
+/** The draft's own overrides, which both `QUERY /sessions` and `POST /sessions`
+ * take. One conversion feeds both, so the preview and the creation cannot
+ * drift; `creationRequest` adds the pins only creation takes.
  *
  * `env` is deliberately absent: the host establishes the environment from the
  * user-wide hook or its own, and a client cannot supply one worth supplying. */
@@ -81,15 +87,7 @@ export function sessionRequest(draft: Draft): Record<string, unknown> {
     ...(draft.config === null ? {} : { config: draft.config }),
     ...roleRequest("main", draft.main),
     ...roleRequest("spotter", draft.spotter),
-    ...(draft.triage.mode === "inherit"
-      ? {}
-      : {
-          triage: {
-            mode: "separate",
-            connection: draft.triage.connection,
-            model: draft.triage.model,
-          },
-        }),
+    ...triageRequest(draft.triage),
     ...(draft.effort === null ? {} : { effort: draft.effort }),
     ...(draft.worktree ? { worktree: true } : {}),
   };
@@ -110,6 +108,70 @@ const roleRequest = (role: "main" | "spotter", draft: RoleDraft | null) => {
     [`${prefix}model`]: draft.model,
   };
 };
+
+/** Triage's wire form: inheritance sends nothing, an explicit shared names only
+ * the mode, and separate names its client. */
+const triageRequest = (draft: TriageDraft) => {
+  if (draft.mode === "inherit") return {};
+  if (draft.mode === "shared") return { triage: { mode: "shared" } };
+  return {
+    triage: {
+      mode: "separate",
+      connection: draft.connection,
+      model: draft.model,
+    },
+  };
+};
+
+/** The create-only pins for the roles the operator left untouched: the
+ * effective identities the preview displayed, so the launch uses what was on
+ * screen even if the learned rankings moved in between. A touched role is an
+ * explicit selection and sends no pin — the request already names it. A role
+ * with no effective value has nothing to pin, and its absence resolves as
+ * omission. The provider is dropped; the host reads it from the connection
+ * rather than trusting a client value. */
+export function previewPins(
+  draft: Draft,
+  answer: ResolvedOptions,
+): PreviewPins | undefined {
+  const pins: PreviewPins = {};
+  if (draft.main === null) {
+    const value = answer.effective.main.value;
+    if (value !== null)
+      pins.main = { connection: value.connection, model: value.model };
+  }
+  if (draft.spotter === null) {
+    const value = answer.effective.spotter.value;
+    if (value !== null)
+      pins.spotter = { connection: value.connection, model: value.model };
+  }
+  if (draft.triage.mode === "inherit") {
+    const value = answer.effective.triage.value;
+    if (value?.mode === "shared") pins.triage = { mode: "shared" };
+    else if (value?.mode === "separate")
+      pins.triage = {
+        mode: "separate",
+        connection: value.connection,
+        model: value.model,
+        auto_choice: value.auto_choice,
+      };
+  }
+  return Object.keys(pins).length === 0 ? undefined : pins;
+}
+
+/** The creation body: the draft's own overrides, plus pins for the roles it
+ * left untouched. Only creation carries `pins`; a preview asks the host to
+ * resolve the draft itself. */
+export function creationRequest(
+  draft: Draft,
+  answer: ResolvedOptions,
+): Record<string, unknown> {
+  const pins = previewPins(draft, answer);
+  return {
+    ...sessionRequest(draft),
+    ...(pins === undefined ? {} : { pins }),
+  };
+}
 
 /** The request fields the Settings rows carry an issue on. */
 export const SETTING_FIELDS = [
