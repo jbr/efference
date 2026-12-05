@@ -59,7 +59,7 @@ enum Payload {
     Assistant { output: AssistantOutput, excluded: Option<Exclusion> },
     ToolResult { call_id: CallId, raw: RawResult, wire: WireState },
     ResultVerdict { for_result: Seq, wire: WireState },  // the final wire for a `Pending` result (see triage.md)
-    Resumed(Resumed),  // the session was reopened by a later host process — projects a restart notice
+    Resumed(Resumed),  // the session was reopened by a later host process — never projected (see resumption.md)
     Archived { source: Option<String> },  // the session was archived on purpose, by `source` when named — never projected (see resumption.md)
     Summary(Summary),  // text replacing a range of the transcript — consolidation or compaction (see summary.md)
     Ambient(Notification),  // an out-of-band notification (see inbox.md)
@@ -156,10 +156,10 @@ when the log ended uncleanly, `resumes_after`, the seq of the last entry the ses
 continues from, or, when the session resumed at an unfinished batch, `pending_calls`, the
 calls still to come back, and, when the tools the session now advertises differ from the
 last `Tools` record, `tools_changed`: the tool names added, removed or changed (or a bare
-reorder), which the notice states. It projects as one text block at its own position
-(`render_resumed`), appended to the wire like any later turn, so the prefix before it is
-unchanged; with `pending_calls` the block is held until the results of those calls project
-and lands in the same user turn after them (resumption.md). Entries
+reorder). It projects nothing to the wire — no reopen notice reaches the model (a restart
+alone does not imply the workspace changed) — and the operator transcripts render the
+entry's contents from the entry itself (`render_resumed`); recovery acts on
+`resumes_after` and `pending_calls` (resumption.md). Entries
 with a seq after `resumes_after` and before the `Resumed` entry are skipped by
 `project_semantic` (`skipped_seqs`); a log with no such range projects exactly as
 before. Each `Resumed` entry skips its own range.

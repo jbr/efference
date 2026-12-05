@@ -784,10 +784,11 @@ mod metadata;
 mod notifications;
 mod triaged;
 
-/// A `Resumed` entry projects one harness text block at its position and leaves
-/// every earlier turn's bytes unchanged (docs/log-and-projection.md).
+/// A restart's reopen notice belongs to the operator transcript alone: appending a
+/// `Resumed` entry with its full notice payload leaves the projected wire byte-identical,
+/// and nothing narrower takes its place (docs/resumption.md).
 #[test]
-fn resumed_projects_a_notice_after_the_prefix() {
+fn a_restart_notice_does_not_project() {
     let before = serde_json::to_string(&project(&sample_log())).unwrap();
     let mut log = sample_log();
     log.push(entry(
@@ -798,20 +799,23 @@ fn resumed_projects_a_notice_after_the_prefix() {
         ),
     ));
     let after = serde_json::to_string(&project(&log)).unwrap();
-    let prefix = before.trim_end_matches(']');
-    assert!(after.starts_with(prefix), "{after}");
-    assert!(after.contains("session resumed after 1m"), "{after}");
-    assert!(after.contains("p#1"), "{after}");
-    assert!(!after.contains("did not end cleanly"), "{after}");
+    assert_eq!(after, before, "the reopen notice adds no wire bytes");
+    assert!(
+        !after.contains("session resumed") && !after.contains("did not end cleanly"),
+        "{after}"
+    );
 }
 
-/// A `Resumed` entry that names pending calls holds its notice behind their results: with
-/// the batch unanswered the wire ends at the `tool_use`, as at a live gate, and once the
-/// results land the notice follows them in the same user turn rather than leading it.
+/// The old-log pending path, carried to completion: two calls recorded before the
+/// restart, one result already in, the `Resumed` naming the rest pending, and the last
+/// result landing afterwards. Once every call is answered the wire carries exactly the
+/// bytes the same log projects without the `Resumed` entry — no notice follows the final
+/// result, where the earlier implementation put one, and both completed results ride
+/// normally (docs/resumption.md).
 #[test]
-fn a_pending_batch_notice_follows_its_results() {
+fn a_resumed_pending_batch_projects_only_its_results() {
     let call = |id: &str| ToolCall::new("bash", id, json!({ "command": "ls" }));
-    let mut log = vec![
+    let plain = vec![
         entry(0, 1, Payload::user("go")),
         entry(
             1,
@@ -828,39 +832,41 @@ fn a_pending_batch_notice_follows_its_results() {
             Payload::tool_result("a", RawResult::text("one"), WireState::Raw),
         ),
         entry(
+            4,
+            1,
+            Payload::tool_result("b", RawResult::text("two"), WireState::Raw),
+        ),
+    ];
+    let without = serde_json::to_string(&project(&plain)).unwrap();
+
+    // The resume lands between the first result and the second, as it does when the
+    // host restarts mid-batch and the remaining result arrives after.
+    let mut log = plain.clone();
+    log.insert(
+        3,
+        entry(
             3,
             1,
             Payload::Resumed(
                 crate::record::log::Resumed::new(5_000).with_pending_calls(vec!["b".into()]),
             ),
         ),
-    ];
-    // Still waiting on `b`: the notice is not on the wire.
-    let held = project_semantic(&log);
-    let held_bytes = format!("{held:?}");
-    assert!(!held_bytes.contains("session resumed"), "{held_bytes}");
-    assert!(
-        matches!(held.last(), Some(WireTurn::User(parts)) if parts.len() == 1),
-        "only the answered call's result so far: {held:?}"
     );
-
-    log.push(entry(
-        4,
-        1,
-        Payload::tool_result("b", RawResult::text("two"), WireState::Raw),
-    ));
     let bytes = serde_json::to_string(&project(&log)).unwrap();
-    let notice = bytes
-        .find("1 tool call pending")
-        .expect("the notice projects");
-    let last_result = bytes.find("two").unwrap();
-    assert!(last_result < notice, "{bytes}");
+    assert!(bytes.contains("one") && bytes.contains("two"), "{bytes}");
+    assert!(
+        !bytes.contains("session resumed") && !bytes.contains("tool call pending"),
+        "{bytes}"
+    );
     assert_eq!(bytes.matches("\"role\":\"user\"").count(), 2, "{bytes}");
+    // Nothing else reads the seq space here, so the gap left by the removed entry is
+    // invisible and the two projections match byte for byte.
+    assert_eq!(bytes, without, "the `Resumed` entry projects nothing");
 }
 
-/// A `Resumed` entry with `resumes_after` drops the entries between: an unpaired
-/// `tool_use` never reaches the wire in either dialect, the bytes before the range are
-/// the bytes projected without it, and the notice names the range. A second
+/// A `Resumed` entry with `resumes_after` drops the entries between: the range leaves no
+/// trace on the wire — the rolled-back calls are absent and nothing marks their removal —
+/// while the bytes before the range stay byte-identical (docs/resumption.md). A second
 /// `Resumed` skips its own range independently.
 #[test]
 fn a_rolled_back_range_is_not_projected() {
@@ -901,23 +907,17 @@ fn a_rolled_back_range_is_not_projected() {
         "{bytes}"
     );
     assert!(
-        bytes.starts_with(before_bytes.trim_end_matches(']')),
-        "the prefix before the range is byte-identical: {bytes}"
+        !bytes.contains("were not restored") && !bytes.contains("may include tool calls"),
+        "no marker takes the range's place: {bytes}"
     );
-    assert!(
-        bytes.contains("2 entries after seq 3 were not restored")
-            && bytes.contains("may include tool calls that ran"),
-        "{bytes}"
+    assert_eq!(
+        bytes, before_bytes,
+        "the range leaves no trace and the projection is otherwise unchanged: {bytes}"
     );
 
     // Every tool_use is answered in the turn after it, in both dialects' shared fold.
     let turns = project_semantic(&log);
-    assert_eq!(
-        turns.len(),
-        before_turns.len() + 1,
-        "only the notice is added"
-    );
-    assert_eq!(&turns[..before_turns.len()], &before_turns[..]);
+    assert_eq!(turns, before_turns, "the skipped range adds no turn");
 
     // A later range skips independently of the first, and a rolled-back mark does not
     // fold anything.
@@ -938,11 +938,9 @@ fn a_rolled_back_range_is_not_projected() {
         "{bytes}"
     );
     assert!(
-        !bytes.contains("replaced") && !bytes.contains("toolu_2"),
-        "{bytes}"
-    );
-    assert!(
-        bytes.contains("1 entry after seq 7 was not restored"),
+        !bytes.contains("replaced")
+            && !bytes.contains("toolu_2")
+            && !bytes.contains("were not restored"),
         "{bytes}"
     );
 }

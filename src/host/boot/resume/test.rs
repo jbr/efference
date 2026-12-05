@@ -365,8 +365,9 @@ async fn a_started_call_rolls_back_once() {
 }
 
 /// A call held at an approval gate never ran, so the session resumes at it: nothing is
-/// skipped, the `Resumed` entry names the pending calls, and the notice projects behind
-/// the batch's results rather than after the unanswered `tool_use`.
+/// skipped, the `Resumed` entry names the pending calls, and its reopen notice — which
+/// only the operator transcripts render — says the batch waits on the unanswered
+/// `tool_use`.
 #[tokio::test]
 async fn a_gate_held_log_resumes_at_the_gate() {
     let root = Root::new("resume-gate");

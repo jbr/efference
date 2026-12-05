@@ -231,10 +231,11 @@ pub(super) fn normalize(ranges: &[(usize, usize)], n: usize) -> Vec<(usize, usiz
     merged
 }
 
-/// The restart notice a [`Resumed`](crate::record::log::Resumed) entry projects
-/// (docs/log-and-projection.md): a harness line saying the session was reopened,
-/// how long it sat, and what the loader set aside. `at` is the entry's own seq, which
-/// bounds the skipped range. It states what happened and
+/// The reopen notice the operator transcripts show for a
+/// [`Resumed`](crate::record::log::Resumed) entry (docs/resumption.md): a harness line
+/// saying the session was reopened, how long it sat, and what the loader set aside. The
+/// model wire never carries this text — the entry projects nothing. `at` is the entry's
+/// own seq, which bounds the skipped range. It states what happened and
 /// nothing about what to do next.
 pub fn render_resumed(resumed: &crate::record::log::Resumed, at: Seq) -> String {
     let secs = resumed.gap_ms / 1000;

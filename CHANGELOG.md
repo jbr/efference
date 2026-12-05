@@ -24,6 +24,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Changed
 
+- Restarting the host or reopening an archived session no longer sends a resumption notice to the model. The notice remains in the operator transcript, and recovery is unchanged.
+
 - New sessions use the provider default sampling. The temperature control is gone from the TUI and web launch forms, `--temperature` is gone from the CLI launch options, and `temperature` is gone from the `agents__create` tool and the session-creation API. A script or client that still sends a non-null value is refused before launch with a message to remove it; omitting the field, or sending null, is unchanged. A session recorded with a temperature before this change keeps it when resumed on a model that accepts one, and the stored setting is not rewritten.
 - New sessions prompt agents to use LaTeX math and relative Markdown file links in replies, and `@agent-name` and `#room-name` when referring to agents and rooms.
 - New sessions with both built-in symbol lookup tools prompt agents to start known-symbol lookups with the language server. Resumed sessions keep their original preamble.

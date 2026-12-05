@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::host::boot::test::{Root, codex_registry, drop_boot, request};
-use crate::record::log::{Payload, Telemetry};
+use crate::record::log::{AssistantOutput, Payload, Telemetry};
 
 /// A session left on disk as a host that stopped would leave it: a turn said, and
 /// `archived` when it was archived on purpose.
@@ -29,6 +29,48 @@ async fn left(
         boot.log.append(1, Payload::archived(None)).unwrap();
     }
     drop_boot(boot);
+}
+
+/// An answered assistant turn appended to a log, so a resumed session's projected wire
+/// carries conversation content beyond the greeting.
+fn answered_turn(log: &mut Log) {
+    log.append(
+        1,
+        Payload::assistant(AssistantOutput::from_legacy_messages(
+            vec![],
+            vec![ContentBlock::Text("noted".into())],
+            vec![],
+        )),
+    )
+    .unwrap();
+}
+
+/// A reopened session's full projected wire carries no reopen notice: the `Resumed`
+/// entry is in the recovered log, but the wire is byte-equal to the projection of the
+/// same log with every `Resumed` entry removed, and carries no notice text anywhere
+/// (docs/resumption.md).
+fn assert_reopen_notice_unprojected(session: &crate::session::Session) {
+    let entries = session.snapshot();
+    assert!(
+        entries
+            .iter()
+            .any(|e| matches!(e.payload, Payload::Resumed(_))),
+        "the resume logged its Resumed entry"
+    );
+    let stripped: Vec<LogEntry> = entries
+        .into_iter()
+        .filter(|e| !matches!(e.payload, Payload::Resumed(_)))
+        .collect();
+    let wire = serde_json::to_string(&session.project_messages()).unwrap();
+    let without = serde_json::to_string(&crate::record::project::project(&stripped)).unwrap();
+    assert_eq!(
+        wire, without,
+        "a resume adds no bytes to the projected wire"
+    );
+    assert!(
+        !wire.contains("session resumed") && !wire.contains("did not end cleanly"),
+        "no notice text on the wire: {wire}"
+    );
 }
 
 /// A host over a state database remembering `root`, on the registry the sessions were
@@ -60,7 +102,9 @@ fn sorted(mut ids: Vec<String>) -> Vec<String> {
 async fn a_restarted_host_resumes_what_was_open_and_not_what_was_archived() {
     let root = Root::new("boot-resume");
     left(&root, "closed", None, true, |_| {}).await;
-    left(&root, "plain", None, false, |_| {}).await;
+    // An answered exchange in the log, so the reopened session's projected wire carries
+    // conversation content when we assert the notice is absent from it.
+    left(&root, "plain", None, false, answered_turn).await;
     left(&root, "parent", None, false, |_| {}).await;
     // Written last, so the scan encounters the child before its creator.
     tokio::time::sleep(Duration::from_millis(20)).await;
@@ -76,6 +120,12 @@ async fn a_restarted_host_resumes_what_was_open_and_not_what_was_archived() {
         Some("parent"),
         "the child was adopted after its creator was hosted"
     );
+    {
+        // The restart reopened the log and logged its `Resumed`; none of that reaches
+        // the wire. The handle is scoped so the session drops before the shutdown.
+        let plain = host.session("plain").expect("the restarted host hosts it");
+        assert_reopen_notice_unprojected(&plain);
+    }
     host.swansong().shut_down().await;
 }
 
@@ -198,7 +248,9 @@ async fn a_resume_restores_rooms_without_announcing_a_startup() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_session_that_fails_to_resume_stays_dormant_and_the_pass_goes_on() {
     let root = Root::new("boot-resume-fail");
-    left(&root, "good", None, false, |_| {}).await;
+    // An answered exchange in "good"'s log, so the explicit resume below has a wire to
+    // assert omission against.
+    left(&root, "good", None, false, answered_turn).await;
     left(&root, "broken", None, false, |_| {}).await;
     std::fs::remove_file(root.session_dir("broken").join("config.toml")).unwrap();
     let host = host_over(&root);
@@ -255,7 +307,12 @@ async fn a_session_that_fails_to_resume_stays_dormant_and_the_pass_goes_on() {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(next.session("good").is_some());
+    {
+        // Archive and explicit resume went through the same boot::resume a restart does:
+        // the wire again carries no notice for any of the session's `Resumed` entries.
+        let reopened = next.session("good").expect("the manual resume opened it");
+        assert_reopen_notice_unprojected(&reopened);
+    }
     next.swansong().shut_down().await;
     let after = host_over(&root);
     assert_eq!(after.resume_open_sessions().await, ["good"]);

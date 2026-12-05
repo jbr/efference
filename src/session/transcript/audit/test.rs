@@ -335,7 +335,7 @@ fn an_ask_reads_as_a_question_and_its_reply() {
 /// Each mechanism entry is one line under its own tag: a reply kept record-only with
 /// why, a summary with its extent and text, a spotter verdict with its stance, the
 /// endpoint's image refusal, a process's mint and exit, the system prompt's size, a
-/// captured result's verdict, a restart notice, and a deliberate archive.
+/// captured result's verdict, a reopen notice, and a deliberate archive.
 #[test]
 fn each_mechanism_entry_has_its_line() {
     use crate::record::log::{

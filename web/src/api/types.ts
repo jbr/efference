@@ -3633,10 +3633,9 @@ export interface Resumed {
   lost_processes?: string[];
   /**
    * Present only when the session resumed at an unfinished batch rather than past it:
-   * the calls of the last live completion that have not run (or whose results are
-   * still undecided), which the operator's next action brings back. The notice
-   * projects after the batch's results land, not at this entry's position
-   * (docs/resumption.md). Absent reads as empty.
+   * Calls from the last live completion that have not run or whose results are
+   * still undecided. Recovery replays these calls on the operator's next action.
+   * Absent reads as empty.
    */
   pending_calls?: CallId[];
   /**

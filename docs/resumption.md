@@ -44,8 +44,9 @@ the ones that mint:
 - **Environment and scratch** are established fresh; neither is persisted.
 - **MCP servers** are mounted from config, as at creation. The `tools[]` that results is
   compared with the last one the log recorded (`Telemetry::Tools`, recorded at boot): the
-  resume proceeds on a difference, and the restart notice names the tools added, removed
-  or changed. The new array is then recorded, so the next resume compares with it; a
+  resume proceeds on a difference, and the reopen notice the operator transcripts show
+  names the tools added, removed or changed. The new array is then recorded, so the next
+  resume compares with it; a
   resume with an equal array records nothing, and a log that never recorded one has
   nothing to compare with. The cache is cold on a resume with a difference, since the
   prefix moved.
@@ -87,15 +88,17 @@ completion was only ever in triage requests, so the main wire's cached prefix do
 change. Ownership is checked twice: `Host::adopt_with` refuses a second hosting of an id,
 and `Log::open`'s file lock refuses a second writer, in-process included.
 
-The loader appends one **`Resumed`** entry, which projects a restart notice:
-how long the session sat, which background processes are no longer monitored (handles
-with a `Spawned` event and no `Exited`, over the whole log, skipped entries included),
-when the tools differ from the recorded ones (by name, as `added`, `removed`, `changed`),
-when it resumed at a pending batch, that it stopped with N tool calls pending and the
-operator's next action brings them back, and, when entries were skipped, that the session
-did not end cleanly, that N entries after seq S were not restored, and that they may
-include tool calls that ran. It gives the agent no instructions. The notice stands in for
-everything a restart may have changed.
+The loader appends one **`Resumed`** entry, recording what the restart changed and what
+the loader set aside: how long the session sat, which background processes are no longer
+monitored (handles with a `Spawned` event and no `Exited`, over the whole log, skipped
+entries included), when the tools differ from the recorded ones (by name, as `added`,
+`removed`, `changed`), when it resumed at a pending batch, that it stopped with N tool
+calls pending and the operator's next action brings them back, and, when entries were
+skipped, that the session did not end cleanly and N entries after seq S were not
+restored. The entry itself projects nothing to the wire: a restart alone does not imply
+the workspace changed, so no reopen notice reaches the model, and nothing narrower takes
+its place. Its contents reach the operator only — the TUI transcript, the control
+transcript and the web client render them from the entry (`render_resumed`).
 
 **Skipped entries.** `Resumed.resumes_after` is present only when entries were skipped;
 projection (`project_semantic`, which both wire dialects, the triage and title asks and
@@ -108,15 +111,14 @@ counter continues from the log's last entry, `p#` handles are minted above every
 mention, the title is the latest `Title`, and grants, probes and triage retention fold
 entries that happened whether or not they are on the wire. The TUI transcript, the
 control transcript and the web client still list skipped entries, since they are on disk;
-only the notice marks the range.
+the rolled-back range reaches no wire message — the reopen notice, which names it, goes to
+the operator transcripts only.
 
-**A pending batch on the wire.** While the batch is unanswered, projection yields what a
-live gate does: the completion's `tool_use` blocks with their results absent, and the
-notice not yet projected. A user turn begins with the `tool_result` blocks paired with a
-`tool_use`, so a notice naming `pending_calls` projects into the user turn right after the
-last of those results, wherever the `Resumed` entry sits in the log; if the batch never
-completes, it is never projected. A `Resumed` entry with no `pending_calls` projects at its
-own position as before.
+**A pending batch after a resume.** When a session resumed mid-batch, its completion's
+`tool_use` blocks project with their results absent, exactly as at a live gate, until the
+remaining results land. Recovery replays the unfinished calls under the loop's
+continuation path; the `Resumed` entry contributes nothing to the wire before, during or
+after that replay.
 
 ## Nothing runs before the operator's first action
 

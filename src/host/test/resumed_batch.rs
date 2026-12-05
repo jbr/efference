@@ -166,18 +166,20 @@ async fn a_continue_replays_the_batch_through_the_gate() {
         "the first request is the triage over both results: {triage}"
     );
 
-    // The wire contains results for both calls, with the notice after the results.
+    // The wire carries both completed results and no reopen notice: the resumed batch's
+    // outcome is the results alone (docs/resumption.md).
     let messages = session.project_messages();
     let answered = &messages[2];
     assert_eq!(answered.role, Role::User);
     match &answered.content[..] {
-        [
-            ApiBlock::ToolResult { .. },
-            ApiBlock::ToolResult { .. },
-            ApiBlock::Text { text, .. },
-        ] => assert!(text.contains("stopped with 2 tool calls pending"), "{text}"),
-        other => panic!("expected [result, result, notice], got {other:?}"),
+        [ApiBlock::ToolResult { .. }, ApiBlock::ToolResult { .. }] => {}
+        other => panic!("expected [result, result], got {other:?}"),
     }
+    let wire = serde_json::to_string(&messages).unwrap();
+    assert!(
+        !wire.contains("session resumed") && !wire.contains("did not end cleanly"),
+        "the resume's notice stays off the wire: {wire}"
+    );
 }
 
 /// **A captured result gets its verdict at the resumed triage** without its call running

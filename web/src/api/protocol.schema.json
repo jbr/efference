@@ -6486,7 +6486,7 @@
           "type": "array"
         },
         "pending_calls": {
-          "description": "Present only when the session resumed at an unfinished batch rather than past it:\nthe calls of the last live completion that have not run (or whose results are\nstill undecided), which the operator's next action brings back. The notice\nprojects after the batch's results land, not at this entry's position\n(docs/resumption.md). Absent reads as empty.",
+          "description": "Present only when the session resumed at an unfinished batch rather than past it:\nCalls from the last live completion that have not run or whose results are\nstill undecided. Recovery replays these calls on the operator's next action.\nAbsent reads as empty.",
           "items": {
             "$ref": "#/definitions/CallId"
           },

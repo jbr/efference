@@ -358,10 +358,10 @@ pub struct Resumed {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resumes_after: Option<Seq>,
     /// Present only when the session resumed at an unfinished batch rather than past it:
-    /// the calls of the last live completion that have not run (or whose results are
-    /// still undecided), which the operator's next action brings back. The notice
-    /// projects after the batch's results land, not at this entry's position
-    /// (docs/resumption.md). Absent reads as empty.
+    /// Calls from the last live completion that have not run or whose results are
+    /// still undecided. Recovery replays these calls on the operator's next action.
+    /// Absent reads as empty.
+    // Recovery and operator rendering are independent of projection (docs/resumption.md).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_calls: Vec<CallId>,
     /// How the tools the resumed session advertises differ from the last `tools[]` the
