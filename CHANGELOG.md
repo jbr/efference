@@ -21,6 +21,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 - OpenCode Go can be configured as a custom Chat Completions connection with a stable session header and advertised model limits.
 - A delegate’s turn-done notice reminds the supervisor to archive it when no further work is needed.
 - `efference licenses` prints the licence notices for the third-party software built into efference: Rust crates, the web client's packages, grammars and fonts, and the built-in artifact libraries, themes and syntax definitions. Each release archive includes them as `THIRD-PARTY-LICENSES.txt`, and the web client's app settings link to the same text at `/licenses`.
+- The web and terminal new-session forms suggest models based on successful past launches, including delegates. Spotter and triage suggestions take the selected main model into account, and starting a session uses the choices shown in the form.
 
 ### Changed
 
