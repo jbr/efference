@@ -1,7 +1,7 @@
 //! Harness resources, served to the file tools as an fs-mcp backend (docs/context.md).
 use super::Toolbox;
 use crate::config::guide;
-use fs_mcp::backend::{Error, Fetched, Stat};
+use fs_mcp::backend::{Entry, Error, Fetched, ListOptions, Stat};
 use std::{
     future::Future,
     pin::Pin,
@@ -34,11 +34,46 @@ fn is_catalog(path: &str) -> bool {
     path.split_once('?').map_or(path, |(base, _)| base) == crate::inference::catalog::resource::URI
 }
 
-/// Whether `path` names a level of the scheme above the documents: the scheme itself
-/// or the guide mount.
-fn is_directory(path: &str) -> bool {
+/// The two levels of the scheme above the documents.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Level {
+    /// `efference://`: the guide mount and the model catalog.
+    Scheme,
+    /// `efference://guide/`: the documents.
+    Guide,
+}
+
+/// The level `path` names, with or without a trailing `/`.
+fn level(path: &str) -> Option<Level> {
     let path = path.trim_end_matches('/');
-    path == guide::SCHEME.trim_end_matches('/') || path == guide::MOUNT.trim_end_matches('/')
+    if path == guide::SCHEME.trim_end_matches('/') {
+        Some(Level::Scheme)
+    } else if path == guide::MOUNT.trim_end_matches('/') {
+        Some(Level::Guide)
+    } else {
+        None
+    }
+}
+
+/// The guide mount's name under the scheme.
+fn mount_name() -> &'static str {
+    guide::MOUNT[guide::SCHEME.len()..].trim_end_matches('/')
+}
+
+/// One entry per document, each path prefixed with `prefix`. The summary is the
+/// document's own description, the line its preamble stub has.
+fn documents(prefix: &str, options: &ListOptions) -> impl Iterator<Item = Entry> {
+    let metadata = options.metadata;
+    let prefix = prefix.to_string();
+    guide::DOCUMENTS.iter().map(move |document| {
+        let entry =
+            Entry::file(format!("{prefix}{}", document.slug)).with_summary(document.description);
+        if metadata {
+            entry.with_size(document.body.len() as u64)
+        } else {
+            entry
+        }
+    })
 }
 
 impl fs_mcp::Backend for Resources {
@@ -53,7 +88,7 @@ impl fs_mcp::Backend for Resources {
     async fn stat(&self, path: &str) -> Result<Stat, Error> {
         if guide::lookup(path).is_some() || is_catalog(path) {
             Ok(Stat::file())
-        } else if is_directory(path) {
+        } else if level(path).is_some() {
             Ok(Stat::directory())
         } else {
             Err(Error::not_found_with(guide::unknown(path)))
@@ -79,6 +114,30 @@ impl fs_mcp::Backend for Resources {
             .await
             .map(Fetched::new)
             .map_err(Error::message)
+    }
+
+    /// The scheme lists the guide mount and the model catalog; the mount lists the
+    /// documents. The catalog is listed and is not read by a search that walks the
+    /// scheme: reading it runs a catalog query, and its text is not a document.
+    async fn list(&self, dir: &str, options: &ListOptions) -> Result<Vec<Entry>, Error> {
+        match level(dir) {
+            Some(Level::Guide) => Ok(documents("", options).collect()),
+            Some(Level::Scheme) => {
+                let catalog = crate::inference::catalog::resource::URI;
+                let catalog = catalog.strip_prefix(guide::SCHEME).unwrap_or(catalog);
+                let mut entries = vec![
+                    Entry::directory(mount_name()),
+                    Entry::file(catalog)
+                        .with_summary("model slugs, prices, and capabilities")
+                        .unsearchable(),
+                ];
+                if options.recursive {
+                    entries.extend(documents(&format!("{}/", mount_name()), options));
+                }
+                Ok(entries)
+            }
+            None => Err(Error::not_found_with(guide::unknown(dir))),
+        }
     }
 }
 

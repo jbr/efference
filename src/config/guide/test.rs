@@ -183,25 +183,54 @@ fn a_bad_builtin_entry_fails_the_file() {
     }
 }
 
-/// Only `read` resolves on the prefix; everything else is refused ahead of the permission
-/// cascade, with the paths that do work.
+/// `read`, `list` and `search` resolve on the prefix; every other tool that takes a path is
+/// refused ahead of the permission cascade, with the paths that do work.
 #[test]
-fn only_read_resolves_on_the_prefix() {
+fn only_the_served_tools_resolve_on_the_prefix() {
     for (name, input) in [
         ("write", json!({ "path": path("editing"), "contents": "x" })),
         ("edit", json!({ "file_path": path("editing") })),
-        ("list", json!({ "path": MOUNT })),
-        ("search", json!({ "paths": [MOUNT] })),
+        ("find_anchor", json!({ "file_path": path("editing") })),
+        ("read_image", json!({ "path": path("editing") })),
     ] {
-        let result = reject_non_read(&call(name, input))
+        let result = reject_unserved(&call(name, input))
             .unwrap_or_else(|| panic!("`{name}` on the prefix should be refused"));
         assert!(result.is_error);
         assert!(result.content.contains(&path("new-project")));
     }
-    // A read passes through this hook to the one that serves it, and a real path is
-    // untouched by either.
-    assert!(reject_non_read(&call("read", json!({ "paths": [path("editing")] }))).is_none());
-    assert!(reject_non_read(&call("write", json!({ "path": "src/lib.rs" }))).is_none());
+    // The served tools pass this hook to the backend that answers them, and a real path
+    // is untouched by it.
+    for (name, input) in [
+        ("read", json!({ "paths": [path("editing")] })),
+        ("list", json!({ "path": MOUNT })),
+        ("search", json!({ "pattern": "x", "paths": [MOUNT] })),
+        ("write", json!({ "path": "src/lib.rs" })),
+    ] {
+        assert!(reject_unserved(&call(name, input)).is_none(), "{name}");
+    }
+}
+
+/// `list` and `search` on the prefix clear with no config, as `read` does, including a
+/// glob under the mount.
+#[test]
+fn list_and_search_on_the_prefix_are_read_granted() {
+    let empty = crate::config::Config::default();
+    let dirs = crate::config::policy::Directories::at(&std::env::current_dir().unwrap());
+    for (name, input) in [
+        ("list", json!({ "path": SCHEME })),
+        ("list", json!({ "path": format!("{MOUNT}*") })),
+        ("search", json!({ "pattern": "x", "paths": [MOUNT] })),
+        (
+            "search",
+            json!({ "pattern": "x", "paths": [format!("{MOUNT}*")] }),
+        ),
+    ] {
+        assert_eq!(
+            crate::config::policy::classify(&dirs, &empty, &call(name, input.clone())),
+            crate::config::policy::Verdict::Clear,
+            "{name} {input}"
+        );
+    }
 }
 
 /// The prefix is read-granted with no config at all — that is what makes the documents the

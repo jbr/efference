@@ -14,9 +14,8 @@
 //! harness cannot write into its own binary, and granting itself write on its own
 //! documents would be meaningless.
 //!
-//! **Known edge:** only `read` resolves on the prefix. `list`, `search`, and
-//! the edit tools answer with [`reject_non_read`] instead — the stub listing in
-//! the preamble is what substitutes for a directory listing.
+//! `read`, `list` and `search` resolve on the prefix. The tools that write, and the
+//! other tools that take a path, are answered by [`reject_unserved`] instead.
 
 use crate::record::log::{RawResult, ToolCall};
 
@@ -249,7 +248,7 @@ fn listing() -> String {
         .join("\n")
 }
 
-/// The path target(s) a call names, for virtual reads and non-read rejection. Reuses the classifier's own
+/// The path target(s) a call names, for [`reject_unserved`]. Reuses the classifier's own
 /// per-tool key map so a tool's path field is named in exactly one place
 /// (docs/permissions.md).
 pub(crate) fn targets(call: &ToolCall) -> Vec<&str> {
@@ -265,16 +264,20 @@ pub(crate) fn targets(call: &ToolCall) -> Vec<&str> {
     }
 }
 
-/// A call that names a virtual path but is not a `read` — answered before the permission
-/// cascade, because nothing any rung could say would make it run and a gate spent on it
-/// teaches the operator nothing.
-pub fn reject_non_read(call: &ToolCall) -> Option<RawResult> {
-    if call.name == "read" || !targets(call).iter().any(|t| is_virtual(t)) {
+/// The file tools that open a virtual path: the resource backend serves `read`, `list`
+/// and `search` (`crate::tools::resources`).
+const SERVED: &[&str] = &["read", "list", "search"];
+
+/// A call that names a virtual path with a tool the resource backend does not serve.
+/// It is answered before the permission cascade: no rung's answer could make it run,
+/// and a write would otherwise be held at a gate the operator cannot usefully clear.
+pub fn reject_unserved(call: &ToolCall) -> Option<RawResult> {
+    if SERVED.contains(&call.name.as_str()) || !targets(call).iter().any(|t| is_virtual(t)) {
         return None;
     }
     Some(RawResult::error(format!(
-        "`{}` does not resolve on `{SCHEME}` paths. These are harness resources, not files: `read` is the only tool that opens them, and \
-         nothing writes to them.\n\nThe resources include efference://models and these guides:\n{}",
+        "`{}` does not resolve on `{SCHEME}` paths. These are harness resources, not files: `read`, `list` and `search` open \
+         them, and nothing writes to them.\n\nThe resources include efference://models and these guides:\n{}",
         call.name,
         listing()
     )))

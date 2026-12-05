@@ -10,7 +10,11 @@ fn toolbox(dir: &tempfile::TempDir) -> Toolbox {
 }
 
 async fn read(toolbox: &Toolbox, paths: serde_json::Value) -> RawResult {
-    let call = ToolCall::new("read", "resource-test", json!({ "paths": paths }));
+    run(toolbox, "read", json!({ "paths": paths })).await
+}
+
+async fn run(toolbox: &Toolbox, name: &str, input: serde_json::Value) -> RawResult {
+    let call = ToolCall::new(name, "resource-test", input);
     let outcome = toolbox
         .run(
             &call,
@@ -22,7 +26,7 @@ async fn read(toolbox: &Toolbox, paths: serde_json::Value) -> RawResult {
         .await;
     match outcome {
         Outcome::Done(result) => result,
-        Outcome::Detached(_) => panic!("a read does not detach"),
+        Outcome::Detached(_) => panic!("a file tool does not detach"),
     }
 }
 
@@ -171,4 +175,136 @@ async fn a_model_read_without_a_host_does_not_fall_through_to_disk() {
         result.content
     );
     assert!(result.content.contains("\non disk\n"), "{}", result.content);
+}
+
+/// The scheme lists the guide mount and the catalog, and the mount lists the
+/// documents. Each entry is written the way the request wrote its path, and a
+/// document's summary is its own description.
+#[tokio::test]
+async fn the_scheme_and_the_mount_are_listed() {
+    let dir = crate::platform::testing::temp_dir("resources");
+    let toolbox = toolbox(&dir);
+
+    let scheme = run(&toolbox, "list", json!({ "path": "efference://" })).await;
+    assert!(!scheme.is_error, "{}", scheme.content);
+    assert!(
+        scheme.content.contains("\nefference://guide/\n"),
+        "{}",
+        scheme.content
+    );
+    assert!(
+        scheme.content.contains("\nefference://models"),
+        "{}",
+        scheme.content
+    );
+    assert!(
+        !scheme.content.contains(&path("editing")),
+        "{}",
+        scheme.content
+    );
+
+    let mount = run(
+        &toolbox,
+        "list",
+        json!({ "path": "efference://guide", "summary": true }),
+    )
+    .await;
+    let editing = lookup(&path("editing")).unwrap();
+    assert!(
+        mount
+            .content
+            .contains(&format!("\n{}  — {}", path("editing"), editing.description)),
+        "{}",
+        mount.content
+    );
+
+    // A glob under the mount is routed to the resource backend.
+    let globbed = run(
+        &toolbox,
+        "list",
+        json!({ "path": "efference://guide/edit*" }),
+    )
+    .await;
+    assert!(
+        globbed.content.contains(&path("editing")),
+        "{}",
+        globbed.content
+    );
+    assert!(
+        !globbed.content.contains(&path("new-project")),
+        "{}",
+        globbed.content
+    );
+
+    let unknown = run(&toolbox, "list", json!({ "path": "efference://nowhere" })).await;
+    assert!(unknown.is_error);
+    assert!(
+        unknown.content.contains("no harness resource"),
+        "{}",
+        unknown.content
+    );
+}
+
+/// A long alphabetic word from a document, as a search pattern with no regex syntax.
+fn word_in(body: &str) -> &str {
+    body.split(|c: char| !c.is_ascii_alphabetic())
+        .find(|word| word.len() >= 8)
+        .unwrap()
+}
+
+/// A search over the mount matches document text and shows each hit under its
+/// resource path; one call searches documents and files.
+#[tokio::test]
+async fn documents_are_searched_beside_files() {
+    let dir = crate::platform::testing::temp_dir("resources");
+    let word = word_in(lookup(&path("editing")).unwrap().body);
+    std::fs::write(dir.path().join("local.txt"), format!("{word}\n")).unwrap();
+    let result = run(
+        &toolbox(&dir),
+        "search",
+        json!({
+            "pattern": word,
+            "paths": ["efference://guide", "local.txt"],
+            "line_numbers_only": true,
+            "max_results": 100,
+        }),
+    )
+    .await;
+    assert!(!result.is_error, "{}", result.content);
+    assert!(
+        result.content.contains(&path("editing")),
+        "{}",
+        result.content
+    );
+    assert!(result.content.contains("local.txt"), "{}", result.content);
+}
+
+/// A search that walks the scheme does not read the catalog: with no host the
+/// catalog read fails, and the search result has only documents.
+#[tokio::test]
+async fn a_search_of_the_scheme_leaves_the_catalog_unread() {
+    let dir = crate::platform::testing::temp_dir("resources");
+    let word = word_in(lookup(&path("editing")).unwrap().body);
+    let result = run(
+        &toolbox(&dir),
+        "search",
+        json!({
+            "pattern": word,
+            "paths": ["efference://"],
+            "line_numbers_only": true,
+            "max_results": 100,
+        }),
+    )
+    .await;
+    assert!(!result.is_error, "{}", result.content);
+    assert!(
+        result.content.contains(&path("editing")),
+        "{}",
+        result.content
+    );
+    assert!(
+        !result.content.contains("efference://models"),
+        "{}",
+        result.content
+    );
 }

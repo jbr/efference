@@ -269,10 +269,14 @@ without re-deciding what a leading `/` would have meant.
   how to learn. Write is refused by both grant sources, and a guide path never resolves
   through `[paths]` at all — joined onto the cwd it would look like an ordinary relative
   path, and a broad grant would then appear to cover it.
-- **Only `read` resolves on the prefix.** A `write`/`edit`/`list`/`search` naming it is
-  answered before the permission cascade with the list of documents, because no rung's
-  answer could make it run. The stub listing substitutes for a directory listing; `ls` and
-  glob over the prefix are a stated non-feature rather than a half-implementation.
+- **`read`, `list` and `search` resolve on the prefix.** A listing of `efference://` has the
+  guide mount and the model catalog, and a listing of `efference://guide/` has one entry
+  per document, with the document's description as its summary. `search` uses fs-mcp's
+  default for a backend: it lists, reads each document and matches the text. The catalog
+  entry is marked unsearchable, so a search that walks the scheme does not run a catalog
+  query. Every other tool that takes a path (`write`, `edit`, `find_anchor`, `read_image`)
+  is answered before the permission cascade with the list of documents
+  (`guide::reject_unserved`), because no rung's answer could make it run.
 - **One `read` accepts documents and files together.** Each path has its own frame in the
   result, in request order. A path that fails (an unknown slug, a missing file) is one error frame
   beside the others, and the call succeeds. An unknown resource's error frame lists the
@@ -286,7 +290,7 @@ without re-deciding what a leading `/` would have meant.
 resource backend's slot, separately from tool providers and their enabled-tool filtering.
 The reader holds a weak host reference and reads the host's cached catalog. It changes
 neither tool definitions nor the preamble when inventory changes. The query string is part
-of the path the backend receives. Unknown URIs and non-read calls name both available
+of the path the backend receives. The error for an unknown URI, and for a call from an unserved tool, lists both available
 mounts.
 
 **One document in full: `builtin = "guide/<slug>"`.** The same value with a slug renders
