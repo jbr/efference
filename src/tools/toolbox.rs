@@ -7,7 +7,7 @@ impl Toolbox {
     pub fn new(providers: Vec<Provider>) -> Self {
         Self {
             providers,
-            resources: None,
+            resources: resources::Resources::default(),
             child_env: crate::config::env_table::ChildEnv::default(),
             image_input: true,
             owned_children: None,
@@ -95,7 +95,8 @@ impl Toolbox {
     /// session scratch dir bash exports as `$TMPDIR` (docs/tools.md); `None` for
     /// contexts that never execute (the `wire` dev view).
     pub fn bash_and_mcps(cwd: PathBuf, scratch: Option<PathBuf>) -> anyhow::Result<Self> {
-        Ok(Self::new(vec![
+        let resources = resources::Resources::default();
+        let providers = vec![
             Provider::Bash(Bash {
                 cwd: cwd.clone(),
                 tmpdir: scratch,
@@ -109,8 +110,10 @@ impl Toolbox {
             // so they aren't worth the tool-doc tokens (docs/tools.md taxonomy).
             // `list` survives because it is gitignore-aware (skips `target/`,
             // `.git/`), which `ls`/`find` are not.
+            // The `efference://` backend is layered over the local filesystem, so
+            // one `read` accepts files and harness resources together (docs/context.md).
             Provider::Fs(Box::new(McpServer::from_state(
-                FsTools::new(cwd.clone()),
+                FsTools::new(cwd.clone()).layer(resources.clone()),
                 &["move", "delete"],
             ))),
             // semantic-edit-mcp, whole, rooted at the session's cwd.
@@ -118,7 +121,11 @@ impl Toolbox {
                 SemanticEditTools::new(cwd)?,
                 &[],
             ))),
-        ]))
+        ];
+        Ok(Self {
+            resources,
+            ..Self::new(providers)
+        })
     }
 
     /// Mount one user-declared connected provider (docs/tools.md): connect,

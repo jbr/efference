@@ -256,11 +256,14 @@ Each stub's `path` is a reserved, **scheme-shaped** prefix rather than a filesys
 front of a path against a string, and this leaves room for `read` to grow other schemes
 without re-deciding what a leading `/` would have meant.
 
-- **Interception is at tool dispatch, before the real `read`**
-  (`src/tools/resources.rs`, called by `src/agent/step/execute.rs`): a `read` naming a guide path is answered with the embedded bytes as an ordinary `RawResult`.
-  Because the served body is a normal tool result, no special handling is needed in `project`
-  or for byte-stability — the log and projection core is untouched, which is what makes the whole
-  mechanism cheap.
+- **The scheme is an fs-mcp backend** (`src/tools/resources.rs`). fs-mcp routes each path
+  of a file-tool call to a backend, and `Toolbox::bash_and_mcps` layers the resource
+  backend over the session's local filesystem. The backend answers for every path under
+  the scheme, by the same test the permission classifier applies (`guide::is_virtual`), so
+  a path that is read-granted as a resource is never looked up on disk. A guide `read` is
+  an ordinary `read` result: the document sits in the same `BEGIN … BYTES` frame a file
+  does, and takes a `:range` suffix and `max_length`. No special handling is needed in
+  `project` or for byte-stability.
 - **The prefix is read-granted, never write-granted** (`src/config/policy/paths.rs`). Read clears
   with no config at all, which is the point: a session that knows nothing else still knows
   how to learn. Write is refused by both grant sources, and a guide path never resolves
@@ -270,20 +273,21 @@ without re-deciding what a leading `/` would have meant.
   answered before the permission cascade with the list of documents, because no rung's
   answer could make it run. The stub listing substitutes for a directory listing; `ls` and
   glob over the prefix are a stated non-feature rather than a half-implementation.
-- **A batch mixing documents and files is refused whole**, naming the file. The two halves
-  come from different places and answering half of one silently would be worse than one
-  corrective turn.
+- **One `read` accepts documents and files together.** Each path has its own frame in the
+  result, in request order. A path that fails (an unknown slug, a missing file) is one error frame
+  beside the others, and the call succeeds. An unknown resource's error frame lists the
+  resources that exist.
 - **Snapshot.** The stubs are in the `Payload::Preamble` snapshot like any group; the bodies
   are served later and stored on their `ToolResult`. Across a mid-session binary upgrade
   those can diverge, and the log honestly records what was served each time.
 
 **Dynamic resources.** The same reserved scheme also serves `efference://models`
-([model-catalog.md](model-catalog.md)). Hosted boot installs a `ResourceReader` on
-`Toolbox`, separately from tool providers and their enabled-tool filtering. The
-reader holds a weak host reference and reads the host's cached catalog. It changes
-neither tool definitions nor the preamble when inventory changes. A virtual batch
-can combine guide and model reads; a virtual/filesystem batch remains refused
-whole. Unknown URIs and non-read calls name both available mounts.
+([model-catalog.md](model-catalog.md)). Hosted boot installs a `ResourceReader` in the
+resource backend's slot, separately from tool providers and their enabled-tool filtering.
+The reader holds a weak host reference and reads the host's cached catalog. It changes
+neither tool definitions nor the preamble when inventory changes. The query string is part
+of the path the backend receives. Unknown URIs and non-read calls name both available
+mounts.
 
 **One document in full: `builtin = "guide/<slug>"`.** The same value with a slug renders
 that document's body inline, tagged with the operator's label the way an `exec` section is

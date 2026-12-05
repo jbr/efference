@@ -16,9 +16,12 @@ import { anchorFromResult, type DiffAnchor } from "./editAnchor.ts";
 
 const EDIT_TOOLS = new Set(["write", "edit", "undo_edit", "retarget_edit"]);
 
-/** A path the /files surface can serve: relative, inside the root. */
+/** A path the /files surface can serve: relative, inside the root. A
+ * scheme-shaped path (`efference://guide/…`) names a harness resource, not a
+ * file under the root. */
 export function viewablePath(path: string): string | null {
   if (path.startsWith("/") || path === "") return null;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(path)) return null;
   const segments = path.split("/").filter((s) => s !== "" && s !== ".");
   if (segments.length === 0 || segments[0] === "..") return null;
   return segments.join("/");

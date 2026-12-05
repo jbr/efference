@@ -22,6 +22,11 @@ describe("viewablePath", () => {
     expect(viewablePath("/Users/jbr/code/efference/src/api.rs")).toBeNull();
   });
 
+  it("declines harness resources, which are not files under the root", () => {
+    expect(viewablePath("efference://guide/tools")).toBeNull();
+    expect(viewablePath("efference://models?q=sonnet")).toBeNull();
+  });
+
   it("declines root-escaping and empty paths", () => {
     expect(viewablePath("../sibling/file")).toBeNull();
     expect(viewablePath("")).toBeNull();

@@ -16,15 +16,31 @@ async fn a_host_catalog_is_readable_without_any_agent_tools() {
             || async { Ok(vec![ListedModel::new("native-v2").named("Friendly Model")]) },
         )
         .await;
-    let mut toolbox = Toolbox::new(Vec::new());
+    let mut toolbox = Toolbox::bash_and_mcps(cwd.clone(), None).unwrap();
     toolbox.mount_resources(host.model_resource_reader(&cwd));
-    toolbox.retain_enabled(|_| false);
+    // `read` alone: the catalog needs no session-control verb.
+    toolbox.retain_enabled(|name| name == "read");
     let call = ToolCall::new(
         "read",
         "models-read",
         serde_json::json!({"paths": ["efference://guide/supervising", "efference://models?connection=test&q=friendly"]}),
     );
-    let result = toolbox.read_resources(&call).await.unwrap();
+    let read = || async {
+        let outcome = toolbox
+            .run(
+                &call,
+                std::future::pending(),
+                crate::platform::children::unowned_spawn,
+                |_| {},
+                |_| {},
+            )
+            .await;
+        match outcome {
+            crate::tools::bash::Outcome::Done(result) => result,
+            crate::tools::bash::Outcome::Detached(_) => panic!("a read does not detach"),
+        }
+    };
+    let result = read().await;
     assert!(!result.is_error, "{}", result.content);
     assert!(
         result
@@ -32,10 +48,13 @@ async fn a_host_catalog_is_readable_without_any_agent_tools() {
             .contains("- test/native-v2 — Friendly Model; price=unknown")
     );
     assert!(result.content.contains("1 matches; showing 1"));
-    assert!(result.content.contains("\n\n---\n\nModel catalog"));
+    assert!(
+        result
+            .content
+            .contains(" BEGIN efference://models?connection=test&q=friendly, BYTES: ")
+    );
     drop(host);
-    let result = toolbox.read_resources(&call).await.unwrap();
-    assert!(result.is_error);
+    let result = read().await;
     assert!(result.content.contains("host has shut down"));
 }
 

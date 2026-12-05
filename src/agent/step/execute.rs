@@ -129,11 +129,6 @@ async fn acquire_result<F: Frontend>(
 ) -> Acquired {
     if bash::is_background_call(call) {
         spawn_background(shared, call)
-    } else if let Some(r) = toolbox.read_resources(call).await {
-        // Virtual resources (docs/context.md) resolve before filesystem tools.
-        // The response is an ordinary `RawResult` on an ordinary `tool_result`, so triage, the log, and `project` never learn it was
-        // served from anywhere unusual.
-        Acquired::of(r)
     } else if let Some(r) = process_monitor_tool_result(shared, call).await {
         // A process-monitor/inbox read/act tool (docs/process-monitor.md) — resolves against
         // daemon state; `wait` yields on the inbox signal while the other tools return.

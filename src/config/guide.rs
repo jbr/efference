@@ -7,9 +7,9 @@
 //! *source* and the path *resolution* differ from an operator's group; the render is the
 //! same code.
 //!
-//! A `read` of one of those paths is intercepted at dispatch (`Toolbox::read_resources`,
-//! `crate::agent::step`) and answered from the binary as an ordinary [`RawResult`], so
-//! `project` never learns the result was special and no log or wire type changes. The
+//! A `read` of one of those paths is answered by the resource backend layered into the
+//! file tools (`crate::tools::resources`) as an ordinary `read` result, so nothing in
+//! `project` treats it specially and no log or wire type changes. The
 //! prefix is read-granted by the fast path (`crate::config::policy`) and never write-granted: the
 //! harness cannot write into its own binary, and granting itself write on its own
 //! documents would be meaningless.

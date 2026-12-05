@@ -132,9 +132,9 @@ seconds).
 ## Agent resource
 
 Hosted sessions read `efference://models` with the existing `read` tool. No new
-wire tool is added. `src/tools/resources.rs` dispatches virtual batches, resolving
-compiled guides locally and dynamic content through a `ResourceReader` installed
-on the toolbox. `src/host/model_resource.rs` implements the models reader over a
+wire tool is added. `src/tools/resources.rs` is the fs-mcp backend for the
+`efference://` scheme: it serves compiled guides from the binary and dynamic
+content through a `ResourceReader` installed on the toolbox. `src/host/model_resource.rs` implements the models reader over a
 weak host reference, independently of whether any session-control verbs are
 enabled. Boot and resume both mount it. A standalone toolbox reports that the
 catalog needs a hosted session rather than handing the URI to filesystem tools.

@@ -1,8 +1,12 @@
-//! Virtual reads, dispatched before filesystem tools (docs/context.md).
+//! Harness resources, served to the file tools as an fs-mcp backend (docs/context.md).
 use super::Toolbox;
 use crate::config::guide;
-use crate::record::log::{RawResult, ToolCall};
-use std::{future::Future, pin::Pin};
+use fs_mcp::backend::{Error, Fetched, Stat};
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::{Arc, OnceLock},
+};
 
 /// A host-backed content reader, owned by a session's toolbox, not part of tools[].
 pub trait ResourceReader: Send + Sync {
@@ -12,47 +16,77 @@ pub trait ResourceReader: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>>;
 }
 
-impl Toolbox {
-    /// Install dynamic content independently of enabled session-control verbs.
-    pub fn mount_resources(&mut self, reader: Box<dyn ResourceReader>) {
-        self.resources = Some(reader);
+/// The `efference://` backend layered over the session's local filesystem
+/// ([`Toolbox::bash_and_mcps`]). It answers for the whole reserved scheme, by the same
+/// test the permission classifier applies ([`guide::is_virtual`]), so a path the
+/// classifier read-grants as a resource is never looked up on disk.
+///
+/// Guide documents are served from the binary. The model catalog is served by the
+/// host's [`ResourceReader`], which a hosted boot installs after the toolbox is built;
+/// the slot is shared between the toolbox and the copy fs-mcp holds.
+#[derive(Clone, Default)]
+pub(super) struct Resources {
+    host: Arc<OnceLock<Box<dyn ResourceReader>>>,
+}
+
+/// Whether `path` names the model catalog, with or without a query.
+fn is_catalog(path: &str) -> bool {
+    path.split_once('?').map_or(path, |(base, _)| base) == crate::inference::catalog::resource::URI
+}
+
+/// Whether `path` names a level of the scheme above the documents: the scheme itself
+/// or the guide mount.
+fn is_directory(path: &str) -> bool {
+    let path = path.trim_end_matches('/');
+    path == guide::SCHEME.trim_end_matches('/') || path == guide::MOUNT.trim_end_matches('/')
+}
+
+impl fs_mcp::Backend for Resources {
+    fn claims(&self, spec: &str) -> bool {
+        guide::is_virtual(spec)
     }
 
-    /// Resolve reserved URI batches as one ordinary tool result. Disk/URI batches
-    /// remain refused whole, as with the compiled guide alone.
-    pub async fn read_resources(&self, call: &ToolCall) -> Option<RawResult> {
-        if call.name != "read" {
-            return None;
+    fn display(&self, path: &str) -> String {
+        path.to_string()
+    }
+
+    async fn stat(&self, path: &str) -> Result<Stat, Error> {
+        if guide::lookup(path).is_some() || is_catalog(path) {
+            Ok(Stat::file())
+        } else if is_directory(path) {
+            Ok(Stat::directory())
+        } else {
+            Err(Error::not_found_with(guide::unknown(path)))
         }
-        let targets = guide::targets(call);
-        if !targets.iter().any(|t| guide::is_virtual(t)) {
-            return None;
+    }
+
+    /// An unknown resource is `NotFound` with the list of resources that exist, which
+    /// is what a reader of a mistyped slug needs. `read` shows that text for the path
+    /// as written and again for the path without a `:range` suffix.
+    async fn read(&self, path: &str) -> Result<Fetched, Error> {
+        if let Some(document) = guide::lookup(path) {
+            return Ok(Fetched::new(document.body));
         }
-        if let Some(real) = targets.iter().find(|t| !guide::is_virtual(t)) {
-            return Some(RawResult::error(format!(
-                "this `read` mixes harness resources with a file on disk (`{real}`). Read them in separate calls."
-            )));
+        if !is_catalog(path) {
+            return Err(Error::not_found_with(guide::unknown(path)));
         }
-        let mut bodies = Vec::new();
-        for target in targets {
-            let body = if let Some(document) = guide::lookup(target) {
-                Ok(document.body.trim_end().to_string())
-            } else if target.split_once('?').map_or(target, |(base, _)| base)
-                == crate::inference::catalog::resource::URI
-            {
-                match &self.resources {
-                    Some(reader) => reader.read(target).await,
-                    None => Err("the model catalog requires a hosted session; no host resource reader is mounted".into()),
-                }
-            } else {
-                Err(guide::unknown(target))
-            };
-            match body {
-                Ok(body) => bodies.push(body),
-                Err(error) => return Some(RawResult::error(error)),
-            }
-        }
-        Some(RawResult::text(bodies.join("\n\n---\n\n")))
+        let Some(host) = self.host.get() else {
+            return Err(Error::message(
+                "the model catalog requires a hosted session; no host resource reader is mounted",
+            ));
+        };
+        host.read(path)
+            .await
+            .map(Fetched::new)
+            .map_err(Error::message)
+    }
+}
+
+impl Toolbox {
+    /// Install the host's reader for dynamic resources, independently of enabled
+    /// session-control verbs. The first reader installed is kept.
+    pub fn mount_resources(&mut self, reader: Box<dyn ResourceReader>) {
+        let _ = self.resources.host.set(reader);
     }
 }
 
