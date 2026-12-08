@@ -24,7 +24,9 @@ TUI draws is not a flag: `theme`, `images` and `frame-cost` under `[tui]` in
 Whether a host checks for a newer efference is `[updates] check` in the same file, which
 `efference setup` asks about ([update-check.md](update-check.md)). `efference --version`
 prints the version, the build's git revision and its cargo profile. `efference --help` lists the subcommands a person types, `setup`,
-`auth`, `devices` (the browsers and scripts enrolled at the web bind: list them and the
+`auth`, `connection <name> login` (logs a ChatGPT connection in through the running host with
+OpenAI's device-code flow: prints the page and the code, opens the page, and waits until the
+code is entered; [transport.md](transport.md)), `devices` (the browsers and scripts enrolled at the web bind: list them and the
 browsers waiting to sign in, `approve` a waiting browser's code, `add`, `revoke`;
 [web-bind.md](web-bind.md)), `check`, `update` (`update --check` asks efference.net once
 whether a newer version is out and prints the install command when one is;

@@ -161,7 +161,7 @@ impl Host {
         reason: String,
         permits: Arc<Semaphore>,
     ) {
-        let Some(auth) = self.logins.get(&connection).cloned() else {
+        let Some(auth) = self.logins.get(&connection).map(|slot| slot.auth.clone()) else {
             return;
         };
         let host = Arc::downgrade(self);

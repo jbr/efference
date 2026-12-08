@@ -945,6 +945,7 @@ export type ErrorCode =
   | "state_mismatch"
   | "starting"
   | "needs_login"
+  | "login_unavailable"
   | "internal"
   | "unauthorized"
   | "forbidden"
@@ -2596,6 +2597,11 @@ export interface ConfigRepair {
  */
 export interface ConnectionInventory {
   available: boolean;
+  /**
+   * Why the last login attempt ended without a login: expired, cancelled, or the
+   * issuer's refusal. A new attempt or a success clears it.
+   */
+  login_failure?: string | null;
   name: string;
   /**
    * Present while the connection needs login (docs/transport.md): nothing is
@@ -2603,6 +2609,11 @@ export interface ConnectionInventory {
    * stored.
    */
   needs_login?: LoginNeeded | null;
+  /**
+   * Present while a login is waiting for its code to be entered, whether or not the
+   * connection needs login (docs/transport.md).
+   */
+  pending_login?: PendingLogin | null;
   provider: Provider;
 }
 /**
@@ -2618,6 +2629,27 @@ export interface LoginNeeded {
   reason: string;
 }
 /**
+ * A login started through the host, waiting for the person to enter its code
+ * (docs/transport.md).
+ *
+ * This interface was referenced by `ControlChannel`'s JSON-Schema
+ * via the `definition` "PendingLogin".
+ */
+export interface PendingLogin {
+  /**
+   * When the code stops being accepted.
+   */
+  expires_at: Timestamp;
+  /**
+   * What the person enters.
+   */
+  user_code: string;
+  /**
+   * Where the person enters the code.
+   */
+  verification_url: string;
+}
+/**
  * One connection of the `needs_login` topic: a connection a role of this session uses
  * whose login was refused, or which has none stored (docs/transport.md). Nothing is sent
  * on it until a login is stored. Host state: the same connection reads the same on every
@@ -2631,6 +2663,15 @@ export interface ConnectionNeedsLogin {
    * The connection, as the host's configuration names it.
    */
   connection: string;
+  /**
+   * Why the last login attempt ended without a login.
+   */
+  login_failure?: string | null;
+  /**
+   * Present while a login started through the host is waiting for its code
+   * (docs/transport.md).
+   */
+  pending_login?: PendingLogin | null;
   /**
    * The issuer's words, or that no login is stored, with the remedy.
    */

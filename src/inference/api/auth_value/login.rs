@@ -7,7 +7,7 @@
 //! The host's renewal task ([`AuthValue::keep_renewed`]) then reads the source once
 //! a minute with nothing sent anywhere for the refused login, and a different login
 //! stored there — by `efference setup`, or by another host — is adopted, which
-//! clears the state.
+//! clears the state, as is a login made through this host ([`AuthValue::log_in`]).
 
 use super::*;
 
@@ -124,6 +124,9 @@ impl AuthValue {
     /// Put a newly logged-in value in place and clear the needs-login state, in
     /// that order, so whatever the clearing releases reads the new value. One INFO
     /// when the state clears.
+    ///
+    /// Callers hold the reload lock, so a renewal that began before the login cannot
+    /// store its older grant over the new one.
     fn adopt(&self, reread: Reread) {
         self.replace(reread);
         let cleared = self
@@ -133,6 +136,17 @@ impl AuthValue {
         if cleared {
             log::info!("{}: logged in again; requests resume", self.label());
         }
+    }
+
+    /// Take a login made through the host (docs/transport.md). `store` runs once no
+    /// reload is in flight, keeps the login where the connection's source reads it, and
+    /// yields what the credential then holds; the value is masked as it goes in, and the
+    /// needs-login state clears, which releases waiting sessions. An error from `store`
+    /// leaves the credential as it was.
+    pub async fn log_in<E>(&self, store: impl FnOnce() -> Result<Reread, E>) -> Result<(), E> {
+        let _guard = self.0.reloading.lock().await;
+        self.adopt(store()?);
+        Ok(())
     }
 
     /// Keep this value renewed for the host's life (`Host::keep_logins_renewed`).

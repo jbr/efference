@@ -124,15 +124,35 @@ sessions from one process. Its own routes are the listener's, not a session's:
   no stream of the archived set. The scan runs off the executor, and the host keeps
   each root's rows between requests, re-reading only logs whose length changed.
 - `GET /inference` — the host's loaded connection inventory:
-  `{"connections":[{"name": …, "provider": …, "available": bool, "needs_login"?: {"reason"}}]}`.
+  `{"connections":[{"name": …, "provider": …, "available": bool, "needs_login"?: {"reason"},
+  "pending_login"?: {"verification_url","user_code","expires_at"}, "login_failure"?: "…"}]}`.
   Rows are sorted by connection name. `needs_login` is present while the connection
   needs login ([transport.md](transport.md), *A connection that needs login*) and
   carries the issuer's words, or that no login is stored, with the remedy; it is read
   from the connection's credential on each request, where the rest of the row is fixed
   when the host starts. Such a connection is still `available`: it loaded, and a login
-  repairs it. The response contains configuration status only; it never
+  repairs it. `pending_login` is present while a login started through the host is waiting
+  for its code, whether or not the connection needs login (`expires_at` is unix millis);
+  `login_failure` is why the last attempt ended without a login — `the code expired before
+  the login finished`, `cancelled`, a poll's status, or a failed exchange — until a new
+  attempt or a success clears it. Both are host state, read on each request. The response contains configuration status only; it never
   exposes endpoint URLs, credential sources, credentials, or environment values. It is
   available on authenticated Unix and TCP host listeners.
+- `POST /inference/:connection/login` — start a login on an `oauth` connection with OpenAI's
+  device-code flow ([transport.md](transport.md), *Logging in through the host*) and answer
+  `{"verification_url","user_code","expires_at"}`: the page, the code the person enters
+  there, and when it stops being accepted (unix millis). While a login is pending on the
+  connection the answer is the pending one and nothing more is asked of the issuer. Allowed
+  whether or not the connection needs login, which is how someone changes account. The host
+  stores the login when the code is entered; a client reads `pending_login` and
+  `login_failure` on `GET /inference`, or on the session's `needs_login` topic, to follow
+  it. `404` for no such connection, `400` naming the `auth` kind of a connection that is not
+  `oauth` (or that is disabled or did not load), and `502` `login_unavailable` when OpenAI
+  gave no code — `efference setup` on the host's machine is the alternative the message
+  names.
+- `DELETE /inference/:connection/login` — cancel the pending login: `204`, and
+  `login_failure` reads `cancelled`; `404` when none is pending or no connection has this
+  name.
 - `GET /inference/catalog?cwd=<root>&config=<path>&role=<role>` — every configured connection's
   model listing (docs/model-catalog.md):
   `{"connections":[{"connection", "provider", "status", "age"?, "error"?, "models":[…]}]}`,
@@ -1242,7 +1262,10 @@ not a topic — it is the log's cursor rather than control state, and sits outsi
   },
   "needs_login": [                 // the connections this session's roles use that need login
     { "connection": "codex",       //   (transport.md); [] when none does; the same connection
-      "reason": "OpenAI refused the ChatGPT login (…); run `efference setup` to log in again" }
+      "reason": "OpenAI refused the ChatGPT login (…); run `efference connection codex login` to log in again",
+      "pending_login"?: { "verification_url": "https://auth.openai.com/codex/device",
+                          "user_code": "ABCD-12345", "expires_at": 1796000000000 },
+      "login_failure"?: "cancelled" }
   ],                               //   reads the same on every session using it
   "notifications": [ { "id": 3, "source": "…", "body": "…", "slot": "…", "wake"?: true } ],
   "pace": {                            // the operator's pace dial
@@ -1572,7 +1595,10 @@ reason and offers the login rather than waiting for a request to fail. A request
 session's loop makes on one waits for the login, with the loop `blocked` with reason
 `needs_login`, and goes on by itself once the connection leaves the topic. It is `[]` when
 none of the session's connections needs login, and on a session outside a host; a
-starting session does not publish it.
+starting session does not publish it. An entry carries `pending_login` and `login_failure`
+as the connection's `GET /inference` row does, while a login started through the host is
+pending and after one ended without a login; a connection that does not need login has no
+entry, and those fields are on its row alone.
 
 #### `GET /log`
 JSON array of `LogEntry`. The catch-up read. Unbounded by default — the whole
@@ -2299,6 +2325,7 @@ returning the same code cannot disagree about the status:
 | `not_continuable` | 409 | `POST /loop/continue` at a moment with no continue in it — busy, gated, asking, or a wire tail that means nothing to re-prompt |
 | `starting` | 409 | a route a starting session does not serve: everything but `/state`, `/events`, and `/turns` until it has started (*A starting session*) |
 | `needs_login` | 409 | `POST /sessions` with a role on a connection that needs login ([transport.md](transport.md)); `detail` carries `{"connection"}`, and a client offers the login rather than retrying |
+| `login_unavailable` | 502 | `POST /inference/:connection/login` when the issuer gave no code: it offers no device login, or could not be asked ([transport.md](transport.md)); the message names the alternative |
 | `too_large` | 413 | `/files` was asked for a file past the view limit ([web-bind.md](web-bind.md)) |
 | `unsupported_content` | 415 | `/files` was asked for something it does not serve as text — today, a file that is not valid UTF-8 |
 | `internal` | 500 | a log append or config write failed; absent shared state |

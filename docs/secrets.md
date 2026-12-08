@@ -17,7 +17,7 @@ reads and none can shadow another:
 | name | value | written by | read by |
 | --- | --- | --- | --- |
 | `inference:<connection>` | the provider API key | `efference setup` | `InferenceRegistry` at host launch, for `auth = { kind = "keychain" }` ([transport.md](transport.md)) |
-| `oauth:<connection>` | the ChatGPT `Grant` record as JSON | `efference setup`, and each refresh | `InferenceRegistry` at host launch, for `auth = { kind = "oauth" }` ([transport.md](transport.md)) |
+| `oauth:<connection>` | the ChatGPT `Grant` record as JSON | `efference setup`, a login made through the host (`efference connection <name> login`), and each refresh | `InferenceRegistry` at host launch, for `auth = { kind = "oauth" }` ([transport.md](transport.md)) |
 | `mcp:<server>` | the `StoredAuth` record as JSON | the authorization flow, and each refresh | session boot, before mounting, and a mounted server's renewal ([mcp-auth.md](mcp-auth.md)) |
 | `root` | 32 random bytes, base64url | the first `--host --bind` on the machine, except through `[secrets]` commands; `efference auth rotate`, which writes a fresh one | every bind, to derive the web credentials ([web-bind.md](web-bind.md)) |
 

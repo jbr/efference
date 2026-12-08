@@ -111,6 +111,36 @@ pub struct ConnectionInventory {
     /// stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs_login: Option<LoginNeeded>,
+    /// Present while a login is waiting for its code to be entered, whether or not the
+    /// connection needs login (docs/transport.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_login: Option<PendingLogin>,
+    /// Why the last login attempt ended without a login: expired, cancelled, or the
+    /// issuer's refusal. A new attempt or a success clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_failure: Option<String>,
+}
+
+/// A login started through the host, waiting for the person to enter its code
+/// (docs/transport.md).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct PendingLogin {
+    /// Where the person enters the code.
+    pub verification_url: String,
+    /// What the person enters.
+    pub user_code: String,
+    /// When the code stops being accepted.
+    pub expires_at: crate::record::log::Timestamp,
+}
+
+/// A connection whose credential comes from a login (docs/transport.md): its name, the
+/// credential's cell, and where a login made through the host is stored.
+#[derive(Clone)]
+pub struct ConnectionLogin {
+    pub name: String,
+    pub auth: AuthValue,
+    pub source: chatgpt::LoginSource,
 }
 
 /// Why a connection needs login (docs/transport.md).
@@ -158,6 +188,9 @@ struct Connection {
     /// The connection's own spotter answer, or `None` to leave the arm's default
     /// in place (`ConnectionConfig::spotter_model`).
     spotter_model: Option<String>,
+    /// The `kind` of the connection's `auth` line, or `none` for a described
+    /// connection that sends no credential.
+    auth_kind: &'static str,
     /// Turned off in the config rather than failing to load. Kept apart from
     /// the credential's `Err` because the two are different facts: this one the
     /// config declares about itself, and a host refuses to start over the other
@@ -168,6 +201,8 @@ struct Connection {
 struct Credential {
     endpoint: Endpoint,
     secret_values: Vec<(String, String)>,
+    /// Where a login made through the host is stored, for the `oauth` kind.
+    login: Option<chatgpt::LoginSource>,
 }
 
 #[derive(Default)]

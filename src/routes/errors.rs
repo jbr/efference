@@ -71,6 +71,11 @@ pub(crate) enum ErrorCode {
     /// `{"connection"}` in `detail`. A client acts by offering the login, not by
     /// retrying.
     NeedsLogin,
+    /// `POST /inference/:connection/login` could not get a login code from the issuer
+    /// (docs/transport.md): it offers no device login, or it could not be asked. **502**,
+    /// with the alternative in the message. A client acts by showing the message, not by
+    /// retrying at once.
+    LoginUnavailable,
     /// The daemon failed at something it was supposed to be able to do (a log append,
     /// a config write, absent shared state). 500.
     Internal,
@@ -115,6 +120,7 @@ impl ErrorCode {
             Self::TooLarge => 413,
             Self::UnsupportedContent => 415,
             Self::Internal => 500,
+            Self::LoginUnavailable => 502,
             Self::Exhausted => 503,
         }
     }

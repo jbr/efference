@@ -28,10 +28,17 @@ sign-in.
 
 When OpenAI ends a ChatGPT sign-in that setup stored, the connection needs a new sign-in.
 Until it has one, the host sends nothing on it, the sessions that use it say so, and a new
-session on it is refused. Sign in again with `efference setup`: a host that is already
-running picks up the new sign-in within a minute. A host also starts when no sign-in is
-stored yet, with the connection in the same state.
-<!-- src: src/inference/chatgpt.rs::refresh (refused vs temporary); src/inference/api/auth_value/login.rs (needs-login state, the minute's read); src/inference/credential.rs::chatgpt_login (no grant stored); src/routes/host_http/create.rs (409 needs_login) -->
+session on it is refused. Sign in again with `efference connection <name> login`, using the
+connection's name from `~/.efference/config.toml`: it prints a page and a short code, opens the
+page, and waits while you enter the code there, on this machine or any other. The host stores
+the sign-in and goes on at once, and a session that was waiting on the connection continues
+by itself. The command exits 0 when you are signed in, and non-zero with the reason when the
+code expires (after about 15 minutes) or the sign-in fails; Ctrl-C cancels it. You can run it
+for a connection that is working to switch to another ChatGPT account. It needs a running
+host; with none, `efference setup` signs in without one. Signing in again in
+`efference setup` also repairs a running host, within a minute. A host also starts when no
+sign-in is stored yet, with the connection in the same state.
+<!-- src: src/bin/efference/connection.rs::login; src/host/logins.rs::start_login; src/inference/chatgpt/device.rs; src/inference/chatgpt.rs::refresh (refused vs temporary); src/inference/api/auth_value/login.rs (needs-login state, the minute's read); src/inference/credential.rs::chatgpt_login (no grant stored); src/routes/host_http/create.rs (409 needs_login) -->
 
 Run `efference setup` again at any time to change a connection: replace its key, move an
 environment-variable key into the keychain, or take a key out of the keychain.

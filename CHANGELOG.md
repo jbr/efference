@@ -6,6 +6,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Added
 
+- `efference connection <name> login` signs a ChatGPT connection in through the running host: it prints a page and a short code, opens the page, and waits while you enter the code there, from any device. The connection needs no browser on the host's machine, a waiting session continues once the sign-in is stored, and running it on a working connection switches account. A connection that needs login now names this command instead of `efference setup`.
 - On a Linux machine with no Secret Service, `efference setup` can keep keys and sign-ins in a local owner-only file (`[secrets] store = "file"`). It is opt-in, and the contents are obfuscated, not encrypted.
 - `efference setup` can turn on the web client: choose "Web listener" to serve it on this machine's loopback address, or over HTTPS with a certificate you already have, without editing `[host]` by hand.
 - `agents__archive` reports whether the agent’s worktree was removed, kept, already absent, or could not be cleaned up. When a checkout was present, the result includes its path and, where applicable, why it was kept or what failed.

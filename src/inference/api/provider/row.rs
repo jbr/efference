@@ -133,7 +133,7 @@ pub(super) fn arrange(mut rows: Vec<ListedModel>) -> Vec<ListedModel> {
 /// Unix seconds for an RFC 3339 timestamp (`2026-02-04T00:00:00Z`, or with a
 /// numeric offset). Fractions of a second are dropped. `None` for any other
 /// spelling.
-pub(super) fn unix_from_rfc3339(text: &str) -> Option<i64> {
+pub(in crate::inference) fn unix_from_rfc3339(text: &str) -> Option<i64> {
     let (date, time) = text.trim().split_once(['T', 't', ' '])?;
     let mut parts = date.splitn(3, '-');
     let year: i64 = parts.next()?.parse().ok()?;

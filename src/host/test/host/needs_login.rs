@@ -10,7 +10,7 @@ use crate::platform::secrets::Secrets;
 use crate::record::log::Provider;
 
 /// A registry whose `codex` connection is a ChatGPT login read from `secrets`.
-fn chatgpt_registry(secrets: &Arc<Secrets>) -> crate::inference::InferenceRegistry {
+pub(super) fn chatgpt_registry(secrets: &Arc<Secrets>) -> crate::inference::InferenceRegistry {
     let config = crate::config::user_config::InferenceConfig::from_toml(
         r#"
 [connections.codex]
@@ -29,11 +29,11 @@ auth = { kind = "oauth" }
 }
 
 /// What the stored-nothing state reads as.
-const NOTHING_STORED: &str =
-    "no ChatGPT login stored for \"codex\"; run `efference setup` to log in";
+pub(super) const NOTHING_STORED: &str =
+    "no ChatGPT login stored for \"codex\"; run `efference connection codex login` to log in";
 
 /// The roles of a session that runs everything on `codex`.
-fn on_codex() -> InferenceIdentity {
+pub(super) fn on_codex() -> InferenceIdentity {
     let selection = ModelSelection {
         connection: "codex".into(),
         provider: Provider::OpenAICodex,

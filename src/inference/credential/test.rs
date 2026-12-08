@@ -50,10 +50,19 @@ fn stored(secrets: &Secrets, account: &str, refresh_token: &str, expires_in: Dur
 
 /// The `codex` connection's cell, as a host loads it, refreshing at `issuer`.
 fn loaded(secrets: &Arc<Secrets>, issuer: &ScriptedUpstream) -> AuthValue {
-    let issuer = chatgpt::Issuer::scripted(issuer.http(), ScriptedUpstream::url("/oauth/token"));
-    chatgpt_login("codex", "codex", secrets, issuer)
-        .expect("loads")
-        .1
+    let issuer = chatgpt::Issuer::scripted(issuer.http(), ScriptedUpstream::url(""));
+    chatgpt_login(
+        "codex",
+        &chatgpt::LoginSource::new(secrets.clone(), "codex", issuer),
+    )
+    .expect("loads")
+    .1
+}
+
+/// The `codex` login read from `secrets`, refreshed at OpenAI's own issuer, which no test
+/// reaches.
+fn openai_source(secrets: &Arc<Secrets>) -> chatgpt::LoginSource {
+    chatgpt::LoginSource::new(secrets.clone(), "codex", chatgpt::Issuer::openai())
 }
 
 /// A Codex client on `auth`, sending to `backend`.
@@ -93,6 +102,12 @@ async fn a_refused_refresh_needs_login_and_nothing_more_is_sent() {
     let needs = auth.needs_login().expect("needs login");
     assert_eq!(needs.connection, "codex");
     assert!(needs.reason.contains("refresh_token_expired"), "{needs}");
+    assert!(
+        needs
+            .reason
+            .ends_with("; run `efference connection codex login` to log in again"),
+        "names the command that logs in: {needs}"
+    );
 
     // Ten minutes of the renewal task reading the store once a minute.
     tokio::time::sleep(Duration::from_secs(10 * 60)).await;
@@ -299,13 +314,12 @@ async fn a_rejection_whose_refresh_is_refused_needs_login() {
 #[test]
 fn no_stored_grant_loads_needing_login() {
     let secrets = Arc::new(Secrets::in_memory());
-    let (token, auth) =
-        chatgpt_login("codex", "codex", &secrets, chatgpt::Issuer::openai()).expect("loads");
+    let (token, auth) = chatgpt_login("codex", &openai_source(&secrets)).expect("loads");
     assert_eq!(token, "", "no secret to mask");
     let needs = auth.needs_login().expect("needs login");
     assert!(needs.reason.contains("no ChatGPT login stored"), "{needs}");
     assert!(auth.is_login());
 
     secrets.set("oauth:codex", "{not json").unwrap();
-    assert!(chatgpt_login("codex", "codex", &secrets, chatgpt::Issuer::openai()).is_err());
+    assert!(chatgpt_login("codex", &openai_source(&secrets)).is_err());
 }

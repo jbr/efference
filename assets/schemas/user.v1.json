@@ -74,7 +74,7 @@
           ]
         },
         {
-          "description": "`{ kind = \"oauth\" }`: a ChatGPT login made in `efference setup`, which keeps it in\nthe OS secret store and refreshes it. For `openai-codex`.",
+          "description": "`{ kind = \"oauth\" }`: a ChatGPT login made with `efference connection <name> login`\nor in `efference setup`, which keeps it in the OS secret store and refreshes it. For\n`openai-codex`.",
           "type": "object",
           "properties": {
             "kind": {

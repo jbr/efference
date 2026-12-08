@@ -506,7 +506,15 @@ fn the_needs_login_topic_keeps_its_bytes() {
         sync_reload(|| Err("not read".into())),
     );
     shared.set_logins(Arc::new(crate::session::needs_login::HostLogins::new(
-        vec![("codex".into(), waiting)],
+        vec![crate::inference::ConnectionLogin {
+            name: "codex".into(),
+            auth: waiting,
+            source: crate::inference::chatgpt::LoginSource::new(
+                Arc::new(crate::platform::secrets::Secrets::in_memory()),
+                "codex",
+                crate::inference::chatgpt::Issuer::openai(),
+            ),
+        }],
     )));
     assert_eq!(
         bytes(&shared, Topic::NeedsLogin),

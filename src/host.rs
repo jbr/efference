@@ -90,6 +90,7 @@ mod attention_report;
 mod session_control;
 
 mod logins;
+pub(crate) use logins::{CancelRefused, StartRefused};
 mod update_check;
 
 #[cfg(test)]

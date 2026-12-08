@@ -714,6 +714,7 @@ pub use finish::{Finish, FinishReason};
 pub use plan::{PlanLimit, PlanSnapshot, PlanState, PlanWindow, plan_state};
 #[cfg(test)]
 pub(crate) use provider::seed_codex_catalog;
+pub(in crate::inference) use provider::unix_from_rfc3339;
 pub use provider::{
     ListedModel, ModelCapabilities, ModelKind, OUTPUT_FLOOR, Price, PromptCachePolicy,
     ResponsesProfile, TokenPrices,

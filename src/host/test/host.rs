@@ -14,6 +14,7 @@ mod boot_resume;
 mod control;
 mod creation;
 mod departure;
+mod device_login;
 mod discard;
 mod discovery;
 mod files;

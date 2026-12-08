@@ -118,6 +118,7 @@ impl InferenceRegistry {
             let (provider, base) = resolve_declaration(&name, &config)?;
             let request = resolve_request_options(&name, provider, &config)?;
             let session_header = resolve_session_header(&name, provider, &config)?;
+            let auth_kind = config.auth.as_ref().map_or("none", AuthConfig::kind);
             let credential = match (config.disabled, config.auth, base) {
                 (true, _, _) => Err(format!("connection {name:?} is disabled")),
                 (false, Some(auth), base) => {
@@ -127,6 +128,7 @@ impl InferenceRegistry {
                 (false, None, Some(base)) => Ok(Credential {
                     endpoint: Endpoint::without_credential(provider, base),
                     secret_values: Vec::new(),
+                    login: None,
                 }),
                 (false, None, None) => {
                     return Err(format!(
@@ -153,6 +155,7 @@ impl InferenceRegistry {
                     provider,
                     credential,
                     spotter_model: config.spotter_model,
+                    auth_kind,
                     disabled: config.disabled,
                 },
             );
@@ -195,15 +198,47 @@ impl InferenceRegistry {
     /// The auth values that come from a login, one per connection, for a host to
     /// keep renewed while idle ([`AuthValue::keep_renewed`]) and to report while
     /// they need login (docs/transport.md).
-    pub fn logins(&self) -> Vec<(String, AuthValue)> {
+    pub fn logins(&self) -> Vec<ConnectionLogin> {
         self.connections
             .iter()
             .filter(|(_, connection)| !connection.disabled)
             .filter_map(|(name, connection)| {
-                let auth = &connection.credential.as_ref().ok()?.endpoint.auth_value;
-                auth.is_login().then(|| (name.clone(), auth.clone()))
+                let credential = connection.credential.as_ref().ok()?;
+                let auth = &credential.endpoint.auth_value;
+                if !auth.is_login() {
+                    return None;
+                }
+                Some(ConnectionLogin {
+                    name: name.clone(),
+                    auth: auth.clone(),
+                    source: credential.login.clone()?,
+                })
             })
             .collect()
+    }
+
+    /// The `kind` of the connection's `auth` line (`none` for a described connection
+    /// with no `auth`), or `None` when no connection has this name.
+    pub fn auth_kind(&self, name: &str) -> Option<&'static str> {
+        self.connections
+            .get(name)
+            .map(|connection| connection.auth_kind)
+    }
+
+    /// Point every login's issuer at `issuer`, which a test scripts.
+    #[cfg(test)]
+    pub(crate) fn with_login_issuer(mut self, issuer: &chatgpt::Issuer) -> Self {
+        for credential in self
+            .connections
+            .values_mut()
+            .filter_map(|connection| connection.credential.as_mut().ok())
+        {
+            credential.login = credential
+                .login
+                .take()
+                .map(|login| login.with_issuer(issuer.clone()));
+        }
+        self
     }
 
     /// The provider and a ready endpoint for one named connection, credential
@@ -260,6 +295,8 @@ impl InferenceRegistry {
                     .map(|needs| LoginNeeded {
                         reason: needs.reason,
                     }),
+                pending_login: None,
+                login_failure: None,
             })
             .collect()
     }

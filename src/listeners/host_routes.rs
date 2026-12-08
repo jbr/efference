@@ -5,12 +5,12 @@
 use super::*;
 use crate::host::entries::Entry;
 use crate::routes::host_http::{
-    catalog_all, catalog_one, create_session, direct_to_participant, disconnect_participant,
-    end_session, forget_project, host_of, inference_inventory, list_projects, list_sessions,
-    missing_host, no_such_session, participant_direct, participant_heartbeat, participant_join,
-    participant_leave, participant_list, participant_messages, participant_post,
-    participant_send_direct, patch_session, preview_session, read_session, register_participant,
-    report_attention,
+    cancel_login, catalog_all, catalog_one, create_session, direct_to_participant,
+    disconnect_participant, end_session, forget_project, host_of, inference_inventory,
+    list_projects, list_sessions, missing_host, no_such_session, participant_direct,
+    participant_heartbeat, participant_join, participant_leave, participant_list,
+    participant_messages, participant_post, participant_send_direct, patch_session,
+    preview_session, read_session, register_participant, report_attention, start_login,
 };
 use crate::routes::http::control_routes;
 use trillium::Conn;
@@ -27,6 +27,8 @@ pub(crate) fn host_routes(files: bool) -> impl trillium::Handler {
         .get("/inference", inference_inventory)
         .get("/inference/catalog", catalog_all)
         .get("/inference/catalog/:connection", catalog_one)
+        .post("/inference/:connection/login", start_login)
+        .delete("/inference/:connection/login", cancel_login)
         .with_route(trillium::Method::Query, "/sessions", preview_session)
         .get("/sessions", list_sessions())
         // Registered before the `/sessions/:session/*` wildcard below, which would

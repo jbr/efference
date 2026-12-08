@@ -819,8 +819,9 @@ On such a rejection `Client::complete` re-reads the credential from its source
 and retries the attempt — the same shape as the window backstop above, and once
 per call, since a source that yields a working token yields it the first time. A
 source that still holds the dead value requires that one read, and the stall contains
-the provider's words. Re-authorizing in `efference setup`, which rewrites the same
-stored item, is therefore picked up by a running host on the next rejected call.
+the provider's words. Re-authorizing with `efference connection <name> login` or in
+`efference setup`, which write the same stored item, is therefore picked up by a running
+host on the next rejected call.
 The caller passes the value *it* sent, so several sessions failing on one token
 cost one read: whoever arrives second finds the value already past what it sent
 and retries on it without re-reading.
@@ -908,12 +909,50 @@ While the connection needs login, its renewal task reads the stored grant once a
 minute, from the store alone. A grant whose refresh token differs from the refused
 one is adopted — refreshed first if it is due — and that clears the state, so a
 login stored by `efference setup` or by another host repairs a running host within
-a minute. The state is a watch on the cell (`AuthValue::watch_login`): the host
+a minute; a login made through the host is adopted at once. The state is a watch on the cell (`AuthValue::watch_login`): the host
 touches every hosted session when it enters or clears, and each session publishes
 the connections its roles use that need login as its `needs_login` topic;
 `GET /inference` reads it per row. Entering the state logs one WARN naming the
-connection, the issuer's words and the remedy (`efference setup`); leaving it logs
+connection, the issuer's words and the remedy (`efference connection <name> login`); leaving it logs
 one INFO; nothing is logged per request.
+
+**Logging in through the host.** A running host logs an `oauth` connection in with
+OpenAI's **device-code** flow (`chatgpt/device.rs`), which any client can start and
+which works with no browser on the host's machine and no port bound. It is OpenAI's own
+flow, not RFC 8628, read from Codex CLI's login source, and presents the same client id and
+issuer as the browser flow `efference setup` runs.
+
+1. `POST {issuer}/api/accounts/deviceauth/usercode` with `{"client_id"}` returns
+   `device_auth_id`, `user_code`, `interval` (seconds, as a string) and `expires_at`.
+   The code lasts until `expires_at` when that is a time still ahead and 15 minutes
+   otherwise; polling is at `interval`, at least one second, and five seconds when none is
+   stated. A `404` means OpenAI is not offering device login.
+2. The person opens `{issuer}/codex/device` and enters the code.
+3. `POST {issuer}/api/accounts/deviceauth/token` with `{"device_auth_id", "user_code"}`
+   is polled each interval: `403` and `404` are "not yet", a 2xx returns
+   `authorization_code` and the PKCE `code_verifier`, and any other status, or a failed
+   request, ends the login with that status.
+4. The code is exchanged at `{issuer}/oauth/token`, form-encoded as the browser flow's
+   is, with `redirect_uri = {issuer}/deviceauth/callback`, and the account and plan are
+   read off the access token.
+
+The state lives on the `Host`, per connection, in its slot of `HostLogins`
+(`session/needs_login.rs`); the polling task runs under the host's `Swansong`
+(`host/logins.rs`). One login is pending per connection, so a second start answers with
+the pending code and asks the issuer for nothing. A start is allowed whether or not the
+connection needs login, which is how someone changes account. The pending code and the
+last attempt's failure (`expired`, `cancelled`, a poll status, or a failed exchange) are
+published on the `GET /inference` row and on the connection's entry in each session's
+`needs_login` topic ([control-api.md](control-api.md)); a new attempt clears the failure.
+
+When the code is entered, the task takes the connection's reload lock, so no renewal that
+began earlier stores an older grant over the new one, and then saves the grant under
+`oauth:<connection>` ([secrets.md](secrets.md)), puts the value and its account in the
+cell (masked before it is readable, as any replacement is), and clears the needs-login
+state, which releases the waiting sessions and moves the renewal deadline. It logs one
+INFO naming the connection and plan. A cancel (`DELETE`) aborts the task; once the code has
+been exchanged and the grant is being stored nothing can cancel it. `efference connection
+<name> login` is the command that drives this ([operating.md](operating.md)).
 
 **A trajectory waits for the login.** When a request inside a trajectory — the turn's
 request, a result triage, either spotter's verdict — fails because its connection needs

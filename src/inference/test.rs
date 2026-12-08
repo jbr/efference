@@ -586,12 +586,15 @@ auth = { kind = "oauth" }
     let row = &registry.inventory()[0];
     assert!(row.available);
     let reason = &row.needs_login.as_ref().expect("needs login").reason;
-    assert!(reason.contains("efference setup"), "{reason}");
+    assert!(
+        reason.contains("efference connection codex login"),
+        "{reason}"
+    );
     assert_eq!(
         registry
             .logins()
             .iter()
-            .map(|(name, _)| name.as_str())
+            .map(|login| login.name.as_str())
             .collect::<Vec<_>>(),
         ["codex"]
     );

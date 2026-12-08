@@ -1712,6 +1712,13 @@
         "available": {
           "type": "boolean"
         },
+        "login_failure": {
+          "description": "Why the last login attempt ended without a login: expired, cancelled, or the\nissuer's refusal. A new attempt or a success clears it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "type": "string"
         },
@@ -1725,6 +1732,17 @@
             }
           ],
           "description": "Present while the connection needs login (docs/transport.md): nothing is\nsent on it, and creating a session on it is refused, until a login is\nstored."
+        },
+        "pending_login": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PendingLogin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present while a login is waiting for its code to be entered, whether or not the\nconnection needs login (docs/transport.md)."
         },
         "provider": {
           "$ref": "#/definitions/Provider"
@@ -1743,6 +1761,24 @@
         "connection": {
           "description": "The connection, as the host's configuration names it.",
           "type": "string"
+        },
+        "login_failure": {
+          "description": "Why the last login attempt ended without a login.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pending_login": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PendingLogin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present while a login started through the host is waiting for its code\n(docs/transport.md)."
         },
         "reason": {
           "description": "The issuer's words, or that no login is stored, with the remedy.",
@@ -2890,6 +2926,11 @@
         {
           "const": "needs_login",
           "description": "`POST /sessions` names a role on a connection that needs login\n(docs/transport.md): its login was refused, or none is stored. **409**, with\n`{\"connection\"}` in `detail`. A client acts by offering the login, not by\nretrying.",
+          "type": "string"
+        },
+        {
+          "const": "login_unavailable",
+          "description": "`POST /inference/:connection/login` could not get a login code from the issuer\n(docs/transport.md): it offers no device login, or it could not be asked. **502**,\nwith the alternative in the message. A client acts by showing the message, not by\nretrying at once.",
           "type": "string"
         },
         {
@@ -4933,6 +4974,33 @@
           "type": "object"
         }
       ]
+    },
+    "PendingLogin": {
+      "description": "A login started through the host, waiting for the person to enter its code\n(docs/transport.md).",
+      "properties": {
+        "expires_at": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Timestamp"
+            }
+          ],
+          "description": "When the code stops being accepted."
+        },
+        "user_code": {
+          "description": "What the person enters.",
+          "type": "string"
+        },
+        "verification_url": {
+          "description": "Where the person enters the code.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "verification_url",
+        "user_code",
+        "expires_at"
+      ],
+      "type": "object"
     },
     "PendingNotification": {
       "description": "One pending ambient notification, as the `notifications` topic lists it (docs/inbox.md):\nan arrived notification not yet shown by a triage, or a slot notification still queued.",

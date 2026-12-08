@@ -224,8 +224,9 @@ pub(crate) enum AuthConfig {
     },
     /// `{ kind = "codex-cache" }`: the Codex CLI's ChatGPT login. For `openai-codex`.
     CodexCache,
-    /// `{ kind = "oauth" }`: a ChatGPT login made in `efference setup`, which keeps it in
-    /// the OS secret store and refreshes it. For `openai-codex`.
+    /// `{ kind = "oauth" }`: a ChatGPT login made with `efference connection <name> login`
+    /// or in `efference setup`, which keeps it in the OS secret store and refreshes it. For
+    /// `openai-codex`.
     // A grant efference obtained and maintains, in the secret store under `oauth:<name>`
     // (docs/secrets.md). Names the mechanism as the other kinds do; which issuer is the
     // *provider's* to say, so no issuer is configured here. Distinct from `keychain`, whose
@@ -242,6 +243,18 @@ pub(crate) enum AuthConfig {
         /// The key's name in the secret store. Default: the connection's name.
         name: Option<String>,
     },
+}
+
+impl AuthConfig {
+    /// The `kind` this line spells.
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::Env { .. } => "env",
+            Self::CodexCache => "codex-cache",
+            Self::Oauth { .. } => "oauth",
+            Self::Keychain { .. } => "keychain",
+        }
+    }
 }
 
 /// A selected connection plus the provider-native model ID sent upstream.

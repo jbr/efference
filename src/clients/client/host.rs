@@ -5,6 +5,7 @@
 use super::*;
 
 use super::transport::{json_field, read_2xx};
+use crate::inference::PendingLogin;
 use crate::protocol::answers::{CatalogList, InventoryList};
 use crate::protocol::sessions::SessionArchived;
 use crate::protocol::sign_in::{DeviceList, PendingSignInList, SignInLink};
@@ -28,6 +29,13 @@ fn catalog_query(
         query.append_pair("role", role.name());
     }
     query.finish()
+}
+
+/// The path of a connection's login routes.
+fn login_path(connection: &str) -> String {
+    let name =
+        percent_encoding::utf8_percent_encode(connection, percent_encoding::NON_ALPHANUMERIC);
+    format!("/inference/{name}/login")
 }
 
 impl Client {
@@ -145,6 +153,36 @@ impl Client {
     pub async fn inference_inventory(&self) -> Result<Vec<ConnectionInventory>> {
         let inventory: InventoryList = self.get_root("/inference").await?;
         Ok(inventory.connections)
+    }
+
+    /// Start a login on a connection through the host (`POST /inference/:connection/login`,
+    /// docs/control-api.md): the code to enter and where, or the one already pending. An
+    /// error carries the host's own message.
+    pub async fn start_login(&self, connection: &str) -> Result<PendingLogin> {
+        let path = login_path(connection);
+        let mut conn = self.exchange(Method::Post, &path, None).await?;
+        if !conn.status().is_some_and(|status| status.is_success()) {
+            let body = conn
+                .response_body()
+                .read_string()
+                .await
+                .with_context(|| format!("reading the response to POST {path}"))?;
+            return Err(anyhow!(json_field(&body, "message").unwrap_or(body)));
+        }
+        let body = read_2xx(conn, Method::Post, &path).await?;
+        serde_json::from_str(&body).with_context(|| format!("decoding POST {path}"))
+    }
+
+    /// Cancel the login pending on a connection (`DELETE /inference/:connection/login`,
+    /// docs/control-api.md). `Ok(false)` when none is pending.
+    pub async fn cancel_login(&self, connection: &str) -> Result<bool> {
+        let path = login_path(connection);
+        let conn = self.exchange(Method::Delete, &path, None).await?;
+        if conn.status() == Some(trillium_client::Status::NotFound) {
+            return Ok(false);
+        }
+        read_2xx(conn, Method::Delete, &path).await?;
+        Ok(true)
     }
 
     /// The sessions a host holds (`GET /sessions`, docs/control-api.md), sorted

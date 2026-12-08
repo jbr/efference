@@ -13,6 +13,7 @@ pub(super) fn load_credential(
     host_env: &EnvSnapshot,
     secrets: &Arc<Secrets>,
 ) -> Result<Credential, String> {
+    let mut login = None;
     let (token, label, auth_value) = match auth {
         AuthConfig::Keychain { name: item } => {
             let item = crate::platform::secrets::inference_name(item.as_deref().unwrap_or(name));
@@ -51,7 +52,10 @@ pub(super) fn load_credential(
                 ));
             }
             let item = item.unwrap_or_else(|| name.to_string());
-            let (token, value) = chatgpt_login(name, &item, secrets, chatgpt::Issuer::openai())?;
+            let source =
+                chatgpt::LoginSource::new(secrets.clone(), &item, chatgpt::Issuer::openai());
+            let (token, value) = chatgpt_login(name, &source)?;
+            login = Some(source);
             (token, format!("oauth:{item}"), value)
         }
         AuthConfig::CodexCache => {
@@ -91,6 +95,7 @@ pub(super) fn load_credential(
     Ok(Credential {
         endpoint,
         secret_values: vec![(format!("{name} ({label})"), token)],
+        login,
     })
 }
 
@@ -108,14 +113,13 @@ pub(super) fn load_credential(
 /// login problem.
 pub(super) fn chatgpt_login(
     connection: &str,
-    item: &str,
-    secrets: &Arc<Secrets>,
-    issuer: chatgpt::Issuer,
+    source: &chatgpt::LoginSource,
 ) -> Result<(String, AuthValue), String> {
     let provider = Provider::OpenAICodex;
-    let reload = chatgpt_reload(secrets, item, issuer);
-    let Some(grant) = chatgpt::Grant::load(secrets, item)? else {
-        let value = AuthValue::awaiting_login(provider, connection, nothing_stored(item), reload);
+    let reload = chatgpt_reload(connection, source);
+    let Some(grant) = source.load()? else {
+        let value =
+            AuthValue::awaiting_login(provider, connection, nothing_stored(connection), reload);
         return Ok((String::new(), value));
     };
     let token = grant.tokens.access_token().to_string();
@@ -127,12 +131,20 @@ pub(super) fn chatgpt_login(
     Ok((token, value))
 }
 
-/// The refusal of a connection with no grant stored under `item`.
-fn nothing_stored(item: &str) -> Refusal {
+/// The refusal of a connection with no grant stored.
+fn nothing_stored(connection: &str) -> Refusal {
     Refusal::new(
-        format!("no ChatGPT login stored for {item:?}; run `efference setup` to log in"),
+        format!(
+            "no ChatGPT login stored for {connection:?}; run `efference connection {connection} \
+             login` to log in"
+        ),
         None,
     )
+}
+
+/// What follows the issuer's words in the reason a refused login gives.
+fn log_in_again(connection: &str) -> String {
+    format!("run `efference connection {connection} login` to log in again")
 }
 
 /// The `oauth` re-read (docs/transport.md). It reads the stored grant first:
@@ -141,16 +153,14 @@ fn nothing_stored(item: &str) -> Refusal {
 /// refreshes when the cause calls for it — a deadline reached, or a rejection of
 /// the very token stored — and, after a refusal, adopts only a grant whose refresh
 /// token is not the refused one, sending nothing for that one.
-fn chatgpt_reload(secrets: &Arc<Secrets>, item: &str, issuer: chatgpt::Issuer) -> Reload {
+fn chatgpt_reload(connection: &str, source: &chatgpt::LoginSource) -> Reload {
     let provider = Provider::OpenAICodex;
-    let (store, item) = (secrets.clone(), item.to_string());
+    let (connection, source) = (connection.to_string(), source.clone());
     Box::new(move |cause| {
-        let (store, item, issuer) = (store.clone(), item.clone(), issuer.clone());
+        let (connection, source) = (connection.clone(), source.clone());
         Box::pin(async move {
-            let Some(stored) =
-                chatgpt::Grant::load(&store, &item).map_err(ReloadError::Temporary)?
-            else {
-                return Err(ReloadError::Refused(nothing_stored(&item)));
+            let Some(stored) = source.load().map_err(ReloadError::Temporary)? else {
+                return Err(ReloadError::Refused(nothing_stored(&connection)));
             };
             let refresh = match &cause {
                 ReloadCause::Due => stored.needs_refresh(),
@@ -169,22 +179,17 @@ fn chatgpt_reload(secrets: &Arc<Secrets>, item: &str, issuer: chatgpt::Issuer) -
                 }
             };
             let grant = if refresh {
-                chatgpt::refresh(&issuer, &store, &item, &stored)
-                    .await
-                    .map_err(|error| match error {
-                        chatgpt::RefreshError::Refused(reason) => ReloadError::Refused(
-                            Refusal::new(reason, stored.tokens.refresh_token().map(str::to_string)),
-                        ),
-                        chatgpt::RefreshError::Temporary(why) => ReloadError::Temporary(why),
-                    })?
+                source.refresh(&stored).await.map_err(|error| match error {
+                    chatgpt::RefreshError::Refused(reason) => ReloadError::Refused(Refusal::new(
+                        format!("{reason}; {}", log_in_again(&connection)),
+                        stored.tokens.refresh_token().map(str::to_string),
+                    )),
+                    chatgpt::RefreshError::Temporary(why) => ReloadError::Temporary(why),
+                })?
             } else {
                 stored
             };
-            Ok(Reread {
-                value: provider.auth_header_value(grant.tokens.access_token()),
-                account: Some(grant.account_id.clone()),
-                renew_at: grant.renew_at(),
-            })
+            Ok(grant.reread())
         })
     })
 }

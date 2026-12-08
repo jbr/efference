@@ -36,6 +36,7 @@ pub(crate) use codex::seed_codex_catalog;
 #[cfg(test)]
 pub(in crate::inference::api) use fetch::parse_generation_cost;
 pub use prices::TokenPrices;
+pub(in crate::inference) use row::unix_from_rfc3339;
 pub use row::{ListedModel, ModelKind, Price};
 
 /// The spotter model a bare session uses on either OpenAI arm when the

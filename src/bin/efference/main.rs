@@ -72,6 +72,7 @@ async fn run() -> CliResult {
         Command::Dev(command) => dev::run(command).await,
         Command::Check { path } => check(path).await,
         Command::Update { check } => update::run(check).await,
+        Command::Connection { name, command } => connection::run(name, command).await,
         Command::Devices { command } => devices::run(command).await,
         Command::Auth {
             command: AuthCommand::Rotate,
@@ -166,6 +167,7 @@ use verbs::*;
 mod cache_report;
 mod check;
 mod cli;
+mod connection;
 mod control;
 #[cfg(feature = "dev")]
 mod dev;

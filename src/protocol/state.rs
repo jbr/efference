@@ -332,6 +332,13 @@ pub struct ConnectionNeedsLogin {
     pub connection: String,
     /// The issuer's words, or that no login is stored, with the remedy.
     pub reason: String,
+    /// Present while a login started through the host is waiting for its code
+    /// (docs/transport.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_login: Option<crate::inference::PendingLogin>,
+    /// Why the last login attempt ended without a login.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_failure: Option<String>,
 }
 
 /// The `newer_version` topic: the newest release the host's update check found, while it

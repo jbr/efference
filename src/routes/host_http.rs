@@ -28,6 +28,9 @@ pub(crate) use catalog::{catalog_all, catalog_one};
 mod create;
 pub(crate) use create::create_session;
 
+mod login;
+pub(crate) use login::{cancel_login, start_login};
+
 mod options;
 pub(crate) use options::preview_session;
 
@@ -62,7 +65,7 @@ pub(crate) async fn inference_inventory(conn: Conn) -> Conn {
             conn,
             200,
             InventoryList {
-                connections: host.inference.inventory(),
+                connections: host.inventory(),
             },
         ),
         None => missing_host(conn),

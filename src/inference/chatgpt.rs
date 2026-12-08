@@ -18,10 +18,13 @@
 //! (`codex-rs/login/`), because OpenAI issues no client id to third parties —
 //! the public one below is what Codex, opencode, and pi all present.
 //!
-//! [`crate::platform::oauth`] holds the protocol; this holds one issuer's choices.
+//! [`crate::platform::oauth`] holds the protocol; this holds one issuer's choices. A running
+//! host logs a connection in with the issuer's device-code flow (`device.rs`); `log_in`
+//! is the browser flow `efference setup` runs.
 
 use std::time::{Duration, SystemTime};
 
+use crate::inference::api::Reread;
 use crate::platform::oauth::token::Tokens;
 use crate::platform::oauth::{authorize, loopback, pkce, token};
 use crate::platform::secrets::Secrets;
@@ -90,6 +93,11 @@ impl std::fmt::Debug for Grant {
     }
 }
 
+mod device;
+pub use device::{DeviceCode, Ended, RequestError};
+mod source;
+pub use source::LoginSource;
+
 impl Grant {
     /// Load the grant stored for `connection`, or `None` if there is none.
     pub fn load(secrets: &Secrets, connection: &str) -> Result<Option<Self>, String> {
@@ -124,6 +132,17 @@ impl Grant {
         self.tokens
             .expires_at()
             .map(|at| at.checked_sub(REFRESH_WITHIN).unwrap_or(at))
+    }
+
+    /// What the connection's credential holds for this grant: the header value, the
+    /// account it is for, and when it is due for renewal.
+    pub fn reread(&self) -> Reread {
+        Reread {
+            value: crate::record::log::Provider::OpenAICodex
+                .auth_header_value(self.tokens.access_token()),
+            account: Some(self.account_id.clone()),
+            renew_at: self.renew_at(),
+        }
     }
 }
 
@@ -221,6 +240,12 @@ pub async fn log_in(
     .await
     .map_err(|e| format!("exchanging the authorization code: {e}"))?;
 
+    grant_of(tokens)
+}
+
+/// The grant for tokens this issuer just returned: the account and plan are read off
+/// the access token.
+fn grant_of(tokens: Tokens) -> Result<Grant, String> {
     let (account_id, plan) = account_of(tokens.access_token())?;
     Ok(Grant {
         issuer: ISSUER.to_string(),
@@ -247,12 +272,12 @@ fn authorize_url(redirect_uri: &str, pkce: &pkce::Pkce, state: &str) -> String {
     format!("{ISSUER}/oauth/authorize?{query}")
 }
 
-/// Where a refresh is sent: OpenAI's token endpoint, or in a test a scripted one
+/// Where requests to the issuer are sent: OpenAI's, or in a test a scripted one
 /// (process/testing.md). A stored grant's own `issuer` is checked against
 /// [`ISSUER`] either way; this only addresses the request.
 #[derive(Clone, Default)]
 pub struct Issuer {
-    /// The client and token endpoint a test pointed this at, in place of OpenAI's.
+    /// The client and origin a test pointed this at, in place of OpenAI's.
     #[cfg(test)]
     scripted: Option<(trillium_client::Client, String)>,
 }
@@ -263,33 +288,37 @@ impl Issuer {
         Self::default()
     }
 
-    /// A scripted issuer answering at `token_endpoint` through `http`.
+    /// A scripted issuer answering at `origin` (no trailing slash) through `http`.
     #[cfg(test)]
-    pub(crate) fn scripted(http: trillium_client::Client, token_endpoint: String) -> Self {
+    pub(crate) fn scripted(http: trillium_client::Client, origin: String) -> Self {
         Self {
-            scripted: Some((http, token_endpoint)),
+            scripted: Some((http, origin)),
         }
     }
 
-    /// The client and the token endpoint a refresh goes to.
+    /// The client and the origin requests to the issuer go to.
     // `self` is read only in a test build, where an issuer can be scripted.
     #[cfg_attr(not(test), allow(clippy::unused_self))]
-    fn token_endpoint(&self) -> (trillium_client::Client, String) {
+    fn origin(&self) -> (trillium_client::Client, String) {
         #[cfg(test)]
-        if let Some((http, endpoint)) = &self.scripted {
-            return (http.clone(), endpoint.clone());
+        if let Some((http, origin)) = &self.scripted {
+            return (http.clone(), origin.clone());
         }
-        (
-            crate::platform::oauth::http_client(),
-            format!("{ISSUER}/oauth/token"),
-        )
+        (crate::platform::oauth::http_client(), ISSUER.to_string())
+    }
+
+    /// The client and the token endpoint a refresh goes to.
+    fn token_endpoint(&self) -> (trillium_client::Client, String) {
+        let (http, origin) = self.origin();
+        (http, format!("{origin}/oauth/token"))
     }
 }
 
 /// Why a refresh produced no grant (docs/transport.md).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RefreshError {
-    /// The issuer refused the refresh token itself; only a new login repairs that.
+    /// The issuer refused the refresh token itself; only a new login repairs that. The
+    /// issuer's words, without the remedy, which the caller names for its connection.
     Refused(String),
     /// Anything else, which may pass on its own: no answer, a 429 or 5xx, any
     /// other 400, a body that does not parse.
@@ -333,7 +362,7 @@ pub async fn refresh(
 ) -> Result<Grant, RefreshError> {
     if grant.issuer != ISSUER {
         return Err(RefreshError::Refused(format!(
-            "the stored grant was issued by {}, not {ISSUER}; run `efference setup` to log in again",
+            "the stored grant was issued by {}, not {ISSUER}",
             grant.issuer
         )));
     }
@@ -342,7 +371,7 @@ pub async fn refresh(
         .await
         .map_err(|e| match e.downcast_ref::<token::Rejected>() {
             Some(rejected) if refuses_the_login(rejected) => RefreshError::Refused(format!(
-                "OpenAI refused the ChatGPT login ({}); run `efference setup` to log in again",
+                "OpenAI refused the ChatGPT login ({})",
                 rejected.detail()
             )),
             _ => RefreshError::Temporary(format!("refreshing the ChatGPT grant: {e}")),
@@ -449,11 +478,11 @@ pub(crate) mod test_support {
     ) -> crate::inference::api::AuthValue {
         let issuer = Issuer::scripted(
             crate::inference::testing::refusing_http(),
-            crate::inference::testing::refusing_url("/oauth/token"),
+            crate::inference::testing::refusing_url(""),
         );
+        let source = LoginSource::new(secrets.clone(), connection, issuer);
         let (_, auth) =
-            crate::inference::credential::chatgpt_login(connection, connection, secrets, issuer)
-                .expect("loads");
+            crate::inference::credential::chatgpt_login(connection, &source).expect("loads");
         assert!(auth.needs_login().is_some(), "no login is stored yet");
         auth
     }

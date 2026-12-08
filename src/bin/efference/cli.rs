@@ -402,6 +402,17 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: Option<devices::DevicesCommand>,
     },
+    /// Act on one of the host's configured connections.
+    ///
+    /// `efference connection <name> login` logs a ChatGPT connection in through the
+    /// running host.
+    // docs/transport.md
+    Connection {
+        /// The connection, as `~/.efference/config.toml` names it.
+        name: String,
+        #[command(subcommand)]
+        command: connection::ConnectionCommand,
+    },
     /// Check whether a newer version of efference is out.
     ///
     /// `--check` asks efference.net once and prints the installed and newest

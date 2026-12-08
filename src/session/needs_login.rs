@@ -11,28 +11,158 @@
 
 use super::*;
 use crate::inference::api::{AuthValue, NeedsLogin};
+use crate::inference::chatgpt::LoginSource;
+use crate::inference::{ConnectionLogin, PendingLogin};
 use crate::protocol::state::ConnectionNeedsLogin;
+use std::sync::Mutex;
 
 /// The host's connections whose credential comes from a login, by name.
 #[derive(Default)]
-pub(crate) struct HostLogins(Vec<(String, AuthValue)>);
+pub(crate) struct HostLogins(Vec<LoginSlot>);
 
 impl HostLogins {
-    pub(crate) fn new(logins: Vec<(String, AuthValue)>) -> Self {
-        Self(logins)
+    pub(crate) fn new(logins: Vec<ConnectionLogin>) -> Self {
+        Self(logins.into_iter().map(LoginSlot::new).collect())
     }
 
-    /// Each connection and its credential's cell.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (&str, &AuthValue)> {
-        self.0.iter().map(|(name, auth)| (name.as_str(), auth))
+    /// Each connection's slot.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &LoginSlot> {
+        self.0.iter()
     }
 
-    /// The cell of the connection named `connection`, when its credential comes from a
+    /// The slot of the connection named `connection`, when its credential comes from a
     /// login.
-    pub(crate) fn get(&self, connection: &str) -> Option<&AuthValue> {
-        self.iter()
-            .find(|(name, _)| *name == connection)
-            .map(|(_, auth)| auth)
+    pub(crate) fn get(&self, connection: &str) -> Option<&LoginSlot> {
+        self.iter().find(|slot| slot.name == connection)
+    }
+}
+
+/// One connection whose credential comes from a login: its cell, where a login made
+/// through the host is stored, and the state of such a login in progress
+/// (`host/logins.rs`).
+pub(crate) struct LoginSlot {
+    pub(crate) name: String,
+    pub(crate) auth: AuthValue,
+    pub(crate) source: LoginSource,
+    /// Held while a login starts, so two requests to start one do not each ask the
+    /// issuer for a code.
+    pub(crate) starting: tokio::sync::Mutex<()>,
+    progress: Mutex<Progress>,
+}
+
+/// A login's progress. Not held across an await.
+#[derive(Default)]
+struct Progress {
+    pending: Option<Pending>,
+    /// Why the last attempt ended without a login, until the next attempt or a success.
+    failure: Option<String>,
+    /// The number of the last attempt started, which names the attempt a finishing task
+    /// belongs to.
+    attempts: u64,
+    /// The attempt whose code was entered and whose login is being stored, which no
+    /// cancel can reach any more.
+    claimed: Option<u64>,
+}
+
+struct Pending {
+    attempt: u64,
+    view: PendingLogin,
+    /// Stops the task polling for the code.
+    task: tokio::task::AbortHandle,
+}
+
+impl LoginSlot {
+    fn new(login: ConnectionLogin) -> Self {
+        Self {
+            name: login.name,
+            auth: login.auth,
+            source: login.source,
+            starting: tokio::sync::Mutex::new(()),
+            progress: Mutex::new(Progress::default()),
+        }
+    }
+
+    /// The login waiting for its code, while one is.
+    pub(crate) fn pending(&self) -> Option<PendingLogin> {
+        self.progress
+            .lock()
+            .unwrap()
+            .pending
+            .as_ref()
+            .map(|pending| pending.view.clone())
+    }
+
+    /// Why the last attempt ended without a login, until the next attempt or a success.
+    pub(crate) fn failure(&self) -> Option<String> {
+        self.progress.lock().unwrap().failure.clone()
+    }
+
+    /// Begin an attempt: `spawn` is given the attempt's number and starts the task
+    /// polling for `view`'s code, and what it returns stops that task. The task's
+    /// outcome waits on the same lock, so it cannot land before the attempt is
+    /// recorded. The earlier failure is cleared.
+    pub(crate) fn begin(
+        &self,
+        view: PendingLogin,
+        spawn: impl FnOnce(u64) -> tokio::task::AbortHandle,
+    ) {
+        let mut progress = self.progress.lock().unwrap();
+        progress.attempts += 1;
+        let attempt = progress.attempts;
+        let task = spawn(attempt);
+        progress.failure = None;
+        progress.claimed = None;
+        progress.pending = Some(Pending {
+            attempt,
+            view,
+            task,
+        });
+    }
+
+    /// Take `attempt` to store its login, when it is still the pending one. Once this
+    /// returns `true` a cancel finds nothing pending, and the attempt ends with
+    /// [`failed`](Self::failed) or with the login stored.
+    pub(crate) fn claim(&self, attempt: u64) -> bool {
+        let mut progress = self.progress.lock().unwrap();
+        if progress
+            .pending
+            .as_ref()
+            .is_none_or(|pending| pending.attempt != attempt)
+        {
+            return false;
+        }
+        progress.pending = None;
+        progress.claimed = Some(attempt);
+        true
+    }
+
+    /// End `attempt` without a login, for `reason`, when it is still the pending one
+    /// or the one claimed; `false` when a cancel or a later attempt took its place.
+    pub(crate) fn failed(&self, attempt: u64, reason: String) -> bool {
+        let mut progress = self.progress.lock().unwrap();
+        let ours = progress
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.attempt == attempt)
+            || progress.claimed == Some(attempt);
+        if ours {
+            progress.pending = None;
+            progress.claimed = None;
+            progress.failure = Some(reason);
+        }
+        ours
+    }
+
+    /// Stop the pending attempt and record that it was cancelled; `false` when none
+    /// is pending.
+    pub(crate) fn cancel(&self) -> bool {
+        let mut progress = self.progress.lock().unwrap();
+        let Some(pending) = progress.pending.take() else {
+            return false;
+        };
+        pending.task.abort();
+        progress.failure = Some("cancelled".to_string());
+        true
     }
 }
 
@@ -73,11 +203,15 @@ impl Session {
         .into();
         logins
             .iter()
-            .filter(|(name, _)| used.contains(name))
-            .filter_map(|(_, auth)| auth.needs_login())
-            .map(|needs| ConnectionNeedsLogin {
-                connection: needs.connection,
-                reason: needs.reason,
+            .filter(|slot| used.contains(slot.name.as_str()))
+            .filter_map(|slot| {
+                let needs = slot.auth.needs_login()?;
+                Some(ConnectionNeedsLogin {
+                    connection: needs.connection,
+                    reason: needs.reason,
+                    pending_login: slot.pending(),
+                    login_failure: slot.failure(),
+                })
             })
             .collect()
     }

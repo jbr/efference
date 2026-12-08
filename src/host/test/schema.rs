@@ -22,8 +22,8 @@ use schemars::generate::SchemaSettings;
 use schemars::transform::{Transform, transform_subschemas};
 use serde_json::{Map, Value};
 
-use crate::inference::ResolvedOptions;
 use crate::inference::catalog::{ConnectionCatalog, ModelRole};
+use crate::inference::{PendingLogin, ResolvedOptions};
 use crate::platform::devices::Enrolled;
 use crate::protocol::stream::StreamDelta;
 use crate::protocol::{
@@ -110,6 +110,7 @@ fn generate() -> Value {
         sign_in::RemovedDevice,
         Enrolled,
         answers::InventoryList,
+        PendingLogin,
         answers::StatusBody,
         answers::FiledNotification,
         answers::PushKey,
