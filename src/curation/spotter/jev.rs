@@ -136,6 +136,10 @@ impl Spotter for JevSpot {
         self.stages = Some(sink);
     }
 
+    fn auth_value(&self) -> Option<&crate::inference::api::AuthValue> {
+        Some(&self.endpoint.auth_value)
+    }
+
     async fn assess(
         &self,
         role: &Config,
@@ -176,7 +180,16 @@ impl Spotter for JevSpot {
         let (positive, negative) = match (positive, negative) {
             (Ok(positive), Ok(negative)) => (positive, negative),
             (Err(error), _) | (_, Err(error)) => {
-                log::warn!("spotter decisions request failed: {error}");
+                // The needs-login state is logged once, when it is entered, and the
+                // cascade waits for the login (docs/transport.md).
+                if error
+                    .downcast_ref::<crate::inference::api::NeedsLogin>()
+                    .is_some()
+                {
+                    log::debug!("spotter decisions request not sent: {error}");
+                } else {
+                    log::warn!("spotter decisions request failed: {error}");
+                }
                 return Spotting::fail_closed(usage);
             }
         };

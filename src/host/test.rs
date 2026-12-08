@@ -273,6 +273,7 @@ mod in_session;
 mod interrupt;
 mod keepalive;
 mod log_reads;
+mod login_wait;
 mod loop_phase;
 mod mcp_verbs;
 mod metrics;

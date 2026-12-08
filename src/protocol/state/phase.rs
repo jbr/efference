@@ -45,6 +45,9 @@ pub enum BlockedReason {
     ConfigRepair,
     /// The operator's pace dial is held (docs/control-channel.md).
     PaceHeld,
+    /// A request needs a connection whose login was refused, or which has none stored;
+    /// the loop continues once a login is stored (docs/transport.md).
+    NeedsLogin,
 }
 
 impl LoopPhase {

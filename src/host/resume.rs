@@ -191,7 +191,14 @@ impl Host {
             &self.locks,
         )
         .await
-        .map_err(|e| format!("could not resume the session: {e}"))?;
+        .map_err(|e| {
+            // A role on a connection that needs login: the boot resume tries again
+            // once it clears (`boot_resume.rs`, docs/transport.md).
+            if let Some(needs) = e.downcast_ref::<crate::inference::api::NeedsLogin>() {
+                starting.set_failed_on_login(needs.connection.clone());
+            }
+            format!("could not resume the session: {e}")
+        })?;
         let runtime = SessionRuntime::start(boot, self.swansong());
         let session = Arc::clone(runtime.session());
         self.adopt_prepared(

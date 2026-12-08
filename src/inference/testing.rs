@@ -16,9 +16,17 @@ pub(crate) mod upstream;
 /// does not read the outcome of: nothing is opened for a paused clock to race the
 /// kernel's answer to.
 pub(crate) fn refusing_endpoint(provider: Provider, path: &str) -> Endpoint {
-    Endpoint::at(provider, format!("http://127.0.0.1:9{path}")).with_http(
-        crate::platform::http::client_over(Refusing(ClientConfig::default())),
-    )
+    Endpoint::at(provider, refusing_url(path)).with_http(refusing_http())
+}
+
+/// The URL at `path` that [`refusing_http`] refuses.
+pub(crate) fn refusing_url(path: &str) -> String {
+    format!("http://127.0.0.1:9{path}")
+}
+
+/// A client whose every connection is refused in process, as [`refusing_endpoint`]'s.
+pub(crate) fn refusing_http() -> trillium_client::Client {
+    crate::platform::http::client_over(Refusing(ClientConfig::default()))
 }
 
 /// The tokio connector, with the connection itself refused.

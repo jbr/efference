@@ -62,6 +62,10 @@ pub(crate) enum Continues {
     /// The loop is waiting on the upstream — a pause between attempts, or a triage held
     /// without a verdict — and the continue retries now (docs/transport.md).
     RetryNow,
+    /// The loop is waiting for a login, and the continue reads the connection's state
+    /// again; the loop stays blocked while the connection still needs login
+    /// (docs/transport.md).
+    Recheck,
     /// The idle loop takes another turn on the wire it already has.
     Start,
 }
@@ -76,10 +80,12 @@ impl Session {
     /// A continue already pending is idempotent — the loop has one to consume either way.
     ///
     /// The cases accepted while the loop is not idle are the loop parked at its cold
-    /// check, and the loop **waiting on the upstream** — a backoff pause between
-    /// attempts, or a triage held after its budget ran out. The same gesture that
-    /// retries a stalled trajectory then retries that wait now (docs/transport.md), so
-    /// the operator has one "try again" whichever side of the give-up they are on.
+    /// check, the loop **waiting on the upstream** — a backoff pause between
+    /// attempts, or a triage held after its budget ran out — and the loop waiting for a
+    /// login. The same gesture that retries a stalled trajectory then retries the
+    /// upstream's wait now (docs/transport.md), so the operator has one "try again"
+    /// whichever side of the give-up they are on; at a login it reads the connection's
+    /// state again, and sends nothing while the connection still needs login.
     ///
     /// The flag, the phase, and the queue come from one
     /// [`phase_and_queue`](Self::phase_and_queue), so a turn the loop is claiming reads as
@@ -96,6 +102,9 @@ impl Session {
             LoopPhase::Blocked {
                 reason: BlockedReason::TriageUnavailable | BlockedReason::TriageDefect,
             } => Ok(Continues::RetryNow),
+            LoopPhase::Blocked {
+                reason: BlockedReason::NeedsLogin,
+            } => Ok(Continues::Recheck),
             // A request between attempts, or re-sent after a pause, is still the retry
             // the topic names.
             LoopPhase::Delayed { .. } | LoopPhase::Requesting
@@ -144,6 +153,7 @@ impl Session {
                     LoopPhase::Requesting,
                 );
             }
+            Continues::Recheck => self.recheck_login(),
             Continues::Start => {
                 // Under the queue lock, which `phase_and_queue` holds while it reads the
                 // flag beside the phase, so the flag cannot change under it.

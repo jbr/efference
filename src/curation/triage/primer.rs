@@ -99,7 +99,15 @@ impl Triager {
         let usage = match result {
             Ok(usage) => Some(usage),
             Err(e) => {
-                log::warn!("triage primer failed, the triage goes out unprimed: {e}");
+                // The needs-login state is logged once, when it is entered
+                // (docs/transport.md); the triage after this waits for the login.
+                if e.downcast_ref::<crate::inference::api::NeedsLogin>()
+                    .is_some()
+                {
+                    log::debug!("triage primer not sent: {e}");
+                } else {
+                    log::warn!("triage primer failed, the triage goes out unprimed: {e}");
+                }
                 error = Some(e.to_string());
                 None
             }

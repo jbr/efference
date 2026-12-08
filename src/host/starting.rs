@@ -53,6 +53,9 @@ struct Inner {
     stage: Stage,
     /// The MCP server whose authorization preparation is waiting on.
     authorizing: Option<String>,
+    /// The connection whose needs-login state failed the preparation
+    /// (docs/transport.md), read by the boot resume to try again once it clears.
+    failed_on_login: Option<String>,
     queue: Vec<SubmittedTurn>,
     outcome: Option<Outcome>,
 }
@@ -164,6 +167,18 @@ impl Starting {
     pub(crate) fn set_authorizing(&self, server: Option<&str>) {
         self.inner.lock().unwrap().authorizing = server.map(str::to_string);
         self.touch();
+    }
+
+    /// Name the connection whose needs-login state failed the preparation
+    /// (docs/transport.md).
+    pub(crate) fn set_failed_on_login(&self, connection: String) {
+        self.inner.lock().unwrap().failed_on_login = Some(connection);
+    }
+
+    /// The connection whose needs-login state failed the preparation, when that is
+    /// why it failed.
+    pub(crate) fn failed_on_login(&self) -> Option<String> {
+        self.inner.lock().unwrap().failed_on_login.clone()
     }
 
     /// Take a turn: queued while starting, delivered to the session once it has

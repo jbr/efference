@@ -141,6 +141,13 @@ impl Spotter for MountedSpotter {
         }
     }
 
+    fn auth_value(&self) -> Option<&crate::inference::api::AuthValue> {
+        match self {
+            MountedSpotter::Fork(fork) => fork.auth_value(),
+            MountedSpotter::Jev(jev) => jev.auth_value(),
+        }
+    }
+
     async fn assess(
         &self,
         role: &Config,

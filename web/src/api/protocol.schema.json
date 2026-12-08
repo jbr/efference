@@ -761,6 +761,25 @@
             "kind"
           ],
           "type": "object"
+        },
+        {
+          "description": "A request waits for a login on `connection` (docs/transport.md).",
+          "properties": {
+            "connection": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "needs_login",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -785,6 +804,11 @@
         {
           "const": "pace_held",
           "description": "The operator's pace dial is held (docs/control-channel.md).",
+          "type": "string"
+        },
+        {
+          "const": "needs_login",
+          "description": "A request needs a connection whose login was refused, or which has none stored;\nthe loop continues once a login is stored (docs/transport.md).",
           "type": "string"
         }
       ]

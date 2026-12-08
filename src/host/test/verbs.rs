@@ -110,6 +110,9 @@ fn states() -> Vec<State> {
     let config_repair = LoopPhase::Blocked {
         reason: BlockedReason::ConfigRepair,
     };
+    let needs_login = LoopPhase::Blocked {
+        reason: BlockedReason::NeedsLogin,
+    };
     vec![
         ("empty", Box::new(session)),
         ("unanswered", Box::new(unanswered)),
@@ -141,6 +144,10 @@ fn states() -> Vec<State> {
         (
             "config repair",
             Box::new(move || in_phase(unanswered(), config_repair)),
+        ),
+        (
+            "waiting for a login",
+            Box::new(move || in_phase(compactable(true), needs_login)),
         ),
         ("retrying", Box::new(|| retrying(unanswered()))),
         ("gated", Box::new(|| gated(compactable(true)))),
@@ -216,6 +223,7 @@ fn a_turn_is_accepted_and_says_when_it_lands() {
         ("pace delay", "now"),
         ("pace held", "now"),
         ("config repair", "queued"),
+        ("waiting for a login", "queued"),
         ("retrying", "queued"),
         ("gated", "queued"),
         ("asking", "now"),

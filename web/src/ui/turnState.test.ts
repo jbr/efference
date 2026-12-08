@@ -102,6 +102,9 @@ describe("the turn-state readout", () => {
     const repair = turnState({ phase: "blocked", reason: "config_repair" });
     expect(repair.kind).toBe("stalled");
     expect(repair.text).toBe("stopped: the config file needs repair");
+    const login = turnState({ phase: "blocked", reason: "needs_login" });
+    expect(login.kind).toBe("stalled");
+    expect(login.text).toBe("stopped until someone acts");
   });
 
   describe("naming the leading operation", () => {

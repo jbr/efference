@@ -1110,7 +1110,10 @@ answer fails closed. A transient upstream failure (a dropped stream, a timed-out
 refused connection, an overloaded status) is sent again one and then two seconds later. A
 short burst is worth absorbing, and an outage is not worth waiting out when the fallback
 is a prompt the operator answers faster, so a spotter that never answers reaches the
-human after two requests, and one behind an outage after three. Each request records its
+human after two requests, and one behind an outage after three. When the rung's connection
+needs login nothing was sent, so the cascade discards the fail-closed verdict, waits for
+the login in the phase `blocked`, and asks the rung again (`Spotter::auth_value`,
+[transport.md](transport.md), *A trajectory waits for the login*). Each request records its
 own stages under the `spot` origin ([log-and-projection.md](log-and-projection.md)), so a
 retry is a second request before the `Spot` entry, the first one's `ended` stage recording
 how it finished; the spot's usage entry sums the requests' tokens and, when every request reports one, the sum of their costs ([transport.md](transport.md), *Session cost telemetry*). (The triager has no

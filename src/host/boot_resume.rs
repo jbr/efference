@@ -6,7 +6,9 @@
 //! [`Host::resume`] — the path `PATCH {"state":"active"}` takes — so each is reserved as
 //! `starting` at once and prepared in the background while the host serves. A session
 //! that fails to resume stays dormant with its `resume_failure`; nothing here stops the
-//! host.
+//! host. One that failed because a connection its roles use needed login is resumed
+//! again once that connection's state clears (docs/transport.md); no other failure is
+//! tried again.
 //!
 //! The pass runs only on a host that is not an island. An island reopens nothing: its
 //! exit archives what it hosts (`island_exit.rs`), so a session it reopened, another
@@ -112,6 +114,7 @@ impl Host {
         if !self.swansong.state().is_running() {
             return None;
         }
+        let reopening = session.clone();
         let Reopening { id, root, .. } = session;
         let mut patch = PatchSession::activate(root.clone());
         patch.refuse_authorization = true;
@@ -136,8 +139,50 @@ impl Host {
                 Some(id)
             }
             // `preparation_failed` has recorded the reason and logged it.
-            Err(_) => None,
+            Err(reason) => {
+                if let Some(connection) = starting.failed_on_login() {
+                    self.reopen_after_login(reopening, connection, reason, Arc::clone(&permits));
+                }
+                None
+            }
         }
+    }
+
+    /// Resume `session` again once `connection` no longer needs login
+    /// (docs/transport.md): its resume failed because a role uses that connection. Only
+    /// while the session is still dormant with that failure — a resume by hand, or one
+    /// that failed for another reason since, ends the wait. A retry that meets a
+    /// connection needing login again waits again. Under the host's `Swansong`, and
+    /// holding the host weakly, as the login watch does (`logins.rs`).
+    fn reopen_after_login(
+        self: &Arc<Self>,
+        session: Reopening,
+        connection: String,
+        reason: String,
+        permits: Arc<Semaphore>,
+    ) {
+        let Some(auth) = self.logins.get(&connection).cloned() else {
+            return;
+        };
+        let host = Arc::downgrade(self);
+        tokio::spawn(self.swansong.interrupt(async move {
+            let mut changes = auth.watch_login();
+            if changes.wait_for(Option::is_none).await.is_err() {
+                return;
+            }
+            let Some(host) = host.upgrade() else {
+                return;
+            };
+            if host.resume_failure(&session.root, &session.id).as_ref() != Some(&reason) {
+                return;
+            }
+            log::info!(
+                "session {}: {connection} is logged in again; resuming it",
+                session.id
+            );
+            let (outcome, _) = watch::channel(false);
+            host.reopen(session, None, permits, outcome).await;
+        }));
     }
 
     /// The sessions under the remembered roots that were open when the last host went

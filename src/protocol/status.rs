@@ -180,6 +180,11 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parse_error: Option<String>,
     },
+    /// A request waits for a login on `connection` (docs/transport.md).
+    NeedsLogin {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        connection: Option<String>,
+    },
 }
 
 /// One thing a working loop is doing: an open operation, a retry, or the pace.

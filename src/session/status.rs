@@ -51,7 +51,8 @@ pub(crate) enum SessionStatus {
     Parked { reason: cold::ParkReason },
     /// The loop is stopped until someone outside acts, for a reason that is neither a
     /// held triage (which is [`Stalled`](Self::Stalled)) nor a park: the config file
-    /// needs repair, or the operator's pace is held. The `blocked` loop phase.
+    /// needs repair, the operator's pace is held, or a connection needs login. The
+    /// `blocked` loop phase.
     Blocked { reason: BlockedReason },
     /// The runtime returned cleanly.
     Ended,

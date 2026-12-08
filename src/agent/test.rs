@@ -18,6 +18,7 @@ mod gate_grant;
 mod grants;
 mod images;
 mod live_notes;
+mod login_wait;
 mod title;
 mod tools;
 mod turn;

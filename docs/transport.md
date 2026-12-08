@@ -886,9 +886,9 @@ re-read, or at the renewal a host runs at start — puts the connection in the
 refresh token (`auth_value/login.rs`). While it holds, `AuthValue::current` returns
 `NeedsLogin` without any I/O, so nothing is sent on the connection: not a turn, a
 listing, a decisions call, or a keepalive beat, and never the refused refresh token
-again. Callers meet it as an ordinary failure, sent nowhere:
+again. A request inside a trajectory waits for the login (below); every other caller
+meets it as an ordinary failure, sent nowhere:
 
-- a request inside a trajectory stalls at once with the reason;
 - idle triage and the title fall back as on any failure;
 - a model listing records the error on its catalog slot, and the stored copy is
   served as `failed`;
@@ -897,7 +897,8 @@ again. Callers meet it as an ordinary failure, sent nowhere:
 - creating a session whose roles use the connection is refused with
   `409 needs_login` ([control-api.md](control-api.md));
 - a session resumed at host start fails to resolve its roles with the reason and
-  stays dormant with its `resume_failure`.
+  stays dormant with its `resume_failure`, and is resumed again once the connection's
+  state clears ([resumption.md](resumption.md)).
 
 An `oauth` connection with no grant stored loads in the state ("no ChatGPT login
 stored") rather than failing, so a host starts; a stored record that does not parse
@@ -913,6 +914,31 @@ the connections its roles use that need login as its `needs_login` topic;
 `GET /inference` reads it per row. Entering the state logs one WARN naming the
 connection, the issuer's words and the remedy (`efference setup`); leaving it logs
 one INFO; nothing is logged per request.
+
+**A trajectory waits for the login.** When a request inside a trajectory — the turn's
+request, a result triage, either spotter's verdict — fails because its connection needs
+login, the loop waits for the login and sends the request again once the state clears;
+nobody has to continue the session (`Session::await_login`,
+`src/session/needs_login.rs`). The check is at the request site, so a request whose
+connection enters the state mid-step, at a refused renewal or a refused re-read, waits
+the same way. The loop waits on the cell the request was sent with, whose watch wakes
+it when the state clears.
+
+- While it waits the loop is `blocked` with reason `needs_login`, a decision point; the
+  session's `needs_login` topic lists the connection and the status reads "waiting for
+  login on `<connection>`" ([control-api.md](control-api.md)). Nothing is sent, and
+  the wait is not a stall.
+- The loop records the turn's attempt that failed on the state as a record-only entry,
+  as for any failed request, and sends the same bytes after the wait; no attempt of the
+  retry schedule is used up by it.
+- A result triage keeps its results held as a triage without a verdict does
+  ([triage.md](triage.md)), with a `held:` breadcrumb on its `Triage`, and runs again
+  from the top after the wait instead of waiting for a continue.
+- A spotter's verdict that failed closed because its connection needs login is
+  discarded rather than sent to the human gate; the rung is asked again after the wait.
+- An interrupt ends the wait: the loop goes idle, a spotter's call is not run, and the
+  next message waits again. A continue while waiting reads the state again and stays
+  blocked while the connection still needs login.
 
 A rejection of the credential by the Codex backend (the 401/403 path above) reads
 the source with the rejected value (`ReloadCause::Rejected`): when the stored access

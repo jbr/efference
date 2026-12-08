@@ -289,6 +289,12 @@ pub(crate) fn render(view: &StatusView, reader: &Reader, now: u64) -> String {
                     _ => {}
                 }
             }
+            Block::NeedsLogin { connection } => out.push(match connection {
+                Some(connection) => {
+                    format!("{id}: waiting for login on {}", code_span(connection))
+                }
+                None => format!("{id}: waiting for a login"),
+            }),
         },
         Condition::Ended => out.push(format!("{id}: ended; its log stays on disk")),
         Condition::Failed { error } => out.push(format!("{id}: ended with an error: {error}")),

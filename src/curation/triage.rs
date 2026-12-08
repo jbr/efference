@@ -388,6 +388,18 @@ impl Triager {
         }
     }
 
+    /// The credential cell a triage's requests read: the own client's when set, else the
+    /// agent's — what a triage that met a connection needing login waits on
+    /// (docs/transport.md).
+    pub fn auth_value<'a>(&'a self, agent: &'a Client) -> &'a crate::inference::api::AuthValue {
+        &self
+            .own
+            .as_ref()
+            .map_or(agent, |o| &o.client)
+            .endpoint()
+            .auth_value
+    }
+
     /// The client a triage sends through: the own one when set, else the agent's,
     /// tagged with what the request is for (docs/log-and-projection.md).
     fn client(&self, agent: &Client, origin: RequestOrigin) -> Client {
@@ -634,7 +646,13 @@ impl Triager {
                 }
             }
             Err(why) => {
-                log::warn!("idle triage produced no usable verdict; back to idle — {why}");
+                // The needs-login state is logged once, when it is entered
+                // (docs/transport.md).
+                if matches!(why, TriageFailure::NeedsLogin(_)) {
+                    log::debug!("idle triage not sent; back to idle — {why}");
+                } else {
+                    log::warn!("idle triage produced no usable verdict; back to idle — {why}");
+                }
                 InboxTriage {
                     inbox: Vec::new(),
                     background: Vec::new(),

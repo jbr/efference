@@ -4,6 +4,7 @@
 use super::*;
 use crate::curation::spotter::{Circumstances, Read, Spotting};
 use crate::record::names::tools::BASH;
+use crate::session::needs_login::LoginWait;
 
 /// The permission cascade for one call (docs/permissions.md). `bound` is the leaf
 /// action an allowing `agents__decide` authorizes, when the call is one: a granted
@@ -84,7 +85,7 @@ pub(in crate::agent) async fn judge<F: Frontend, S: Spotter>(
         }
         Verdict::Gate => {
             let probe = promotion_probe(shared, &role, judged, bound);
-            let spotting = consult_spotter(
+            let Some(spotting) = spot_after_login(
                 shared,
                 spotter,
                 toolbox,
@@ -93,7 +94,12 @@ pub(in crate::agent) async fn judge<F: Frontend, S: Spotter>(
                 bound,
                 probe.as_deref(),
             )
-            .await;
+            .await
+            else {
+                // An interrupt ended the wait for a login: this call does not run, and
+                // the latch stays set for the junctures that end the turn.
+                return Ok(Approval::Abort);
+            };
             let Read { stance, reason } =
                 record_spot(shared, turn, call, &role, spotting, probe.as_deref())?;
             match stance {
@@ -161,6 +167,39 @@ fn promotion_probe(
             .and_then(|tokens| shared.observe_and_pick_probe(role, &tokens))
     } else {
         None
+    }
+}
+
+/// Ask the spotter about `judged` ([`consult_spotter`]), waiting for a login while the
+/// rung's connection needs one (docs/transport.md): a verdict that failed closed because
+/// nothing could be sent is not the rung's answer, so the loop waits in the phase
+/// `blocked` and asks again once the login clears. `None` when the operator's interrupt
+/// ended the wait.
+async fn spot_after_login<S: Spotter>(
+    shared: &Session,
+    spotter: &S,
+    toolbox: &Toolbox,
+    role: &crate::config::Config,
+    judged: &ToolCall,
+    bound: Option<&crate::protocol::agents::BoundAction>,
+    probe: Option<&str>,
+) -> Option<Spotting> {
+    loop {
+        let spotting = consult_spotter(shared, spotter, toolbox, role, judged, bound, probe).await;
+        let Some(auth) = spotter
+            .auth_value()
+            .filter(|auth| spotting.origin == Origin::Fallback && auth.needs_login().is_some())
+        else {
+            return Some(spotting);
+        };
+        // The usage of the discarded verdict's requests, sent before the state was entered.
+        if let Some(usage) = spotting.usage {
+            shared.record_request(RequestOrigin::Spot, usage);
+        }
+        match shared.await_login(auth, LoopPhase::Executing).await {
+            LoginWait::LoggedIn => {}
+            LoginWait::Interrupted => return None,
+        }
     }
 }
 

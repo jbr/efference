@@ -3,12 +3,16 @@
 //! A triage that produced no verdict is never shown to the agent. The results stay in
 //! the loop, unappended, while the trajectory is stalled on the `stall` topic; the
 //! operator's continue ("retry now") runs the triage again from the top, and the
-//! operator's interrupt ends the turn with the results withheld. The loop is still
-//! running throughout, so a host that stops here loses the results as it would mid-tool.
+//! operator's interrupt ends the turn with the results withheld. A triage whose
+//! connection needs login holds the same way without a stall: it runs again by itself
+//! once the login clears (docs/transport.md). The loop is still running throughout, so
+//! a host that stops here loses the results as it would mid-tool.
 
 use super::*;
 
 use crate::curation::triage::{HoldFailure, HoldOutcome, TRIAGE_RESTARTS, TriageFailure};
+use crate::inference::api::AuthValue;
+use crate::session::needs_login::LoginWait;
 
 /// What the held triage's attempts accumulated before one of them succeeded: carried
 /// onto the successful triage's `Triage`, so a recovered hold is still in the record.
@@ -49,9 +53,15 @@ pub(super) enum Held {
 /// Records the failed attempts' usage, carries their breadcrumbs, and publishes the
 /// hold as a stall while it lasts. `on_agent_client` is whether the failed triages ran on
 /// the agent's own client, as the triage's successful ones did.
+///
+/// A triage that was not sent because its connection needs login waits for the login
+/// instead, on `auth`, the cell its requests read ([`Session::await_login`]): no stall,
+/// and the triage runs again once the login clears, or ends at the operator's
+/// interrupt.
 pub(super) async fn hold(
     shared: &Arc<Session>,
     client: &Client,
+    auth: &AuthValue,
     on_agent_client: bool,
     failure: HoldFailure,
     carried: &mut Carried,
@@ -75,6 +85,13 @@ pub(super) async fn hold(
     carried.thinking.extend(thinking);
     let (reason, message, why) = match failure {
         TriageFailure::Interrupted => return Held::Interrupted,
+        TriageFailure::NeedsLogin(needs) => {
+            carried.retries.push(format!("held: {needs}"));
+            return match shared.await_login(auth, LoopPhase::Requesting).await {
+                LoginWait::LoggedIn => Held::Retry,
+                LoginWait::Interrupted => Held::Interrupted,
+            };
+        }
         TriageFailure::Upstream(why) => (
             StallReason::TriageUnavailable,
             "triage could not reach its model — the results are held until it does",

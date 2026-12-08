@@ -297,6 +297,28 @@ fn held_by_pace_and_config_repair() {
     );
 }
 
+/// A loop waiting for a login names the connection; a login is not a move an agent makes
+/// through the mount, so no move is named (docs/transport.md).
+#[test]
+fn waiting_for_a_login() {
+    let waiting = view(Condition::Blocked {
+        block: Block::NeedsLogin {
+            connection: Some("codex".into()),
+        },
+    });
+    assert_eq!(
+        rendered(&waiting, &driver()),
+        "child: waiting for login on `codex`"
+    );
+    let unnamed = view(Condition::Blocked {
+        block: Block::NeedsLogin { connection: None },
+    });
+    assert_eq!(
+        rendered(&unnamed, &observer()),
+        "child: waiting for a login"
+    );
+}
+
 /// The MCP mount's table names the same moves by their bare verbs.
 #[test]
 fn the_mcp_table_names_the_bare_verbs() {

@@ -77,8 +77,8 @@ sessions from one process. Its own routes are the listener's, not a session's:
   ([process-monitor.md](process-monitor.md)). `running` is a request, a batch of calls,
   or a timed delay; `stalled` is an idle loop whose last trajectory gave up, or a triage
   held without a verdict; `parked` is a loop stopped at its cold check mid-turn
-  (`cold_parked`); `blocked` is a loop stopped on a held pace or a config file to
-  repair. A status subscriber is told once, with the
+  (`cold_parked`); `blocked` is a loop stopped on a held pace, a config file to
+  repair, or a login a connection needs. A status subscriber is told once, with the
   cold-read size and that a person's action (a turn, a continue, a decision) or a compaction ends it; after a compaction the
   body says the history was summarized and a turn or continue resumes it unasked. Those two are what a list surface can show
   without one `GET /sessions/<id>/v1/state` per row, and what a client's
@@ -889,13 +889,18 @@ idling** — a blank submit never lands a `User` entry and never starts a turn.
   often as the operator likes. At a cold park it is the person's action that resumes
   the loop.
 
+  While the loop waits for a login (`blocked` with reason `needs_login`), the continue
+  is accepted and the loop reads the connection's state again: it stays blocked, and
+  sends nothing, while the connection still needs login ([transport.md](transport.md),
+  *A trajectory waits for the login*).
+
   On a resumed session stopped at a pending batch, whose wire ends in a `tool_use`,
   the continue is accepted and the loop replays the batch instead of sending a request
   ([resumption.md](resumption.md)).
 - `409 not_continuable` — the moment has no continue in it. `message` names
   which case (the same answer the `verbs` topic publishes, below):
-  - the loop is in any other phase than idle, a cold park, or a wait on the
-    upstream, or a turn is queued
+  - the loop is in any other phase than idle, a cold park, a wait on the
+    upstream, or a wait for a login, or a turn is queued
   - an approval gate is pending — resolve it instead
   - a question is pending — answer it with a turn
   - the session has no turns yet (nothing projects)
@@ -1124,7 +1129,7 @@ reaches a **decision point** — the `loop_phase` is `idle` with nothing queued 
 turns held behind the operator's pace hold, and no continue pending, or one that waits
 on someone outside the loop: `gated`, `asking`,
 `cold_parked`, or `blocked` (a triage held on the upstream, a held pace, a config file
-to repair) — then return the snapshot, whose `loop_phase` names which. A request, a
+to repair, a login) — then return the snapshot, whose `loop_phase` names which. A request, a
 batch of calls, and a timed delay (`requesting`, `executing`, `delayed`) are not
 decision points, an idle triage included. A compaction runs beside the loop
 (`current_operations`) and does not hold the wait. Returns immediately if already
@@ -1226,7 +1231,8 @@ not a topic — it is the log's cursor rather than control state, and sits outsi
     "phase": "requesting"          //   "idle" | "requesting" | "executing"
   },                               //   | "delayed" (+ "until": absolute millis) | "gated" | "asking"
                                    //   | "cold_parked" | "blocked" (+ "reason": "triage_unavailable"
-                                   //   | "triage_defect" | "config_repair" | "pace_held"),
+                                   //   | "triage_defect" | "config_repair" | "pace_held"
+                                   //   | "needs_login"),
   "newer_version": {               // null unless the host's update check found a release newer
                                    //   than the host (update-check.md); the same on every session
     "version": "0.2.0",            // from the signed latest.json
@@ -1420,13 +1426,14 @@ reassembling the other topics (`src/session/phase.rs`):
 | `gated` | waiting on a decision from outside the loop at an approval gate (`gate`) |
 | `asking` | waiting on the operator's answer to an `ask` (`ask`) |
 | `cold_parked` | stopped at its cold check before an uncached read (`cold`, below) |
-| `blocked` | stopped until someone outside acts, for `reason`: `triage_unavailable` or `triage_defect` (a triage held without a verdict, `stall`), `config_repair` (`config_repair`), or `pace_held` (`pace`) |
+| `blocked` | stopped until someone outside acts, for `reason`: `triage_unavailable` or `triage_defect` (a triage held without a verdict, `stall`), `config_repair` (`config_repair`), `pace_held` (`pace`), or `needs_login` (a request waits for a login on a connection, `needs_login`; [transport.md](transport.md)) |
 
 An autonomous decline is decided inside the loop and never enters `gated`. A decision
 that ends a wait from outside — an approval, an answer, a release of the hold, a person
 acting at the cold park, a repaired config, a continue at a held triage — moves the phase
 at the moment it is taken, before the loop wakes, so a `settle` racing that wake does not
-read the wait that just ended. `cold_parked` with `cold` null is a park a compaction
+read the wait that just ended. A login ends its wait when the loop reads the cleared
+state, so the phase moves as the loop wakes. `cold_parked` with `cold` null is a park a compaction
 ended the belief behind: the next turn or continue resumes it. The pause between upstream
 attempts is marked by the retry cell itself (`src/inference/api/diagnostics.rs`), because a
 triage's attempts run where no session is held; its `until` is the retry's
@@ -1521,7 +1528,7 @@ the inbox show the same information. Per condition it carries:
 | `idle` | `closing`: the last turn's closing prose (`seq`, `text` up to 4096 bytes, cut on a char boundary, and the whole message's `bytes` and `lines`), absent when the turn ended without prose |
 | `stalled` | `message`, and `held_triage` when a triage holds the results (`POST /loop/continue` retries it) |
 | `parked` | `park`: `{kind: "expired", context_tokens}` or `{kind: "compacted"}` |
-| `blocked` | `block`: `{kind: "pace_held"}` or `{kind: "config_repair", path, parse_error}`; a read of the status prints the parse error, and a notification names the read |
+| `blocked` | `block`: `{kind: "pace_held"}`, `{kind: "config_repair", path, parse_error}`, or `{kind: "needs_login", connection}`; a read of the status prints the parse error, and a notification names the read; a login wait reads "waiting for login on `<connection>`" |
 | `starting` | `stage`, `authorizing`, `since`, as the `starting` topic |
 | `failed_to_start` | `reason` |
 | `ended`, `failed` | `failed` carries `error`; both are posted to subscribers once the runtime returns, and a running session never publishes them |
@@ -1561,7 +1568,9 @@ login*), which the host holds for every session on the connection. Each hosted s
 publishes the connections its roles use that are in the state, by name, with the reason;
 when a connection enters or leaves it, the host wakes every session's topic watcher, as it
 does for `newer_version`. Nothing is sent on such a connection, so a client shows the
-reason and offers the login rather than waiting for a request to fail. It is `[]` when
+reason and offers the login rather than waiting for a request to fail. A request the
+session's loop makes on one waits for the login, with the loop `blocked` with reason
+`needs_login`, and goes on by itself once the connection leaves the topic. It is `[]` when
 none of the session's connections needs login, and on a session outside a host; a
 starting session does not publish it.
 

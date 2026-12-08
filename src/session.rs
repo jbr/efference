@@ -345,6 +345,13 @@ pub struct Session {
     /// Fires when [`Self::config_repair`] clears, so the parked loop wakes without
     /// polling. Same lost-wakeup discipline as the pace hold: arm before reading.
     config_repaired: Notify,
+    /// The connection a request is waiting on for a login (`needs_login.rs`,
+    /// docs/transport.md), with its reason, while the loop is `blocked` on it; read by
+    /// the status view. Control state: never logged, never projected.
+    login_wait: Mutex<Option<crate::inference::api::NeedsLogin>>,
+    /// Fires on a continue while the loop waits for a login, so the wait reads the
+    /// connection's state again ([`Session::await_login`]).
+    login_recheck: Notify,
 
     /// The in-memory queue of slot notifications (docs/inbox.md): out-of-band events a
     /// later one on the same slot supersedes, awaiting their first triage. A slot

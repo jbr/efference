@@ -1,11 +1,13 @@
 //! The loop's model request and its retry schedule (docs/transport.md): one request per
-//! attempt, each failed attempt kept as a record-only entry, and the stall the schedule
-//! ends in when no attempt gives a usable turn.
+//! attempt, each failed attempt kept as a record-only entry, the wait for a login when
+//! the connection needs one, and the stall the schedule ends in when no attempt gives a
+//! usable turn.
 
 use super::*;
 use crate::inference::api::{
-    Completion, STREAM_ABORT_ATTEMPTS, stream_abort_backoff, stream_abort_retry,
+    Completion, NeedsLogin, STREAM_ABORT_ATTEMPTS, stream_abort_backoff, stream_abort_retry,
 };
+use crate::session::needs_login::LoginWait;
 
 /// What one model request came to.
 enum Attempt {
@@ -18,6 +20,8 @@ enum Attempt {
         why: String,
         terminal: Option<StallReason>,
     },
+    /// Nothing was sent: the connection needs login (docs/transport.md).
+    NeedsLogin,
 }
 
 /// Ask the model for the next turn, retrying a stream that dies before finalizing and a
@@ -27,6 +31,10 @@ enum Attempt {
 /// record-only entry an aborted stream commits as a clean turn, indistinguishable from
 /// the agent choosing silence; and a reasoning-only completion would end the turn with
 /// nothing said.
+///
+/// A request on a connection that needs login waits for the login and is sent again,
+/// with the same bytes; no attempt of the schedule is used up by the wait
+/// ([`Session::await_login`]).
 ///
 /// `None` is a trajectory ending without an answer: the operator's abort, a refusal no
 /// retry can change, or the budget spent. Clearing the retry-in-flight state is the
@@ -54,6 +62,23 @@ pub(super) async fn complete_with_retries(
         let (why, terminal) = match attempt(client, shared, tools, turns, toolbox, turn).await? {
             Attempt::Settled(completion) => return Ok(completion.map(|boxed| *boxed)),
             Attempt::Failed { why, terminal } => (why, terminal),
+            Attempt::NeedsLogin => {
+                // A retry an earlier attempt published is not what the loop waits on now.
+                retry.clear(RetrySurface::Turn);
+                match shared
+                    .await_login(&client.endpoint().auth_value, LoopPhase::Requesting)
+                    .await
+                {
+                    LoginWait::LoggedIn => continue,
+                    LoginWait::Interrupted => {
+                        // The press ends the trajectory where it stands, and its latch
+                        // is consumed here, as a retry sequence's is.
+                        log::debug!("login wait ended by the operator");
+                        shared.take_interrupt();
+                        return Ok(None);
+                    }
+                }
+            }
         };
         aborted_attempts += 1;
         if let Some(reason) = terminal {
@@ -222,6 +247,11 @@ async fn attempt(
                     Exclusion::Upstream(error.to_string().into()),
                 ),
             )?;
+            // A connection that needs login sent nothing (docs/transport.md): the
+            // caller waits for the login rather than spending the schedule.
+            if error.downcast_ref::<NeedsLogin>().is_some() {
+                return Ok(Attempt::NeedsLogin);
+            }
             let terminal = (crate::inference::api::error_class(&error)
                 != crate::inference::api::FailureClass::Transient)
                 .then_some(StallReason::RequestFailed);

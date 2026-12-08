@@ -18,7 +18,9 @@
 //!
 //! The persona lives in `assets/prompts/spotter.md` and is `include_str!`d as the
 //! client's byte-stable system prompt, so it sits in the cached prefix. Any failure
-//! fails closed to [`Origin::Fallback`] + [`Stance::Gate`].
+//! fails closed to [`Origin::Fallback`] + [`Stance::Gate`]; when the failure is a
+//! connection that needs login, the loop discards that verdict, waits for the login and
+//! asks again ([`Spotter::auth_value`], docs/transport.md).
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -38,7 +40,7 @@ pub use circumstances::Circumstances;
 pub use mount::MountedSpotter;
 
 use crate::config::Config;
-use crate::inference::api::{Client, Endpoint, RequestUsage};
+use crate::inference::api::{AuthValue, Client, Endpoint, RequestUsage};
 use crate::record::log::{Axes, Origin, Stance, ToolCall};
 use crate::record::names::tools::{BASH, INTENT, display_name};
 use crate::record::project::{UserPart, WireTurn};
@@ -120,6 +122,13 @@ pub trait Spotter {
     /// (docs/log-and-projection.md). The default records nothing: a rung that makes
     /// no request through [`Client`] has none to report.
     fn set_stage_sink(&mut self, _sink: crate::inference::api::StageSink) {}
+
+    /// The credential cell the rung's requests read, which the loop waits on when the
+    /// connection needs login (docs/transport.md). The default is `None`: a rung that
+    /// sends nothing has no connection to wait for.
+    fn auth_value(&self) -> Option<&AuthValue> {
+        None
+    }
 }
 
 /// The model spotter — the independent rung realized. Owns a dedicated [`Client`]
@@ -246,6 +255,10 @@ pub(crate) fn process_directories() -> Option<crate::config::policy::Directories
 impl Spotter for ForkSpot {
     fn set_stage_sink(&mut self, sink: crate::inference::api::StageSink) {
         self.client.set_stage_sink(sink);
+    }
+
+    fn auth_value(&self) -> Option<&AuthValue> {
+        Some(&self.client.endpoint().auth_value)
     }
 
     async fn assess(

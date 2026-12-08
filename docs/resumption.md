@@ -311,7 +311,11 @@ the same `Host::resume` the PATCH reaches: each is reserved as `starting` and pr
 in the background while the host serves, with `refuse_authorization` set so a server that
 asks for authorization fails that session's resume instead of opening a browser for each. At most four sessions prepare at once
 (`BOOT_PREPARING`); the next starts when one has started or failed. A session that fails
-stays dormant with its `resume_failure`, and nothing in the pass stops the host. The pass
+stays dormant with its `resume_failure`, and nothing in the pass stops the host. One that
+failed because a role uses a connection that needs login ([transport.md](transport.md))
+is resumed again once that connection's state clears, through the same `Host::resume`,
+while it is still dormant with that failure (`Host::reopen_after_login`); a retry that
+meets a connection needing login again waits again. No other failure is retried. The pass
 runs creators before the children that end with them: a session whose header's
 `created_by` names another session in the pass waits until that one is hosted, not merely
 starting, because `recorded_lineage` keeps a creator only while it is hosted. A creator

@@ -90,6 +90,35 @@ fn host_over(root: &Root) -> Arc<Host> {
     )
 }
 
+/// [`host_over`], with the connection the sessions were minted on, `oai`, a ChatGPT
+/// login read from `secrets` rather than the Codex CLI's cache.
+fn login_host_over(root: &Root, secrets: &Arc<crate::platform::secrets::Secrets>) -> Arc<Host> {
+    let state = root.path().join("state.db");
+    remembered::Projects::at(state.clone()).record(&remembered::Project {
+        last_used_at: 1,
+        cwd: root.path().to_path_buf(),
+        config_key: "test".into(),
+        config: None,
+    });
+    let config = crate::config::user_config::InferenceConfig::from_toml(
+        r#"
+[connections.oai]
+provider = "openai-codex"
+auth = { kind = "oauth" }
+"#,
+    )
+    .unwrap();
+    let registry = crate::inference::InferenceRegistry::from_config(
+        config,
+        Path::new("/host"),
+        &crate::config::env_table::EnvSnapshot::new(Default::default()).unwrap(),
+        secrets,
+    )
+    .unwrap()
+    .with_history(crate::config::history::History::at(state));
+    Host::new(registry, baseline_env())
+}
+
 fn sorted(mut ids: Vec<String>) -> Vec<String> {
     ids.sort();
     ids
@@ -317,6 +346,47 @@ async fn a_session_that_fails_to_resume_stays_dormant_and_the_pass_goes_on() {
     let after = host_over(&root);
     assert_eq!(after.resume_open_sessions().await, ["good"]);
     after.swansong().shut_down().await;
+}
+
+/// A session whose resume at boot failed because its connection needed login stays
+/// dormant with that reason, and resumes by itself once a login is stored for the
+/// connection (docs/transport.md). The renewal task reads the store once a minute: the
+/// clock is paused for that minute only, since preparing a session runs blocking work a
+/// paused clock would race.
+#[tokio::test]
+async fn a_session_that_failed_for_a_login_resumes_once_one_is_stored() {
+    use crate::inference::chatgpt::test_support::{Stored, access_token, store};
+    let root = Root::new("boot-resume-login");
+    left(&root, "waiting", None, false, |_| {}).await;
+    let secrets = Arc::new(crate::platform::secrets::Secrets::in_memory());
+    let host = login_host_over(&root, &secrets);
+    host.keep_logins_renewed();
+
+    assert_eq!(host.resume_open_sessions().await, Vec::<String>::new());
+    let failure = host
+        .resume_failure(root.path(), "waiting")
+        .expect("the failure is recorded");
+    assert!(failure.contains("needs login"), "{failure}");
+
+    // The account the catalog was seeded for when the session was minted.
+    let token = access_token("acct-waiting", "plus");
+    tokio::time::pause();
+    store(
+        &secrets,
+        "oai",
+        Stored {
+            access_token: &token,
+            refresh_token: "rt",
+            account: "acct-waiting",
+            expires_in: Duration::from_secs(60 * 60 * 24),
+        },
+    );
+    tokio::time::advance(Duration::from_secs(61)).await;
+    tokio::time::resume();
+    host.wait_until("the session resumes", || host.session("waiting").is_some())
+        .await;
+    assert!(host.resume_failure(root.path(), "waiting").is_none());
+    host.swansong().shut_down().await;
 }
 
 /// An island reopens nothing: an interrupted session under a remembered root stays

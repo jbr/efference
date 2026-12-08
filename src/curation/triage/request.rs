@@ -91,6 +91,9 @@ pub enum TriageFailure {
     Unusable(String),
     /// The operator interrupted while the triage ran.
     Interrupted,
+    /// Nothing was sent: the triage's connection needs login (docs/transport.md). Boxed:
+    /// the failure is the `Err` of every triage's result.
+    NeedsLogin(Box<crate::inference::api::NeedsLogin>),
 }
 
 impl std::fmt::Display for TriageFailure {
@@ -98,6 +101,7 @@ impl std::fmt::Display for TriageFailure {
         match self {
             Self::Upstream(why) | Self::Unusable(why) => f.write_str(why),
             Self::Interrupted => f.write_str("triage interrupted"),
+            Self::NeedsLogin(needs) => write!(f, "triage not sent: {needs}"),
         }
     }
 }
@@ -241,7 +245,9 @@ pub(super) async fn triage_with_retries<T>(
 /// still visible in the corpus rather than silently absorbed. The wait is published on
 /// `retry` and ends early on the operator's "retry now"; the operator's interrupt ends
 /// the sequence instead, returning [`TriageFailure::Interrupted`] rather than trying
-/// again (docs/control-channel.md).
+/// again (docs/control-channel.md). A connection that needs login is
+/// [`TriageFailure::NeedsLogin`] at once, with nothing sent and no attempt spent
+/// (docs/transport.md).
 pub(super) async fn triage_completion(
     envelope: &Envelope<'_>,
     retry: &UpstreamRetryCell,
@@ -311,11 +317,7 @@ pub(super) async fn triage_completion(
                 }
                 (why, completion.terminal_failure().is_some())
             }
-            Err(e) => {
-                let terminal = crate::inference::api::error_class(&e)
-                    != crate::inference::api::FailureClass::Transient;
-                (format!("triage request failed: {e}"), terminal)
-            }
+            Err(e) => failed_request(&e, record, retry)?,
         };
         failed += 1;
         if terminal {
@@ -367,6 +369,25 @@ pub(super) async fn triage_completion(
             return Err(TriageFailure::Interrupted);
         }
     }
+}
+
+/// A request that opened no stream: its words, and whether no retry can change it.
+/// A connection that needs login sent nothing (docs/transport.md), which is
+/// [`TriageFailure::NeedsLogin`] with no attempt spent: the result triage waits for the
+/// login, and an aside falls back.
+fn failed_request(
+    error: &crate::inference::api::Error,
+    record: &mut TriageRecord,
+    retry: &UpstreamRetryCell,
+) -> Result<(String, bool), TriageFailure> {
+    if let Some(needs) = error.downcast_ref::<crate::inference::api::NeedsLogin>() {
+        record.retries.push(format!("triage not sent: {needs}"));
+        retry.clear(RetrySurface::Triage);
+        return Err(TriageFailure::NeedsLogin(Box::new(needs.clone())));
+    }
+    let terminal =
+        crate::inference::api::error_class(error) != crate::inference::api::FailureClass::Transient;
+    Ok((format!("triage request failed: {error}"), terminal))
 }
 
 /// Wait out `pause` on the retry's published topic — the loop's `delayed` phase, or

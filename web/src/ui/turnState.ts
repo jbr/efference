@@ -94,18 +94,22 @@ export function turnState(
     };
   }
   if (current.phase === "blocked") {
-    return current.reason === "pace_held"
-      ? {
-          text: "held · resume or send to continue",
-          title: "the pace is held; nothing runs until it is resumed",
-          kind: "parked",
-        }
-      : {
-          text: "stopped: the config file needs repair",
-          title:
-            "the config file does not parse and could not be restored; the loop waits until it is fixed",
-          kind: "stalled",
-        };
+    if (current.reason === "pace_held") {
+      return {
+        text: "held · resume or send to continue",
+        title: "the pace is held; nothing runs until it is resumed",
+        kind: "parked",
+      };
+    }
+    if (current.reason === "config_repair") {
+      return {
+        text: "stopped: the config file needs repair",
+        title:
+          "the config file does not parse and could not be restored; the loop waits until it is fixed",
+        kind: "stalled",
+      };
+    }
+    return { text: "stopped until someone acts", kind: "stalled" };
   }
   if (compacting) {
     return {

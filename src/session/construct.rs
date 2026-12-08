@@ -303,6 +303,8 @@ impl Session {
             stall: Mutex::new(None),
             config_repair: Mutex::new(None),
             config_repaired: Notify::new(),
+            login_wait: Mutex::new(None),
+            login_recheck: Notify::new(),
             inbox: Mutex::new(Inbox::default()),
 
             proposals: Mutex::new(Vec::new()),

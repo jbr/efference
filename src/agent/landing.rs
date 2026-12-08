@@ -170,7 +170,8 @@ async fn triage_batch(
     let background = shared.bg_snapshot();
     // A triage without a verdict holds rather than reaching the agent
     // (docs/triage.md): the stall names it, and the operator's
-    // continue runs the triage again from the top.
+    // continue runs the triage again from the top. A triage whose connection
+    // needs login holds until the login clears (docs/transport.md).
     let mut carried = Carried::default();
     let on_delta = triage_stream(
         shared,
@@ -193,7 +194,17 @@ async fn triage_batch(
         {
             Ok(outcome) => break carried.onto(outcome),
             Err(failure) => {
-                match hold(shared, client, !triager.is_own(), failure, &mut carried).await {
+                let auth = triager.auth_value(client);
+                match hold(
+                    shared,
+                    client,
+                    auth,
+                    !triager.is_own(),
+                    failure,
+                    &mut carried,
+                )
+                .await
+                {
                     // Re-read the log: a compaction written during the hold
                     // (docs/summary.md) is what the retried triage forks, not
                     // the history it replaced. The `Ambient` entries appended

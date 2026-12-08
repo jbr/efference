@@ -626,6 +626,11 @@ raw. It retries until it has a verdict or the operator stops the turn:
   *after* juncture withholds one — `WireState::Elided`, nothing that says triage
   failed, and the operator's own message next on the wire
   ([control-channel.md](control-channel.md)).
+- **Not sent** — the triage's connection needs login — and the loop holds the same
+  way with no stall: the phase reads `blocked` with reason `needs_login`, and the
+  triage runs again from the top by itself once the login clears, or the interrupt
+  ends the turn as above ([transport.md](transport.md), *A trajectory waits for the
+  login*).
 
 Why not an error on the wire: withholding each result as
 `WireState::TriageFailed`, a hard error saying the call ran and its output was
@@ -649,8 +654,8 @@ composer's readout — and so are the held results: they are on the log as `Pend
 **Every attempt leaves a breadcrumb.** The `Triage` records the attempts it took in
 `retries` — the model's unparseable `retain` input, the tool it called instead, or the
 transport error, each stamped with its fork and attempt, plus a `held: …` line for each
-hold the operator retried. They land on the `Triage` of the attempt that finally
-succeeded, so a recovered failure is still in the corpus. Without them, a malformed
+hold the operator retried or a login ended. They land on the `Triage` of the attempt
+that finally succeeded, so a recovered failure is still in the corpus. Without them, a malformed
 verdict, a wrong-tool call and a 429 are indistinguishable in the log after the fact. A
 **coverage** rejection names what the verdict did answer as well as what it missed, for
 the same reason: "answered nothing" and "answered twenty-six ids that were never

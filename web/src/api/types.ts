@@ -392,6 +392,10 @@ export type Block =
        */
       parse_error?: string | null;
       path?: string | null;
+    }
+  | {
+      connection?: string | null;
+      kind: "needs_login";
     };
 /**
  * Why the loop is [`LoopPhase::Blocked`].
@@ -400,7 +404,11 @@ export type Block =
  * via the `definition` "BlockedReason".
  */
 export type BlockedReason =
-  "triage_unavailable" | "triage_defect" | "config_repair" | "pace_held";
+  | "triage_unavailable"
+  | "triage_defect"
+  | "config_repair"
+  | "pace_held"
+  | "needs_login";
 /**
  * Which divergence the provider named (docs/transport.md). The first four are
  * divergences and identify the *first* one only — the provider reports the earliest,

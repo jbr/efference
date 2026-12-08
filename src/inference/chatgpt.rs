@@ -436,6 +436,28 @@ pub(crate) mod test_support {
         grant.save(secrets, connection).expect("saved");
     }
 
+    /// The cell a host loads for the ChatGPT login of `connection` from `secrets`,
+    /// loaded while none is stored there: it needs login until a grant is stored and
+    /// the cell's renewal task ([`AuthValue::keep_renewed`]) reads it. A current grant is
+    /// adopted without a refresh; the issuer refuses every connection, so a refresh a
+    /// test did not mean to cause fails in process rather than reaching OpenAI.
+    ///
+    /// [`AuthValue::keep_renewed`]: crate::inference::api::AuthValue::keep_renewed
+    pub(crate) fn needing_login(
+        secrets: &std::sync::Arc<Secrets>,
+        connection: &str,
+    ) -> crate::inference::api::AuthValue {
+        let issuer = Issuer::scripted(
+            crate::inference::testing::refusing_http(),
+            crate::inference::testing::refusing_url("/oauth/token"),
+        );
+        let (_, auth) =
+            crate::inference::credential::chatgpt_login(connection, connection, secrets, issuer)
+                .expect("loads");
+        assert!(auth.needs_login().is_some(), "no login is stored yet");
+        auth
+    }
+
     /// The issuer's answer to a refresh: a token response naming `access_token` and
     /// `refresh_token`, valid for `expires_in`.
     pub(crate) fn token_response(

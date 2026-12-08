@@ -378,6 +378,7 @@ export const topics: {
     { phase: "blocked", reason: "triage_defect" },
     { phase: "blocked", reason: "config_repair" },
     { phase: "blocked", reason: "pace_held" },
+    { phase: "blocked", reason: "needs_login" },
   ],
   reviewLevel: ["autonomous", "supervisor", "spotter_human", "human_only"],
   stall: [
