@@ -18,12 +18,13 @@ impl Endpoint {
     /// docs/transport.md).
     ///
     /// Carries the identity a turn carries, because a listing scoped to an
-    /// account answers only to it: the auth header, the provider's extra
-    /// headers, and its attribution. Nothing per-turn rides along — there is no
-    /// conversation to route or cache-key on a listing read.
+    /// account answers only to it: the auth header, the account header, and its
+    /// attribution. Nothing per-turn is sent with it — there is no conversation to
+    /// route or cache-key on a listing read. A connection that needs login sends
+    /// nothing, and the error says so (docs/transport.md).
     pub async fn probe(&self, url: &str) -> Result<ProbeResponse, Error> {
         let http = self.http();
-        let auth = self.auth_value.current().await;
+        let auth = self.auth_value.current().await?;
         // Every header is set before the request is sent: a header added to an
         // in-flight connection is not part of the request that went out.
         let mut conn = self.authorize(http.get(url), auth);
@@ -37,10 +38,11 @@ impl Endpoint {
             conn = conn.with_request_header("anthropic-version", version);
         }
         let conn = self
-            .endpoint_extra_headers()
-            .into_iter()
+            .provider
+            .attribution()
+            .iter()
             .fold(conn, |conn, (name, value)| {
-                conn.with_request_header(name, value)
+                conn.with_request_header(*name, *value)
             });
         let mut conn = conn
             .await
@@ -49,20 +51,6 @@ impl Endpoint {
         let etag = conn.response_headers().get_str("etag").map(str::to_string);
         let body = conn.response_body().read_string().await?;
         Ok(ProbeResponse { status, etag, body })
-    }
-
-    /// The provider's identity headers for a non-turn request: its extra
-    /// headers (the Codex account id) and its attribution, in the order a turn
-    /// sends them.
-    fn endpoint_extra_headers(&self) -> Vec<(String, String)> {
-        let mut headers: Vec<(String, String)> = self.extra_headers.clone();
-        headers.extend(
-            self.provider
-                .attribution()
-                .iter()
-                .map(|(name, value)| ((*name).to_string(), (*value).to_string())),
-        );
-        headers
     }
 
     /// The required boot-time metadata lookup (docs/transport.md): GET the

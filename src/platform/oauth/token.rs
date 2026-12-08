@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use trillium_client::Client as HttpClient;
 use trillium_client::url::form_urlencoded;
 
-use super::register::describe_refusal;
+use super::register::{describe_refusal, error_code};
 
 /// Refresh this long before the server's stated expiry, so a token does not
 /// expire in flight between the check and the request that uses it.
@@ -317,7 +317,17 @@ impl CodeExchange<'_> {
 pub struct Rejected {
     endpoint: String,
     pub status: u16,
+    /// The error code the body names ([`error_code`]), which tells a refused
+    /// refresh token from a refusal of the moment where the status alone does not.
+    pub code: Option<String>,
     detail: String,
+}
+
+impl Rejected {
+    /// The issuer's words, as a sentence ([`describe_refusal`]).
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
 }
 
 impl std::fmt::Display for Rejected {
@@ -351,6 +361,7 @@ async fn post_token(
         return Err(Rejected {
             endpoint: token_endpoint.to_string(),
             status,
+            code: error_code(&body),
             detail: describe_refusal(
                 status,
                 conn.response_headers()

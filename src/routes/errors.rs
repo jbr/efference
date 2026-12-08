@@ -57,8 +57,8 @@ pub(crate) enum ErrorCode {
     /// The addressed thing exists, but not in the state this request describes:
     /// `PATCH /sessions/:id {"state": "active"}` naming a session this host is
     /// already running under a different working root (docs/control-api.md). 409.
-    /// A `404` would tell the client the session is gone and a `400` that it sent
-    /// something malformed; this one tells it to read where the session actually
+    /// A `404` would mean the session is gone and a `400` that the client sent
+    /// something malformed; with this one the client reads where the session actually
     /// is. A session already running under the root the request *names* is not this
     /// — that is the state it asked for, and it answers 200.
     StateMismatch,
@@ -66,6 +66,11 @@ pub(crate) enum ErrorCode {
     /// mounts are running, so only `/state`, `/events`, and a turn are served. 409. A
     /// client acts by waiting for the `starting` topic to clear, not by retrying now.
     Starting,
+    /// `POST /sessions` names a role on a connection that needs login
+    /// (docs/transport.md): its login was refused, or none is stored. **409**, with
+    /// `{"connection"}` in `detail`. A client acts by offering the login, not by
+    /// retrying.
+    NeedsLogin,
     /// The daemon failed at something it was supposed to be able to do (a log append,
     /// a config write, absent shared state). 500.
     Internal,
@@ -93,7 +98,7 @@ pub(crate) enum ErrorCode {
 
 impl ErrorCode {
     /// The canonical HTTP status for this code. One mapping, so two routes returning
-    /// the same code can't disagree about the status.
+    /// the same code can't differ in the status.
     pub(crate) fn status(self) -> u16 {
         match self {
             Self::BadRequest | Self::InvalidDecision => 400,
@@ -105,7 +110,8 @@ impl ErrorCode {
             | Self::NotContinuable
             | Self::NotCompactable
             | Self::StateMismatch
-            | Self::Starting => 409,
+            | Self::Starting
+            | Self::NeedsLogin => 409,
             Self::TooLarge => 413,
             Self::UnsupportedContent => 415,
             Self::Internal => 500,
@@ -122,7 +128,7 @@ pub(crate) struct ErrorBody {
     /// The human half — surfaced verbatim by the CLI. Free to change; clients branch on
     /// `code`.
     pub(crate) message: String,
-    /// Machine-readable context for codes that carry corrective state — the current
+    /// Machine-readable context for codes that have corrective state — the current
     /// pending gate on a [`ErrorCode::GateMoved`]. Omitted entirely when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) detail: Option<Value>,

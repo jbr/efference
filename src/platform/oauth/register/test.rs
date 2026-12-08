@@ -131,6 +131,24 @@ fn an_oauth_error_body_renders_as_a_sentence() {
     );
 }
 
+/// An `error` object, as `auth.openai.com` answers a refused refresh, renders from
+/// its code and message, and its code is what a caller classifies the refusal by.
+#[test]
+fn an_error_object_renders_from_its_code_and_message() {
+    let body = r#"{"error":{"message":"Your session has ended.","type":"invalid_request_error","code":"refresh_token_expired"}}"#;
+    assert_eq!(
+        describe_error(body),
+        "refresh_token_expired (Your session has ended.)"
+    );
+    assert_eq!(error_code(body).as_deref(), Some("refresh_token_expired"));
+    assert_eq!(
+        error_code(r#"{"error":"invalid_grant"}"#).as_deref(),
+        Some("invalid_grant")
+    );
+    assert_eq!(error_code("<html>502</html>"), None);
+    assert_eq!(error_code(r#"{"error":{"message":"no code"}}"#), None);
+}
+
 #[test]
 fn a_non_oauth_error_body_is_passed_through() {
     assert_eq!(describe_error("<html>502</html>"), "<html>502</html>");

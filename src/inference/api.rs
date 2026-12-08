@@ -690,7 +690,10 @@ mod stages;
 mod testing;
 mod thinking;
 
-pub use auth_value::{AuthValue, Reload, Reloaded, Reread, sync_reload};
+pub use auth_value::{
+    AuthHeaders, AuthValue, NeedsLogin, Refusal, Reload, ReloadCause, ReloadError, Reloaded,
+    Reread, sync_reload,
+};
 pub use client::{Client, KeepaliveError, SentRequest};
 pub(crate) use client::{SharedEffort, TriageReasoning};
 pub use completions::{

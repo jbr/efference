@@ -51,6 +51,7 @@ impl Session {
             Topic::Starting => Value::Null,
             Topic::Status => channel_value(self.status_topic()),
             Topic::NewerVersion => channel_value(self.newer_version()),
+            Topic::NeedsLogin => channel_value(self.needs_login()),
         }
     }
 
@@ -90,6 +91,7 @@ impl Session {
             starting: None,
             status: self.status_topic(),
             newer_version: self.newer_version(),
+            needs_login: self.needs_login(),
         }
     }
 

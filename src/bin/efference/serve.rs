@@ -407,13 +407,12 @@ pub(crate) async fn host(flags: HostFlags, bind: Option<String>) -> CliResult {
     let host_env = efference::config::env_table::EnvSnapshot::capture()?;
     let inference = efference::inference::InferenceRegistry::load(&host_cwd, &host_env, &secrets)?;
     refuse_broken_connections(&inference)?;
-    for (name, auth) in inference.renewing() {
-        log::info!("{name}: renewing its credential ahead of expiry while the host runs");
-        tokio::spawn(auth.keep_renewed());
-    }
     // The snapshot the registry read is also the baseline a session created without an
     // environment of its own inherits (docs/env.md).
     let host = constructed_host(inference, host_env);
+    // A login is renewed while the host idles, and a connection that needs login is
+    // reported to every session using it (docs/transport.md).
+    host.keep_logins_renewed();
     // Only with the user's answer: a configuration without one never checks
     // (docs/update-check.md). An island is a host like any other here.
     if efference::config::user_config::UpdatesConfig::load(Path::new(&home))?.check {
@@ -462,7 +461,9 @@ pub(crate) async fn host(flags: HostFlags, bind: Option<String>) -> CliResult {
 /// A host does not start half-working (docs/operating.md). A connection whose
 /// credential will not load is reported here, at launch, rather than as a
 /// failure on every session that happens to touch that provider — which hides
-/// the problem at exactly the moment someone could fix it.
+/// the problem at exactly the moment someone could fix it. A ChatGPT connection
+/// with no login stored is not refused: it loads needing login, and a login
+/// stored while the host runs repairs it (docs/transport.md).
 ///
 /// The remedy is named, not performed: this host has nobody to ask. A host
 /// launched by a TUI for one session can offer the repair inline.

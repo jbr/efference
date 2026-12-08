@@ -3,7 +3,6 @@
 //! starts it only when the user configuration has `[updates] check = true`. It
 //! never installs anything.
 
-use crate::session::Session;
 use std::time::SystemTime;
 
 use super::*;
@@ -73,18 +72,8 @@ impl Host {
                 crate::platform::update_check::INSTALLED
             );
         }
-        if !self.newer_version.set(newer) {
-            return;
-        }
-        let sessions: Vec<Arc<Session>> = self
-            .sessions
-            .lock()
-            .unwrap()
-            .hosted_iter()
-            .map(|(_, hosted)| Arc::clone(&hosted.session))
-            .collect();
-        for session in sessions {
-            session.touch_state();
+        if self.newer_version.set(newer) {
+            self.touch_sessions();
         }
     }
 }

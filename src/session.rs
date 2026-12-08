@@ -160,6 +160,10 @@ pub struct Session {
     /// docs/update-check.md). Unset for a session outside a host, which publishes
     /// `newer_version: null`.
     newer_version: std::sync::OnceLock<Arc<newer_version::NewerVersionCell>>,
+    /// The host's connections that come from a login, handed over at adopt
+    /// (`needs_login.rs`, docs/transport.md). Unset for a session outside a host,
+    /// which publishes `needs_login: []`.
+    logins: std::sync::OnceLock<Arc<needs_login::HostLogins>>,
     /// The push waiting out [`delayed_push::PUSH_DELAY`] because a client was
     /// attending when its moment fired (`delayed_push.rs`, docs/web-push.md). At most
     /// one; resolution and sightings of the moment empty it.
@@ -597,6 +601,7 @@ mod identity;
 pub(crate) mod keepalive;
 mod metrics;
 pub(crate) mod named_turns;
+pub(crate) mod needs_login;
 pub(crate) mod newer_version;
 mod notifications;
 mod operations;

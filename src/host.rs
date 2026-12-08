@@ -57,6 +57,7 @@ pub mod worktree;
 
 mod catalog;
 mod create;
+pub(crate) use create::CreateRefusal;
 mod model_resource;
 
 pub(crate) mod resume;
@@ -88,6 +89,7 @@ mod attention_report;
 
 mod session_control;
 
+mod logins;
 mod update_check;
 
 #[cfg(test)]
@@ -161,6 +163,10 @@ pub struct Host {
     /// docs/update-check.md). Shared with each adopted session, which publishes it as
     /// its `newer_version` topic; empty on a host that does not check.
     newer_version: Arc<newer_version::NewerVersionCell>,
+    /// The connections whose credential comes from a login (`logins.rs`,
+    /// docs/transport.md). Shared with each adopted session, which publishes those its
+    /// roles use that need login as its `needs_login` topic.
+    logins: Arc<crate::session::needs_login::HostLogins>,
     /// What builds the in-session `agents__*` server a hosted session mounts
     /// (docs/tools.md). The verbs' module (`control_tools`) sits above the host, so the
     /// process that serves this host installs it ([`Self::set_session_control`]) before
@@ -267,6 +273,9 @@ impl Host {
                 crate::config::observations::Observations::at(path.to_owned())
             });
         let start_pass = Self::backfill_session_ids(&session_ids, &remembered);
+        let logins = Arc::new(crate::session::needs_login::HostLogins::new(
+            inference.logins(),
+        ));
         Arc::new(Self {
             swansong: Swansong::new(),
             catalog,
@@ -291,6 +300,7 @@ impl Host {
             listing_changed: Notify::new(),
             attention: Arc::default(),
             newer_version: Arc::default(),
+            logins,
             session_control: std::sync::OnceLock::new(),
             room_control: std::sync::OnceLock::new(),
             mcp_refresh_locks: Default::default(),
@@ -383,6 +393,7 @@ impl Host {
         session.set_web_path(format!("/sessions/{id}/"));
         session.set_attention(Arc::clone(&self.attention));
         session.set_newer_version(Arc::clone(&self.newer_version));
+        session.set_logins(Arc::clone(&self.logins));
         let departure = Departure::default();
         let hosted = Hosted {
             files: Files::rooted_at(session.cwd()),

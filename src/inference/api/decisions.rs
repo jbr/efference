@@ -505,7 +505,8 @@ impl Endpoint {
         header: Option<(&'static str, &'static str)>,
     ) -> Result<Conn, Error> {
         let http = self.http().with_handler(decisions_retry());
-        let auth = self.auth_value.current().await;
+        // A connection that needs login sends nothing (docs/transport.md).
+        let auth = self.auth_value.current().await?;
         let conn = self
             .authorize(http.post(url), auth)
             .with_request_header("content-type", "application/json")

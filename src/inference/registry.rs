@@ -192,16 +192,16 @@ impl InferenceRegistry {
             .collect()
     }
 
-    /// The auth values that renew on a deadline, one per connection, for a
-    /// host to keep renewed while idle ([`AuthValue::keep_renewed`]).
-    pub fn renewing(&self) -> Vec<(&str, AuthValue)> {
+    /// The auth values that come from a login, one per connection, for a host to
+    /// keep renewed while idle ([`AuthValue::keep_renewed`]) and to report while
+    /// they need login (docs/transport.md).
+    pub fn logins(&self) -> Vec<(String, AuthValue)> {
         self.connections
             .iter()
             .filter(|(_, connection)| !connection.disabled)
             .filter_map(|(name, connection)| {
                 let auth = &connection.credential.as_ref().ok()?.endpoint.auth_value;
-                auth.renew_at()?;
-                Some((name.as_str(), auth.clone()))
+                auth.is_login().then(|| (name.clone(), auth.clone()))
             })
             .collect()
     }
@@ -241,7 +241,9 @@ impl InferenceRegistry {
     }
 
     /// The configured connection rows a host may disclose. `BTreeMap` iteration
-    /// keeps the response sorted by connection name.
+    /// keeps the response sorted by connection name. Whether a connection needs
+    /// login is read from its credential's cell on each call, so the row moves
+    /// with it while the rest stays as loaded.
     pub fn inventory(&self) -> Vec<ConnectionInventory> {
         self.connections
             .iter()
@@ -249,6 +251,15 @@ impl InferenceRegistry {
                 name: name.clone(),
                 provider: connection.provider,
                 available: !connection.disabled && connection.credential.is_ok(),
+                needs_login: connection
+                    .credential
+                    .as_ref()
+                    .ok()
+                    .filter(|_| !connection.disabled)
+                    .and_then(|credential| credential.endpoint.auth_value.needs_login())
+                    .map(|needs| LoginNeeded {
+                        reason: needs.reason,
+                    }),
             })
             .collect()
     }

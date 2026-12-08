@@ -265,6 +265,7 @@ impl Session {
             appended: Notify::new(),
             attention: std::sync::OnceLock::new(),
             newer_version: std::sync::OnceLock::new(),
+            logins: std::sync::OnceLock::new(),
             delayed_push: Arc::default(),
             phase: Mutex::new(LoopPhase::Idle),
             turns_ended: std::sync::atomic::AtomicU64::new(0),

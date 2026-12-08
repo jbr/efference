@@ -34,10 +34,7 @@ fn endpoint_is_derived_from_the_declared_provider() {
 fn codex_credentials_carry_the_account_header() {
     let codex = Endpoint::from_credentials(Provider::OpenAICodex, "tok", Some("acct".into()), None)
         .unwrap();
-    assert_eq!(
-        codex.extra_headers,
-        vec![("ChatGPT-Account-ID".to_string(), "acct".to_string())]
-    );
+    assert_eq!(codex.auth_value.account().as_deref(), Some("acct"));
     assert!(Endpoint::from_credentials(Provider::OpenAICodex, "tok", None, None).is_err());
     assert!(
         Endpoint::from_credentials(Provider::OpenAI, "tok", Some("acct".into()), None).is_err()

@@ -98,7 +98,7 @@ fn a_fresh_sessions_state_keeps_its_bytes() {
     let (shared, _turns) = Session::in_memory();
     assert_eq!(
         shared.state_json(),
-        r#"{"ask":null,"cold":null,"compaction_failure":null,"config_repair":null,"current_operations":null,"gate":null,"last_seq":null,"loop_phase":{"phase":"idle"},"newer_version":null,"notifications":[],"pace":{"held":false,"speed_ms":0},"processes":[],"proposals":[],"queued":[],"resolved_review_level":"spotter_human","review_level":"spotter_human","role":{"commands":{},"paths":{},"scope":null,"source":null,"spotter_notes":[],"tools":{}},"session_identity":null,"stall":null,"starting":null,"status":{"condition":{"kind":"idle"},"footer":{},"id":""},"supervisor":null,"triage_upstream_failure":null,"upstream_failure":null,"upstream_retry":null,"usage":{"cold_streak":0,"context":null,"cost":null,"cumulative":{"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"input_tokens":0,"output_tokens":0},"keepalive_skipped":null,"last":null,"last_cache_miss":null,"last_request_at":null,"plan":null,"retention":{"kept_lines":0,"shown_lines":0,"truncated_lines":0,"withheld":0},"triage_cold_streak":null,"triage_keepalive_skipped":null,"triage_plan":null},"verbs":{"compact":{"accepted":false,"message":"nothing to compact: the conversation is already shorter than what a compaction keeps verbatim"},"continue":{"accepted":false,"message":"nothing to continue: the session has no turns yet"},"turn":{"accepted":true,"delivery":"now"}}}"#
+        r#"{"ask":null,"cold":null,"compaction_failure":null,"config_repair":null,"current_operations":null,"gate":null,"last_seq":null,"loop_phase":{"phase":"idle"},"needs_login":[],"newer_version":null,"notifications":[],"pace":{"held":false,"speed_ms":0},"processes":[],"proposals":[],"queued":[],"resolved_review_level":"spotter_human","review_level":"spotter_human","role":{"commands":{},"paths":{},"scope":null,"source":null,"spotter_notes":[],"tools":{}},"session_identity":null,"stall":null,"starting":null,"status":{"condition":{"kind":"idle"},"footer":{},"id":""},"supervisor":null,"triage_upstream_failure":null,"upstream_failure":null,"upstream_retry":null,"usage":{"cold_streak":0,"context":null,"cost":null,"cumulative":{"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"input_tokens":0,"output_tokens":0},"keepalive_skipped":null,"last":null,"last_cache_miss":null,"last_request_at":null,"plan":null,"retention":{"kept_lines":0,"shown_lines":0,"truncated_lines":0,"withheld":0},"triage_cold_streak":null,"triage_keepalive_skipped":null,"triage_plan":null},"verbs":{"compact":{"accepted":false,"message":"nothing to compact: the conversation is already shorter than what a compaction keeps verbatim"},"continue":{"accepted":false,"message":"nothing to continue: the session has no turns yet"},"turn":{"accepted":true,"delivery":"now"}}}"#
     );
     assert_eq!(
         shared.loop_json(),
@@ -466,6 +466,51 @@ fn the_newer_version_topic_keeps_its_bytes() {
     assert_eq!(
         bytes(&shared, Topic::NewerVersion),
         r#"{"tag":"v0.2.0","update_command":"curl -fsSL https://efference.net/install.sh | sh","url":"https://efference.net/releases/v0.2.0","version":"0.2.0"}"#
+    );
+}
+
+#[test]
+fn the_needs_login_topic_keeps_its_bytes() {
+    use crate::config::user_config::ModelSelection;
+    use crate::inference::api::{AuthValue, Refusal, sync_reload};
+    use crate::inference::{InferenceIdentity, TriageIdentity};
+    use crate::protocol::state::SessionIdentity;
+    use crate::record::log::Provider;
+
+    let (shared, _turns) = Session::in_memory();
+    assert_eq!(bytes(&shared, Topic::NeedsLogin), "[]");
+    let selection = ModelSelection {
+        connection: "codex".into(),
+        provider: Provider::OpenAICodex,
+        model: "gpt-5.6".into(),
+    };
+    shared.set_identity(SessionIdentity {
+        id: "one".into(),
+        title: None,
+        model: "gpt-5.6".into(),
+        cwd: "/w".into(),
+        inference: Some(InferenceIdentity {
+            main: selection.clone(),
+            spotter: selection.clone(),
+            triage: TriageIdentity {
+                shared: true,
+                selection,
+            },
+        }),
+        successor: None,
+    });
+    let waiting = AuthValue::awaiting_login(
+        Provider::OpenAICodex,
+        "codex",
+        Refusal::new("no ChatGPT login stored".into(), None),
+        sync_reload(|| Err("not read".into())),
+    );
+    shared.set_logins(Arc::new(crate::session::needs_login::HostLogins::new(
+        vec![("codex".into(), waiting)],
+    )));
+    assert_eq!(
+        bytes(&shared, Topic::NeedsLogin),
+        r#"[{"connection":"codex","reason":"no ChatGPT login stored"}]"#
     );
 }
 

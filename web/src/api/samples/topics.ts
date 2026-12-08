@@ -54,6 +54,7 @@ export const topics: {
       gate: null,
       last_seq: null,
       loop_phase: { phase: "idle" },
+      needs_login: [],
       newer_version: null,
       notifications: [],
       pace: { held: false, speed_ms: 0 },

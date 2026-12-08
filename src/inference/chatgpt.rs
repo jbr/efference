@@ -247,54 +247,121 @@ fn authorize_url(redirect_uri: &str, pkce: &pkce::Pkce, state: &str) -> String {
     format!("{ISSUER}/oauth/authorize?{query}")
 }
 
+/// Where a refresh is sent: OpenAI's token endpoint, or in a test a scripted one
+/// (process/testing.md). A stored grant's own `issuer` is checked against
+/// [`ISSUER`] either way; this only addresses the request.
+#[derive(Clone, Default)]
+pub struct Issuer {
+    /// The client and token endpoint a test pointed this at, in place of OpenAI's.
+    #[cfg(test)]
+    scripted: Option<(trillium_client::Client, String)>,
+}
+
+impl Issuer {
+    /// `auth.openai.com`, through the client for requests with a secret in the body.
+    pub fn openai() -> Self {
+        Self::default()
+    }
+
+    /// A scripted issuer answering at `token_endpoint` through `http`.
+    #[cfg(test)]
+    pub(crate) fn scripted(http: trillium_client::Client, token_endpoint: String) -> Self {
+        Self {
+            scripted: Some((http, token_endpoint)),
+        }
+    }
+
+    /// The client and the token endpoint a refresh goes to.
+    // `self` is read only in a test build, where an issuer can be scripted.
+    #[cfg_attr(not(test), allow(clippy::unused_self))]
+    fn token_endpoint(&self) -> (trillium_client::Client, String) {
+        #[cfg(test)]
+        if let Some((http, endpoint)) = &self.scripted {
+            return (http.clone(), endpoint.clone());
+        }
+        (
+            crate::platform::oauth::http_client(),
+            format!("{ISSUER}/oauth/token"),
+        )
+    }
+}
+
+/// Why a refresh produced no grant (docs/transport.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefreshError {
+    /// The issuer refused the refresh token itself; only a new login repairs that.
+    Refused(String),
+    /// Anything else, which may pass on its own: no answer, a 429 or 5xx, any
+    /// other 400, a body that does not parse.
+    Temporary(String),
+}
+
+impl std::fmt::Display for RefreshError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(why) | Self::Temporary(why) => f.write_str(why),
+        }
+    }
+}
+
+/// Whether the token endpoint refused the refresh token itself rather than the
+/// moment: a 401; or an error code naming the refresh token as expired, reused or
+/// invalidated; or a 400 with `invalid_grant`. Codes compare without regard to
+/// case. This is Codex CLI's rule (`codex-rs/login/src/auth/manager.rs`,
+/// `classify_refresh_token_failure`, read 2026-12-07). A 429 and every other 4xx
+/// fall outside it (docs/transport.md).
+fn refuses_the_login(rejected: &token::Rejected) -> bool {
+    let code = rejected.code.as_deref().map(str::to_ascii_lowercase);
+    rejected.status == 401
+        || matches!(
+            code.as_deref(),
+            Some("refresh_token_expired" | "refresh_token_reused" | "refresh_token_invalidated")
+        )
+        || (rejected.status == 400 && code.as_deref() == Some("invalid_grant"))
+}
+
 /// Trade the stored grant's refresh token for a fresh one and store it.
 ///
 /// This issuer takes **JSON** here, though its authorization-code exchange is
 /// form-encoded ([`token::refresh_json`]). A response may carry a new refresh
 /// token, which is why this grant is efference's own and never Codex's.
-pub async fn refresh(secrets: &Secrets, connection: &str, grant: &Grant) -> Result<Grant, String> {
+pub async fn refresh(
+    issuer: &Issuer,
+    secrets: &Secrets,
+    connection: &str,
+    grant: &Grant,
+) -> Result<Grant, RefreshError> {
     if grant.issuer != ISSUER {
-        return Err(format!(
-            "the stored grant was issued by {}, not {ISSUER}; log in again",
+        return Err(RefreshError::Refused(format!(
+            "the stored grant was issued by {}, not {ISSUER}; run `efference setup` to log in again",
             grant.issuer
-        ));
+        )));
     }
-    let http = crate::platform::oauth::http_client();
-    let tokens = token::refresh_json(
-        &http,
-        &format!("{ISSUER}/oauth/token"),
-        &grant.tokens,
-        CLIENT_ID,
-    )
-    .await
-    .map_err(|e| {
-        // A 4xx is the issuer refusing the refresh token itself (expired,
-        // revoked, or reused); only a new login repairs that. Anything else —
-        // no answer, a 5xx — may pass on its own.
-        let refused = e
-            .downcast_ref::<token::Rejected>()
-            .is_some_and(|rejected| (400..500).contains(&rejected.status));
-        if refused {
-            format!(
-                "the ChatGPT login for {connection:?} was refused ({e}); run `efference setup` \
-                 to log in again"
-            )
-        } else {
-            format!("refreshing the ChatGPT grant: {e}")
-        }
-    })?;
+    let (http, endpoint) = issuer.token_endpoint();
+    let tokens = token::refresh_json(&http, &endpoint, &grant.tokens, CLIENT_ID)
+        .await
+        .map_err(|e| match e.downcast_ref::<token::Rejected>() {
+            Some(rejected) if refuses_the_login(rejected) => RefreshError::Refused(format!(
+                "OpenAI refused the ChatGPT login ({}); run `efference setup` to log in again",
+                rejected.detail()
+            )),
+            _ => RefreshError::Temporary(format!("refreshing the ChatGPT grant: {e}")),
+        })?;
 
     // Re-read from the new token rather than carried over: a refresh is where
     // a plan change would show up, and the account is asserted afresh instead
     // of assumed.
-    let (account_id, plan) = account_of(tokens.access_token())?;
+    let (account_id, plan) = account_of(tokens.access_token())
+        .map_err(|e| RefreshError::Temporary(format!("the refreshed access token: {e}")))?;
     let refreshed = Grant {
         issuer: grant.issuer.clone(),
         tokens,
         account_id,
         plan,
     };
-    refreshed.save(secrets, connection)?;
+    refreshed
+        .save(secrets, connection)
+        .map_err(RefreshError::Temporary)?;
     Ok(refreshed)
 }
 
@@ -324,24 +391,64 @@ pub(crate) mod test_support {
 
     /// Store a grant for `connection` whose access token is current.
     pub(crate) fn store_grant(secrets: &Secrets, connection: &str, access_token: &str) {
-        let expires_at = SystemTime::now()
+        store(
+            secrets,
+            connection,
+            Stored {
+                access_token,
+                refresh_token: "rt",
+                account: "acct-7",
+                expires_in: Duration::from_secs(60 * 60 * 24),
+            },
+        );
+    }
+
+    /// The parts of a stored grant that a test sets.
+    #[derive(Clone, Copy)]
+    pub(crate) struct Stored<'a> {
+        pub(crate) access_token: &'a str,
+        pub(crate) refresh_token: &'a str,
+        pub(crate) account: &'a str,
+        /// How long from now the access token expires; inside [`REFRESH_WITHIN`] the
+        /// grant is due for a refresh.
+        pub(crate) expires_in: Duration,
+    }
+
+    /// Store a grant for `connection` with the parts `stored` names.
+    pub(crate) fn store(secrets: &Secrets, connection: &str, stored: Stored<'_>) {
+        let expires_at = (SystemTime::now() + stored.expires_in)
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap()
-            .as_secs()
-            + 60 * 60 * 24;
+            .as_secs();
         let grant: Grant = serde_json::from_value(serde_json::json!({
             "issuer": ISSUER,
             "tokens": {
-                "access_token": access_token,
+                "access_token": stored.access_token,
                 "token_type": "Bearer",
-                "refresh_token": "rt",
+                "refresh_token": stored.refresh_token,
                 "scope": SCOPE,
                 "expires_at": expires_at,
             },
-            "account_id": "acct-7",
+            "account_id": stored.account,
             "plan": "plus",
         }))
         .expect("the stored shape");
         grant.save(secrets, connection).expect("saved");
+    }
+
+    /// The issuer's answer to a refresh: a token response naming `access_token` and
+    /// `refresh_token`, valid for `expires_in`.
+    pub(crate) fn token_response(
+        access_token: &str,
+        refresh_token: &str,
+        expires_in: Duration,
+    ) -> String {
+        serde_json::json!({
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "token_type": "Bearer",
+            "expires_in": expires_in.as_secs(),
+        })
+        .to_string()
     }
 }

@@ -108,6 +108,8 @@ pub struct StateTopics {
     pub status: StatusView,
     /// `newer_version`: a release newer than the host.
     pub newer_version: Option<NewerVersion>,
+    /// `needs_login`: the connections this session's roles use that need login.
+    pub needs_login: Vec<ConnectionNeedsLogin>,
 }
 
 /// The loop resource (`GET /loop`, `PATCH /loop`, docs/control-api.md): the operator's
@@ -317,6 +319,19 @@ pub struct SessionIdentity {
     /// once it has. An attached client follows it there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub successor: Option<String>,
+}
+
+/// One connection of the `needs_login` topic: a connection a role of this session uses
+/// whose login was refused, or which has none stored (docs/transport.md). Nothing is sent
+/// on it until a login is stored. Host state: the same connection reads the same on every
+/// session using it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct ConnectionNeedsLogin {
+    /// The connection, as the host's configuration names it.
+    pub connection: String,
+    /// The issuer's words, or that no login is stored, with the remedy.
+    pub reason: String,
 }
 
 /// The `newer_version` topic: the newest release the host's update check found, while it

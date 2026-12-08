@@ -449,10 +449,7 @@ auth = { kind = "env", key = "BARE_KEY" }
     let selected = registry.resolve(Some("codex/gpt-5.6"), None, None).unwrap();
     let (_, endpoint) = selected.main();
     assert_eq!(endpoint.auth_value, "Bearer cached-token");
-    assert_eq!(
-        endpoint.extra_headers,
-        vec![("ChatGPT-Account-ID".to_string(), "acct".to_string())]
-    );
+    assert_eq!(endpoint.auth_value.account().as_deref(), Some("acct"));
     let error = match registry.resolve(Some("bare/gpt-5.6"), None, None) {
         Ok(_) => panic!("codex env credential without an account unexpectedly resolved"),
         Err(error) => error.to_string(),
@@ -566,10 +563,12 @@ auth = { kind = "oauth" }
     );
 }
 
-/// With no grant stored, the connection is unavailable and says how to fix it
-/// — not a panic, and not a silent half-working host.
+/// With no grant stored the connection loads needing login rather than failing, so a
+/// host starts (docs/transport.md): it is not reported as unable to authenticate, its
+/// inventory row shows why it needs login and how to fix it, the host keeps it renewed,
+/// and a session that selects it is refused with the typed reason.
 #[test]
-fn an_oauth_connection_without_a_grant_says_to_log_in() {
+fn an_oauth_connection_without_a_grant_needs_login() {
     let registry = registry_with_secrets(
         r#"
 [connections.codex]
@@ -579,12 +578,50 @@ auth = { kind = "oauth" }
         &environment(&[]),
         &Arc::new(Secrets::in_memory()),
     );
+    assert!(
+        registry.unavailable().is_empty(),
+        "{:?}",
+        registry.unavailable()
+    );
+    let row = &registry.inventory()[0];
+    assert!(row.available);
+    let reason = &row.needs_login.as_ref().expect("needs login").reason;
+    assert!(reason.contains("efference setup"), "{reason}");
+    assert_eq!(
+        registry
+            .logins()
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        ["codex"]
+    );
+    let Err(refused) = registry.resolve(Some("codex/gpt-5.6"), None, None) else {
+        panic!("a role on a connection that needs login resolved");
+    };
+    let needs = refused
+        .downcast_ref::<api::NeedsLogin>()
+        .expect("typed as needing login");
+    assert_eq!(needs.connection, "codex");
+}
+
+/// A stored record that does not parse is not a login problem: the connection is
+/// unable to authenticate, and a host refuses to start over it.
+#[test]
+fn an_unreadable_oauth_grant_is_still_unavailable() {
+    let secrets = Arc::new(Secrets::in_memory());
+    secrets.set("oauth:codex", "{not json").unwrap();
+    let registry = registry_with_secrets(
+        r#"
+[connections.codex]
+provider = "openai-codex"
+auth = { kind = "oauth" }
+"#,
+        &environment(&[]),
+        &secrets,
+    );
     let unavailable = registry.unavailable();
     assert_eq!(unavailable.len(), 1);
-    assert!(
-        unavailable[0].1.contains("efference setup"),
-        "{unavailable:?}"
-    );
+    assert!(unavailable[0].1.contains("oauth:codex"), "{unavailable:?}");
 }
 
 /// The kind names a mechanism; which issuer it means is the provider's to say,

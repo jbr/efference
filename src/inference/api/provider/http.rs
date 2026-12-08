@@ -187,6 +187,20 @@ impl Provider {
         matches!(self, Self::OpenAICodex)
     }
 
+    /// The header naming the account a credential is for, sent with the credential
+    /// from the same cell ([`AuthValue`]): the
+    /// Codex backend's `ChatGPT-Account-ID`, and nothing on any other provider.
+    pub(in crate::inference::api) fn account_header(&self) -> Option<&'static str> {
+        match self {
+            Self::OpenAICodex => Some("ChatGPT-Account-ID"),
+            Self::Anthropic
+            | Self::OpenAI
+            | Self::OpenRouter
+            | Self::TypeSafe
+            | Self::Custom(_) => None,
+        }
+    }
+
     /// The request header naming the model for the backend's router, sent as
     /// Codex CLI sends it (`model=<slug>`) on the Codex backend only.
     pub(in crate::inference::api) fn routing_hint_header(&self) -> Option<&'static str> {

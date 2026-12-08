@@ -1147,6 +1147,11 @@ impl InferenceRegistry {
                     selection.connection
                 )
             })?;
+        // Typed rather than worded, so the creation route can answer `needs_login`
+        // (docs/control-api.md).
+        if let Some(needs) = credential.endpoint.auth_value.needs_login() {
+            return Err(Box::new(needs));
+        }
         Ok(ResolvedRole {
             endpoint: credential.endpoint.clone(),
             secret_values: credential.secret_values.clone(),

@@ -113,6 +113,10 @@ pub(crate) enum Topic {
     /// host (`newer_version.rs`, docs/update-check.md): `{version, tag, url,
     /// update_command}`, or `null`. Host state, the same for every session on the host.
     NewerVersion,
+    /// The connections this session's roles use that need login (docs/transport.md):
+    /// `[{connection, reason}]`, empty when none does. Host state: the host touches
+    /// every session when a connection enters or leaves the state.
+    NeedsLogin,
 }
 
 impl Topic {
@@ -121,7 +125,7 @@ impl Topic {
     /// walking it, so a topic added here reaches both surfaces or neither — which is
     /// what keeps `GET /state` equal to the fold of every state frame
     /// (docs/control-api.md).
-    pub(crate) const ALL: [Topic; 26] = [
+    pub(crate) const ALL: [Topic; 27] = [
         Self::Gate,
         Self::Ask,
         Self::Processes,
@@ -148,6 +152,7 @@ impl Topic {
         Self::Starting,
         Self::Status,
         Self::NewerVersion,
+        Self::NeedsLogin,
     ];
 
     /// The topic named by a `?include=state:<topic>` token, or `None` if there is no such
@@ -186,6 +191,7 @@ impl Topic {
             Self::Starting => "starting",
             Self::Status => "status",
             Self::NewerVersion => "newer_version",
+            Self::NeedsLogin => "needs_login",
         }
     }
 }

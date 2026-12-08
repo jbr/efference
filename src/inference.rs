@@ -106,6 +106,19 @@ pub struct ConnectionInventory {
     pub name: String,
     pub provider: Provider,
     pub available: bool,
+    /// Present while the connection needs login (docs/transport.md): nothing is
+    /// sent on it, and creating a session on it is refused, until a login is
+    /// stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_login: Option<LoginNeeded>,
+}
+
+/// Why a connection needs login (docs/transport.md).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct LoginNeeded {
+    /// The issuer's words, or that no login is stored, with the remedy.
+    pub reason: String,
 }
 
 /// The ready/unavailable host connection catalog. It intentionally has no Debug

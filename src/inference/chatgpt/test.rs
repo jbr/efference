@@ -171,3 +171,70 @@ fn a_grant_does_not_debug_print_its_tokens() {
         "the account is not a secret: {printed}"
     );
 }
+
+/// A refresh against a scripted issuer answering `status` with `body`, of a grant
+/// stored under `codex`.
+async fn refreshed(status: u16, body: &'static str) -> Result<Grant, RefreshError> {
+    use crate::inference::testing::upstream::{Canned, ScriptedUpstream};
+    let issuer = ScriptedUpstream::answering([Canned::json(status, body)]);
+    let secrets = Secrets::in_memory();
+    let grant = stored(Some(seconds_from_now(60)));
+    grant.save(&secrets, "codex").unwrap();
+    let issuer_at = Issuer::scripted(issuer.http(), ScriptedUpstream::url("/oauth/token"));
+    refresh(&issuer_at, &secrets, "codex", &grant).await
+}
+
+/// The issuer refusing the refresh token itself is a refusal, which only a new login
+/// repairs: a 401 whatever its body, a code naming the refresh token as expired,
+/// reused or invalidated whatever its status, and a 400 `invalid_grant` in any case.
+#[tokio::test]
+async fn a_refused_refresh_token_is_a_refusal() {
+    for (status, body) in [
+        (401, ""),
+        (
+            401,
+            r#"{"error":{"message":"Your session has ended.","code":"refresh_token_expired"}}"#,
+        ),
+        (403, r#"{"error":{"code":"refresh_token_reused"}}"#),
+        (400, r#"{"error":"REFRESH_TOKEN_INVALIDATED"}"#),
+        (400, r#"{"error":"invalid_grant"}"#),
+        (400, r#"{"error":"Invalid_Grant"}"#),
+    ] {
+        let Err(RefreshError::Refused(why)) = refreshed(status, body).await else {
+            panic!("{status} {body} is a refusal");
+        };
+        assert!(why.contains("efference setup"), "names the remedy: {why}");
+    }
+    let refused = refreshed(
+        401,
+        r#"{"error":{"message":"Your session has ended.","code":"refresh_token_expired"}}"#,
+    )
+    .await;
+    assert!(
+        matches!(&refused, Err(RefreshError::Refused(why))
+            if why.contains("refresh_token_expired (Your session has ended.)")),
+        "carries the issuer's words: {refused:?}"
+    );
+}
+
+/// Everything else may pass on its own: a rate limit, a server error, any other 400,
+/// another 4xx with no code about the refresh token, and a body that does not parse.
+#[tokio::test]
+async fn anything_else_is_temporary() {
+    for (status, body) in [
+        (429, r#"{"error":"rate_limited"}"#),
+        (500, ""),
+        (503, "<html>unavailable</html>"),
+        (400, r#"{"error":"invalid_request"}"#),
+        (403, r#"{"error":{"code":"unsupported_country"}}"#),
+        (200, "not json"),
+    ] {
+        assert!(
+            matches!(
+                refreshed(status, body).await,
+                Err(RefreshError::Temporary(_))
+            ),
+            "{status} {body} is temporary"
+        );
+    }
+}

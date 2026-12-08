@@ -124,8 +124,13 @@ sessions from one process. Its own routes are the listener's, not a session's:
   no stream of the archived set. The scan runs off the executor, and the host keeps
   each root's rows between requests, re-reading only logs whose length changed.
 - `GET /inference` — the host's loaded connection inventory:
-  `{"connections":[{"name": …, "provider": …, "available": bool}]}`. Rows are
-  sorted by connection name. The response contains configuration status only; it never
+  `{"connections":[{"name": …, "provider": …, "available": bool, "needs_login"?: {"reason"}}]}`.
+  Rows are sorted by connection name. `needs_login` is present while the connection
+  needs login ([transport.md](transport.md), *A connection that needs login*) and
+  carries the issuer's words, or that no login is stored, with the remedy; it is read
+  from the connection's credential on each request, where the rest of the row is fixed
+  when the host starts. Such a connection is still `available`: it loaded, and a login
+  repairs it. The response contains configuration status only; it never
   exposes endpoint URLs, credential sources, credentials, or environment values. It is
   available on authenticated Unix and TCP host listeners.
 - `GET /inference/catalog?cwd=<root>&config=<path>&role=<role>` — every configured connection's
@@ -258,7 +263,10 @@ sessions from one process. Its own routes are the listener's, not a session's:
   then `boot::prepare` with the MCP mounts — runs after the answer (*A starting
   session*, below). `400` with the reason when what the request alone specifies is
   unusable — the body, the name, the cwd, a supplied environment, a role
-  selection, a stale pin — in which case nothing was reserved. A failure during
+  selection, a stale pin — in which case nothing was reserved. `409 needs_login`
+  when a role selects a connection that needs login ([transport.md](transport.md),
+  *A connection that needs login*), with `{"connection"}` in `detail`, so a client
+  can offer the login from the refusal; nothing was reserved either. A failure during
   preparation is the starting session's, read from its `starting` topic.
   `env` is the session's complete base environment and is optional: supplied, it
   is used outright and no hook runs; omitted, the host establishes one for `cwd`
@@ -1226,6 +1234,10 @@ not a topic — it is the log's cursor rather than control state, and sits outsi
     "url": "https://efference.net/releases/v0.2.0",
     "update_command": "curl -fsSL https://efference.net/install.sh | sh"  // what installs it
   },
+  "needs_login": [                 // the connections this session's roles use that need login
+    { "connection": "codex",       //   (transport.md); [] when none does; the same connection
+      "reason": "OpenAI refused the ChatGPT login (…); run `efference setup` to log in again" }
+  ],                               //   reads the same on every session using it
   "notifications": [ { "id": 3, "source": "…", "body": "…", "slot": "…", "wake"?: true } ],
   "pace": {                            // the operator's pace dial
     "speed_ms": 15000,
@@ -1542,6 +1554,16 @@ listing, is a stream of session rows. It is `null` while no newer release is kno
 host whose user configuration does not turn the check on, and on a session outside a
 host; a starting session does not publish it. A client states it as `efference <version>
 is available`; `update_command` is the command that installs it.
+
+**`needs_login` is host state, carried on every session.** A connection's needs-login
+state lives in its credential ([transport.md](transport.md), *A connection that needs
+login*), which the host holds for every session on the connection. Each hosted session
+publishes the connections its roles use that are in the state, by name, with the reason;
+when a connection enters or leaves it, the host wakes every session's topic watcher, as it
+does for `newer_version`. Nothing is sent on such a connection, so a client shows the
+reason and offers the login rather than waiting for a request to fail. It is `[]` when
+none of the session's connections needs login, and on a session outside a host; a
+starting session does not publish it.
 
 #### `GET /log`
 JSON array of `LogEntry`. The catch-up read. Unbounded by default — the whole
@@ -2267,6 +2289,7 @@ returning the same code cannot disagree about the status:
 | `not_delivered` | 409 | `POST /turns` held to naming its question — it carries `answers` or an agent's `source` — while a question it does not name is pending, or naming one that is not pending; `detail` carries the pending `ask`. A mount participant credential the host registry does not hold adds `detail.reason: "unknown_participant"` |
 | `not_continuable` | 409 | `POST /loop/continue` at a moment with no continue in it — busy, gated, asking, or a wire tail that means nothing to re-prompt |
 | `starting` | 409 | a route a starting session does not serve: everything but `/state`, `/events`, and `/turns` until it has started (*A starting session*) |
+| `needs_login` | 409 | `POST /sessions` with a role on a connection that needs login ([transport.md](transport.md)); `detail` carries `{"connection"}`, and a client offers the login rather than retrying |
 | `too_large` | 413 | `/files` was asked for a file past the view limit ([web-bind.md](web-bind.md)) |
 | `unsupported_content` | 415 | `/files` was asked for something it does not serve as text — today, a file that is not valid UTF-8 |
 | `internal` | 500 | a log append or config write failed; absent shared state |

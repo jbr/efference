@@ -26,13 +26,14 @@ impl Host {
         self: &Arc<Self>,
         mut body: CreateSession,
         lineage: crate::config::env::Lineage,
-    ) -> Result<Arc<Starting>, String> {
+    ) -> Result<Arc<Starting>, CreateRefusal> {
         body.cwd = crate::platform::home::canonical_here(&body.cwd);
         if !body.cwd.is_absolute() {
             return Err(format!(
                 "cwd must be absolute or start with ~: {}",
                 body.cwd.display()
-            ));
+            )
+            .into());
         }
         // The session is rooted at its project and works in the directory the client
         // sent: they differ when that directory is inside a worktree
@@ -78,7 +79,8 @@ impl Host {
                 if !plain_id(&name) {
                     return Err(format!(
                         "session name {name:?} is not a single plain path segment"
-                    ));
+                    )
+                    .into());
                 }
                 std::iter::once(name.clone())
                     .chain((1..).map(|n| format!("{name}-{n}")))
@@ -103,11 +105,12 @@ impl Host {
             return Err(format!(
                 "cwd {} is gone: the managed worktree it works in was removed",
                 body.cwd.display()
-            ));
+            )
+            .into());
         }
         if !self.sessions.lock().unwrap().insert_starting(&starting) {
             self.session_ids.release(&id, &project);
-            return Err(format!("session {id:?} is already hosted"));
+            return Err(format!("session {id:?} is already hosted").into());
         }
         self.touch_listing();
         log::info!("session {id}: starting in {}", body.cwd.display());
@@ -159,7 +162,7 @@ impl Host {
     /// What a creation resolves from its request alone, before anything is reserved:
     /// the role selections and the history and index records a started session
     /// leaves.
-    fn plan_creation(&self, body: &CreateSession) -> Result<CreationPlan, String> {
+    fn plan_creation(&self, body: &CreateSession) -> Result<CreationPlan, CreateRefusal> {
         // The same resolution preview reports, then credentials for the roles it
         // selected: one scope and clock for the ranking, the legacy fallback, and
         // the observation this creation records if it starts. Project effort is
@@ -187,11 +190,18 @@ impl Host {
             Some(crate::inference::SelectionSource::Request)
         );
         // A refusal here is a model or connection the host cannot run, so it names
-        // what the host can (docs/model-catalog.md).
-        let inference = self
-            .inference
-            .prepare(resolved)
-            .map_err(|error| format!("{error}; {}", self.offered_models()))?;
+        // what the host can (docs/model-catalog.md) — except a connection that needs
+        // login, which a login repairs and which the route refuses with its own code
+        // (docs/transport.md).
+        let inference = self.inference.prepare(resolved).map_err(|error| {
+            match error.downcast_ref::<crate::inference::api::NeedsLogin>() {
+                Some(needs) => CreateRefusal {
+                    message: needs.to_string(),
+                    needs_login: Some(needs.connection.clone()),
+                },
+                None => format!("{error}; {}", self.offered_models()).into(),
+            }
+        })?;
         // One complete row of what this creation launches with, built from the
         // clients it will actually run. Recorded only after adoption below, so a
         // creation that never starts leaves none (docs/state-store.md).
@@ -342,6 +352,37 @@ impl Host {
         // Last, so whoever waits on the start finds everything above in place.
         starting.started(session);
         Ok(())
+    }
+}
+
+/// Why [`Host::create`] refused a request, with nothing minted.
+#[derive(Debug)]
+pub(crate) struct CreateRefusal {
+    /// The refusal, in words.
+    pub(crate) message: String,
+    /// The connection a role selects that needs login, when that is the refusal
+    /// (docs/transport.md).
+    pub(crate) needs_login: Option<String>,
+}
+
+impl From<String> for CreateRefusal {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            needs_login: None,
+        }
+    }
+}
+
+impl From<CreateRefusal> for String {
+    fn from(refusal: CreateRefusal) -> Self {
+        refusal.message
+    }
+}
+
+impl std::fmt::Display for CreateRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
     }
 }
 

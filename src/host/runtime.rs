@@ -161,10 +161,15 @@ impl SessionRuntime {
         // The boot review level (docs/permissions.md), set before the loop spawns
         // because the gate reads it on the loop's thread.
         session.set_autonomous(autonomous);
-        // Whether this model has a prompt cache to keep warm at all
+        // Whether this model has a prompt cache to keep warm at all, and its prices
         // (docs/transport.md) — read before the capabilities move into `Session`.
-        let cacheable = capabilities.prompt_cache.is_supported();
-        let prices = capabilities.prices;
+        let policy = CachePolicy {
+            cacheable: capabilities.prompt_cache.is_supported(),
+            ping_at,
+            prices: capabilities.prices,
+            configured_interval,
+            triage_prices,
+        };
         // The boot-fetched model capabilities (docs/transport.md) — the caller already
         // treated a failed lookup as fatal, so by here the value always exists.
         session.set_capabilities(capabilities);
@@ -196,20 +201,7 @@ impl SessionRuntime {
         // any change signal and publishes the ones that moved, so N connected clients
         // cost one recomputation instead of N polls.
         tokio::spawn(swansong.interrupt(watch_topics(Arc::clone(&session))));
-        spawn_cache_tasks(
-            &swansong,
-            &session,
-            &client,
-            tools,
-            &triager,
-            CachePolicy {
-                cacheable,
-                ping_at,
-                prices,
-                configured_interval,
-                triage_prices,
-            },
-        );
+        spawn_cache_tasks(&swansong, &session, &client, tools, &triager, policy);
         spawn_file_watchers(&swansong, &session, &paths);
 
         // The agent loop, spawned on the current (host) runtime like the watchers

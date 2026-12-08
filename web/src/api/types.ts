@@ -936,6 +936,7 @@ export type ErrorCode =
   | "not_compactable"
   | "state_mismatch"
   | "starting"
+  | "needs_login"
   | "internal"
   | "unauthorized"
   | "forbidden"
@@ -2588,7 +2589,44 @@ export interface ConfigRepair {
 export interface ConnectionInventory {
   available: boolean;
   name: string;
+  /**
+   * Present while the connection needs login (docs/transport.md): nothing is
+   * sent on it, and creating a session on it is refused, until a login is
+   * stored.
+   */
+  needs_login?: LoginNeeded | null;
   provider: Provider;
+}
+/**
+ * Why a connection needs login (docs/transport.md).
+ *
+ * This interface was referenced by `ControlChannel`'s JSON-Schema
+ * via the `definition` "LoginNeeded".
+ */
+export interface LoginNeeded {
+  /**
+   * The issuer's words, or that no login is stored, with the remedy.
+   */
+  reason: string;
+}
+/**
+ * One connection of the `needs_login` topic: a connection a role of this session uses
+ * whose login was refused, or which has none stored (docs/transport.md). Nothing is sent
+ * on it until a login is stored. Host state: the same connection reads the same on every
+ * session using it.
+ *
+ * This interface was referenced by `ControlChannel`'s JSON-Schema
+ * via the `definition` "ConnectionNeedsLogin".
+ */
+export interface ConnectionNeedsLogin {
+  /**
+   * The connection, as the host's configuration names it.
+   */
+  connection: string;
+  /**
+   * The issuer's words, or that no login is stored, with the remedy.
+   */
+  reason: string;
 }
 /**
  * The tag on a `content` a control-channel view truncated: how many bytes the view
@@ -3088,7 +3126,7 @@ export interface Enrolled {
 export interface ErrorBody {
   code: ErrorCode;
   /**
-   * Machine-readable context for codes that carry corrective state — the current
+   * Machine-readable context for codes that have corrective state — the current
    * pending gate on a [`ErrorCode::GateMoved`]. Omitted entirely when there is none.
    */
   detail?: unknown;
@@ -5020,6 +5058,10 @@ export interface StateTopics {
    * `loop_phase`: where the loop is.
    */
   loop_phase: LoopPhase;
+  /**
+   * `needs_login`: the connections this session's roles use that need login.
+   */
+  needs_login: ConnectionNeedsLogin[];
   /**
    * `newer_version`: a release newer than the host.
    */

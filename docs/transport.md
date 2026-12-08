@@ -832,20 +832,24 @@ Not every kind has a source to re-read, and this is where the auth kinds differ
 | --- | --- |
 | `codex-cache` | re-reads `auth.json`; the operator runs `codex login` in another terminal and the next attempt carries the new token |
 | `keychain` | re-reads the store item, which an operator can rewrite from outside the process |
-| `oauth` | re-reads the stored grant, and refreshes it against the issuer when its `exp` is near — the only kind whose re-read leaves the machine |
+| `oauth` | re-reads the stored grant, and refreshes it against the issuer when the stored access token is the one rejected or its `exp` is near — the only kind whose re-read leaves the machine |
 | `env` | nothing to re-read — the value comes from the environment captured when the host started, which no outside change reaches, so a re-read returns the same bytes forever |
 
 An outcome that leaves the same value on the wire (`Unchanged`, `NoSource`, a
 failed read) joins the upstream error rather than retrying, so the stall shows
-what was tried. A replacement is masked before it becomes reachable, in every
+what was tried. An `oauth` re-read whose refresh the issuer refuses leaves the
+connection needing login (below), and the call fails with that. A replacement is masked before it becomes reachable, in every
 session that was protected from the value it replaces (docs/secrets.md), and
 as the bare secret, without its provider's auth prefix (`Bearer `), the form the
 first absorb takes; the cell is built with its `Provider` for that. The
 maskers are held weakly, since a session's masker dies with the session while the
 cell lives as long as the host.
 
-The account id is not re-read: it is stored in `extra_headers` and is stable across a
-refresh of the same login.
+The account a credential is for — the Codex backend's `ChatGPT-Account-ID`
+(`Provider::account_header`) — is held in the cell beside the value, and a re-read
+yields both: a refresh reads it from the new access token, and a `codex-cache`
+re-read from the file. Every request reads the two together (`AuthHeaders`), so a
+new login as another ChatGPT account sends its own account with its own token.
 
 **Renewing ahead of expiry.** A source that states when its value expires gives
 the cell a renewal deadline, and every request reads the value through
@@ -853,20 +857,69 @@ the cell a renewal deadline, and every request reads the value through
 `oauth` states one today: the access token is a JWT carrying `exp`, and the
 deadline is an hour before it. Renewal therefore covers every request path — a
 turn, a listing probe (`efference dev models`), a decisions call — where the
-rejection-driven re-read above is wired only into the turn's retry loop. A failed
-renewal keeps the old value, which may still be accepted until its real `exp`,
-logs the source's words, and moves the deadline five minutes out so a failing
-issuer is not asked on every request.
+rejection-driven re-read above is wired only into the turn's retry loop. A
+renewal that fails for a reason that may pass keeps the old value, which may still
+be accepted until its real `exp`, and moves the deadline five minutes out so a
+failing issuer is not asked on every request. A run of such failures logs a WARN
+at its start, DEBUG for each repeat, and an INFO when a renewal succeeds again.
 
-A host also renews while idle: at launch it spawns `AuthValue::keep_renewed` for
-each connection with a deadline, which renews at once if the stored grant is
+A host also renews while idle: `Host::keep_logins_renewed` runs
+`AuthValue::keep_renewed` under the host's `Swansong` for each connection whose
+credential comes from a login, which renews at once if the stored grant is
 already due — so a bad refresh token is reported at launch rather than at the
 first turn — and then waits for the next deadline in bounded steps, since a
 monotonic timer does not advance while the machine sleeps. The `oauth` re-read
 loads the stored grant before refreshing, so a grant that `efference setup` or
-another process stored meanwhile is picked up rather than refreshed again. A
-refresh the issuer refuses with a 4xx (`oauth::token::Rejected`) is reported as
-a login to redo, naming `efference setup`; a transport failure or 5xx is not.
+another process stored meanwhile is picked up rather than refreshed again.
+
+**A connection that needs login.** A refresh is *refused* when the token endpoint
+answers 401; or its error code — the `error` string, or the `code` of an `error`
+object — is `refresh_token_expired`, `refresh_token_reused` or
+`refresh_token_invalidated`; or it answers 400 with `invalid_grant`. Codes compare
+without regard to case. This is Codex CLI's rule (`chatgpt::refresh`,
+`oauth::token::Rejected`). Everything else is *temporary*: a 429, a 5xx, any other
+400, no answer, a body that does not parse.
+
+A refused refresh — at idle renewal, at a request's renewal, at a rejection's
+re-read, or at the renewal a host runs at start — puts the connection in the
+**needs-login** state, which the cell holds with the issuer's words and the refused
+refresh token (`auth_value/login.rs`). While it holds, `AuthValue::current` returns
+`NeedsLogin` without any I/O, so nothing is sent on the connection: not a turn, a
+listing, a decisions call, or a keepalive beat, and never the refused refresh token
+again. Callers meet it as an ordinary failure, sent nowhere:
+
+- a request inside a trajectory stalls at once with the reason;
+- idle triage and the title fall back as on any failure;
+- a model listing records the error on its catalog slot, and the stored copy is
+  served as `failed`;
+- the keepalive skips the beat and stays on (a 401 or 403 no longer turns it off,
+  since the credential can be replaced under a running host);
+- creating a session whose roles use the connection is refused with
+  `409 needs_login` ([control-api.md](control-api.md));
+- a session resumed at host start fails to resolve its roles with the reason and
+  stays dormant with its `resume_failure`.
+
+An `oauth` connection with no grant stored loads in the state ("no ChatGPT login
+stored") rather than failing, so a host starts; a stored record that does not parse
+still refuses the start, since a corrupt record is not a login problem.
+
+While the connection needs login, its renewal task reads the stored grant once a
+minute, from the store alone. A grant whose refresh token differs from the refused
+one is adopted — refreshed first if it is due — and that clears the state, so a
+login stored by `efference setup` or by another host repairs a running host within
+a minute. The state is a watch on the cell (`AuthValue::watch_login`): the host
+touches every hosted session when it enters or clears, and each session publishes
+the connections its roles use that need login as its `needs_login` topic;
+`GET /inference` reads it per row. Entering the state logs one WARN naming the
+connection, the issuer's words and the remedy (`efference setup`); leaving it logs
+one INFO; nothing is logged per request.
+
+A rejection of the credential by the Codex backend (the 401/403 path above) reads
+the source with the rejected value (`ReloadCause::Rejected`): when the stored access
+token is the one rejected, the `oauth` re-read refreshes it whatever its `exp`, so
+an access token OpenAI revoked early is found to be a dead login rather than
+stalling the turn on an unchanged value. A refreshed token is retried; a refused
+refresh needs login; a temporary failure stalls as before.
 
 ---
 

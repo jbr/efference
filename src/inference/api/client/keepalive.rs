@@ -15,6 +15,10 @@ pub enum KeepaliveError {
     /// Anything before or after the status: connection failure, unreadable body,
     /// a response that did not parse.
     Other(Error),
+    /// Nothing was sent: the connection needs login (docs/transport.md). The beat is
+    /// skipped and the keepalive stays on, since a new login lets the next one
+    /// through.
+    NeedsLogin(NeedsLogin),
 }
 
 impl KeepaliveError {
@@ -24,14 +28,15 @@ impl KeepaliveError {
 
     /// Whether this failure will recur identically on the next ping — the upstream
     /// rejected the request itself, not the moment. True for the 4xx range except
-    /// 408 (request timeout) and 429 (rate limit), which describe the moment. 401
-    /// and 403 count as permanent here because the client's credential is fixed at
-    /// boot, so a rejected credential stays rejected for the life of the session.
+    /// 408 (request timeout) and 429 (rate limit), which describe the moment, and
+    /// 401 and 403, which describe the credential: the credential is a shared cell
+    /// its source can replace under a running host (`AuthValue`), so a rejected one
+    /// may be accepted by the next ping.
     pub fn is_permanent(&self) -> bool {
         match self {
             Self::Status {
                 status: Some(s), ..
-            } => (400..500).contains(s) && *s != 408 && *s != 429,
+            } => (400..500).contains(s) && ![401, 403, 408, 429].contains(s),
             _ => false,
         }
     }
@@ -43,7 +48,7 @@ impl KeepaliveError {
     pub fn is_exhausted(&self) -> bool {
         match self {
             Self::Status { body, .. } => classify_body(body) == FailureClass::Terminal,
-            Self::Other(_) => false,
+            Self::Other(_) | Self::NeedsLogin(_) => false,
         }
     }
 
@@ -70,6 +75,7 @@ impl std::fmt::Display for KeepaliveError {
                 write!(f, "keepalive returned no status: {body}")
             }
             Self::Other(e) => write!(f, "{e}"),
+            Self::NeedsLogin(needs) => write!(f, "{needs}"),
         }
     }
 }
@@ -164,7 +170,13 @@ impl Client {
     /// The Messages keepalive's POST and read, split from [`Self::keepalive`] so the
     /// trace closes on every exit.
     async fn keepalive_exchange(&self, body: String) -> Result<RequestUsage, KeepaliveError> {
-        let conn = self.post();
+        let auth = self
+            .endpoint
+            .auth_value
+            .current()
+            .await
+            .map_err(KeepaliveError::NeedsLogin)?;
+        let conn = self.post(auth);
         let mut conn = conn.with_body(body).await.map_err(KeepaliveError::other)?;
         let status = conn.status().map(|s| s as u16);
         if !status.is_some_and(|s| (200..300).contains(&s)) {
@@ -208,12 +220,17 @@ impl Client {
                 |_| {},
             )
             .await
-            .map_err(|e| match e.downcast_ref::<OpenError>() {
-                Some(open) => KeepaliveError::Status {
-                    status: open.status(),
-                    body: open.to_string(),
-                },
-                None => KeepaliveError::Other(e),
+            .map_err(|e| {
+                if let Some(open) = e.downcast_ref::<OpenError>() {
+                    return KeepaliveError::Status {
+                        status: open.status(),
+                        body: open.to_string(),
+                    };
+                }
+                match e.downcast::<NeedsLogin>() {
+                    Ok(needs) => KeepaliveError::NeedsLogin(*needs),
+                    Err(e) => KeepaliveError::Other(e),
+                }
             })?;
         // The one marked completion a ping returns usage for is the output cap's cut of
         // a tool call, with the input accounted for (`cut_at_the_cap`,

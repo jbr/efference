@@ -39,7 +39,9 @@ pub struct Endpoint {
     ///
     /// Held in a shared cell rather than as a string, so a credential that
     /// expires under a running host can be replaced for every session at once
-    /// ([`AuthValue`], docs/transport.md).
+    /// ([`AuthValue`], docs/transport.md). The cell also holds the account the
+    /// credential is for — the Codex backend's `ChatGPT-Account-ID` — which is
+    /// replaced with it.
     pub auth_value: AuthValue,
     /// This session's sticky-routing key (docs/transport.md), or `None` where
     /// there is no conversation to pin. Set by the daemon's `serve` from
@@ -53,9 +55,6 @@ pub struct Endpoint {
     pub session_id: Option<String>,
     /// Optional routing header on a described connection.
     pub session_header: Option<String>,
-    /// Provider-specific identity headers beyond auth — the Codex backend's
-    /// `ChatGPT-Account-ID`. Empty for every other provider.
-    pub extra_headers: Vec<(String, String)>,
     /// The configured base URL, present only for [`Provider::Custom`] and `None`
     /// for every named provider, which owns its own URLs (docs/transport.md).
     ///
@@ -97,7 +96,6 @@ impl std::fmt::Debug for Endpoint {
             .field("base", &self.base)
             .field("auth_value", &"[redacted]")
             .field("session_id", &self.session_id)
-            .field("extra_headers", &"[redacted]")
             .finish()
     }
 }
@@ -234,6 +232,20 @@ impl Endpoint {
         account_id: Option<String>,
         base: Option<String>,
     ) -> Result<Self, Error> {
+        let auth = AuthValue::fixed(provider.auth_header_value(token), account_id);
+        Self::from_cell(provider, auth, base)
+    }
+
+    /// Construct an endpoint whose credential is `auth`, a cell its source may
+    /// replace under a running host (docs/transport.md). The account the Codex
+    /// backend requires is read from the cell, so a cell for that provider has to
+    /// name one — unless its connection needs login, when the account arrives with
+    /// the login.
+    pub fn from_cell(
+        provider: Provider,
+        auth: AuthValue,
+        base: Option<String>,
+    ) -> Result<Self, Error> {
         match (provider, &base) {
             (Provider::Custom(_), None) => {
                 return Err("a custom connection needs a base URL".into());
@@ -243,20 +255,16 @@ impl Endpoint {
             }
             _ => {}
         }
-        let mut endpoint = Self::derive(provider, token, base);
-        match (provider, account_id) {
-            (Provider::OpenAICodex, Some(account)) => endpoint
-                .extra_headers
-                .push(("ChatGPT-Account-ID".to_string(), account)),
-            (Provider::OpenAICodex, None) => {
+        match (provider.account_header(), auth.account()) {
+            (Some(_), None) if auth.needs_login().is_none() => {
                 return Err("openai-codex credentials need a ChatGPT account ID".into());
             }
-            (_, Some(_)) => {
+            (None, Some(_)) => {
                 return Err("only openai-codex credentials accept a ChatGPT account ID".into());
             }
-            (_, None) => {}
+            _ => {}
         }
-        Ok(endpoint)
+        Ok(Self::derive(provider, auth, base))
     }
 
     /// An endpoint that sends no credential: a described connection with no `auth`
@@ -264,23 +272,20 @@ impl Endpoint {
     pub fn without_credential(provider: Provider, base: String) -> Self {
         Self {
             auth_header: String::new(),
-            auth_value: AuthValue::from(String::new()),
-            ..Self::derive(provider, "", Some(base))
+            ..Self::derive(provider, AuthValue::from(String::new()), Some(base))
         }
     }
 
-    /// The endpoint `provider` derives for the secret `token`, before what one provider
-    /// adds beyond it (the Codex account header): the routes and the header's name and
-    /// scheme come from the provider, and `base` only from a custom connection.
-    fn derive(provider: Provider, token: &str, base: Option<String>) -> Self {
+    /// The endpoint `provider` derives for the credential `auth`: the routes and the
+    /// header's name come from the provider, and `base` only from a custom connection.
+    fn derive(provider: Provider, auth: AuthValue, base: Option<String>) -> Self {
         Self {
             provider,
             url: provider.messages_url(base.as_deref()),
             auth_header: provider.auth_header().to_string(),
-            auth_value: AuthValue::from(provider.auth_header_value(token)),
+            auth_value: auth,
             session_id: None,
             session_header: None,
-            extra_headers: Vec::new(),
             base,
             request: RequestOptions::default(),
             #[cfg(test)]
@@ -308,13 +313,17 @@ impl Endpoint {
         !self.auth_header.is_empty()
     }
 
-    /// Add the credential header to a request, when the connection has one. `auth`
-    /// is the value read for this attempt ([`AuthValue::current`]).
-    pub fn authorize(&self, conn: Conn, auth: String) -> Conn {
-        if self.sends_credential() {
-            conn.with_request_header(self.auth_header.clone(), auth)
-        } else {
-            conn
+    /// Add the credential header to a request, when the connection has one, and the
+    /// account header beside it where the provider reads one. `auth` is what was read
+    /// for this attempt ([`AuthValue::current`]).
+    pub fn authorize(&self, conn: Conn, auth: AuthHeaders) -> Conn {
+        if !self.sends_credential() {
+            return conn;
+        }
+        let conn = conn.with_request_header(self.auth_header.clone(), auth.value);
+        match (self.provider.account_header(), auth.account) {
+            (Some(header), Some(account)) => conn.with_request_header(header, account),
+            _ => conn,
         }
     }
 
@@ -359,7 +368,7 @@ impl Endpoint {
     pub(crate) fn at(provider: Provider, url: impl Into<String>) -> Self {
         Self {
             url: Some(url.into()),
-            ..Self::derive(provider, "k", None)
+            ..Self::derive(provider, test_auth(provider), None)
         }
     }
 
@@ -368,7 +377,7 @@ impl Endpoint {
     pub(crate) fn without_url(provider: Provider) -> Self {
         Self {
             url: None,
-            ..Self::derive(provider, "k", None)
+            ..Self::derive(provider, test_auth(provider), None)
         }
     }
 
@@ -377,13 +386,14 @@ impl Endpoint {
         self
     }
 
-    pub(crate) fn with_extra_headers(mut self, extra_headers: Vec<(String, String)>) -> Self {
-        self.extra_headers = extra_headers;
-        self
-    }
-
     pub(crate) fn with_http(mut self, http: trillium_client::Client) -> Self {
         self.http = Some(http);
         self
     }
+}
+
+/// The secret `k` in `provider`'s scheme, which a test endpoint sends.
+#[cfg(test)]
+fn test_auth(provider: Provider) -> AuthValue {
+    AuthValue::from(provider.auth_header_value("k"))
 }

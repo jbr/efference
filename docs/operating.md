@@ -407,7 +407,9 @@ host with no config file refuses to start, naming `efference setup`. So does one
 whose configured connections include any that cannot authenticate: the host names
 each and its reason rather than starting and failing every session that touches
 that provider, which would hide the problem at the moment someone could fix it.
-`disabled = true` is how a provider stays written down without blocking a launch,
+A ChatGPT connection (`oauth`) with no login stored is the exception: it loads needing
+login and a login stored while the host runs repairs it ([transport.md](transport.md),
+*A connection that needs login*). `disabled = true` is how a provider stays written down without blocking a launch,
 so the rule costs one setup run for a stale connection nobody uses. The check is
 the host's, not the registry's — a registry describing a partly-broken world is
 still a legitimate thing to build, and an offline verb naming a specific model

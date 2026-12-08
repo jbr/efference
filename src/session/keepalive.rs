@@ -4,7 +4,7 @@ mod session;
 
 use super::*;
 use crate::curation::triage::Triager;
-use crate::inference::api::{SentRequest, TokenPrices};
+use crate::inference::api::{KeepaliveError, SentRequest, TokenPrices};
 use crate::protocol::state::{KeepaliveSkip, KeepaliveSkipReason};
 
 /// How long the cached prefix may go untouched before the keepalive pings it,
@@ -252,6 +252,12 @@ pub(crate) async fn keepalive_loop(spec: KeepaliveSpec, shared: Arc<Session>) {
                     CacheLineage::Triage => shared.record_triage_keepalive(request),
                 }
                 log::debug!("{name}: cache read {cache_read} — TTL refreshed");
+            }
+            // The connection needs login (docs/transport.md): nothing was sent, and the
+            // keepalive stays on so the beat after a new login goes out. Not logged,
+            // since the cell logs the state once.
+            Err(KeepaliveError::NeedsLogin(_)) => {
+                retry_at = Some(tokio::time::Instant::now() + ping_at);
             }
             // A rejected *request* is rejected identically next tick, so retrying it
             // at the check cadence only reprints the same line for the life of the

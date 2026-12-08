@@ -529,26 +529,20 @@ impl Client {
             .expect("a client is only built on a provider that serves turns")
     }
 
-    /// The authenticated POST every request starts from. The `anthropic-version`
-    /// header is the provider's ([`Provider::anthropic_version`]): each Messages
-    /// endpoint is sent the version it is built against, and the other dialects none
-    /// (docs/transport.md).
-    fn post(&self) -> Conn {
+    /// The authenticated POST every request starts from, carrying `auth`, the
+    /// credential read for this attempt ([`AuthValue::current`]). The
+    /// `anthropic-version` header is the provider's ([`Provider::anthropic_version`]):
+    /// each Messages endpoint is sent the version it is built against, and the other
+    /// dialects none (docs/transport.md).
+    fn post(&self, auth: AuthHeaders) -> Conn {
         let conn = self
             .endpoint
-            .authorize(self.http.post(self.url()), self.endpoint.auth_value.get())
+            .authorize(self.http.post(self.url()), auth)
             .with_request_header("content-type", "application/json");
         let conn = match self.endpoint.provider.anthropic_version() {
             Some(version) => conn.with_request_header("anthropic-version", version),
             None => conn,
         };
-        let conn = self
-            .endpoint
-            .extra_headers
-            .iter()
-            .fold(conn, |conn, (name, value)| {
-                conn.with_request_header(name.clone(), value.clone())
-            });
         let conn = self.with_attribution(self.with_session_id(conn));
         self.with_turn_routing(conn)
     }

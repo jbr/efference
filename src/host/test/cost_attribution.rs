@@ -311,11 +311,13 @@ async fn each_lookup_retries_on_the_connection_that_issued_it() {
     shared.record_request(RequestOrigin::Spot, turn(&b).await);
 
     for _ in 0..20 {
-        let cell = shared.cost_for_test().lock().unwrap();
-        if cell.unpriced == 0 && cell.total_usd > 0.29 {
+        let settled = {
+            let cell = shared.cost_for_test().lock().unwrap();
+            cell.unpriced == 0 && cell.total_usd > 0.29
+        };
+        if settled {
             break;
         }
-        drop(cell);
         tokio::time::sleep(Duration::from_secs(60)).await;
     }
 
@@ -379,11 +381,13 @@ async fn an_eligible_exhausted_lookup_counts_only_its_own_request() {
     shared.record_request(RequestOrigin::Spot, turn(&b).await);
 
     for _ in 0..30 {
-        let cell = shared.cost_for_test().lock().unwrap();
-        if cell.unpriced == 1 && cell.total_usd > 0.19 {
+        let settled = {
+            let cell = shared.cost_for_test().lock().unwrap();
+            cell.unpriced == 1 && cell.total_usd > 0.19
+        };
+        if settled {
             break;
         }
-        drop(cell);
         tokio::time::sleep(Duration::from_secs(60)).await;
     }
 

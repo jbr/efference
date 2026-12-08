@@ -127,7 +127,9 @@ fn permanent_classification() {
     assert!(status(400).is_permanent());
     assert!(status(404).is_permanent());
     assert!(status(422).is_permanent());
-    assert!(status(401).is_permanent());
+    // A rejected credential can be replaced under a running host (`AuthValue`).
+    assert!(!status(401).is_permanent());
+    assert!(!status(403).is_permanent());
     assert!(!status(408).is_permanent());
     assert!(!status(429).is_permanent());
     assert!(!status(500).is_permanent());

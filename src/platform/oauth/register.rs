@@ -204,22 +204,57 @@ pub fn describe_refusal(status: u16, location: Option<&str>, body: &str) -> Stri
 }
 
 /// Render an OAuth error body (RFC 6749 §5.2 / RFC 7591 §3.2.2) as a sentence,
-/// falling back to the raw body when it is not one.
+/// falling back to the raw body when it is not one. An `error` object
+/// (`{"error": {"code", "message"}}`, which `auth.openai.com` answers a refused
+/// refresh with) renders the same way, from its code and message.
 pub fn describe_error(body: &str) -> String {
-    #[derive(Deserialize)]
-    struct OauthError {
-        error: String,
-        error_description: Option<String>,
-    }
     match serde_json::from_str::<OauthError>(body) {
         Ok(OauthError {
-            error,
+            error: ErrorField::Code(error),
             error_description: Some(description),
         }) => format!("{error} ({description})"),
-        Ok(OauthError { error, .. }) => error,
+        Ok(OauthError {
+            error: ErrorField::Code(error),
+            ..
+        }) => error,
+        Ok(OauthError {
+            error: ErrorField::Object { code, message },
+            ..
+        }) => match (code, message) {
+            (Some(code), Some(message)) => format!("{code} ({message})"),
+            (Some(text), None) | (None, Some(text)) => text,
+            (None, None) => body.to_string(),
+        },
         Err(_) if body.trim().is_empty() => "no response body".to_string(),
         Err(_) => body.to_string(),
     }
+}
+
+/// The error code an OAuth error body names: the `error` string, or the `code` of
+/// an `error` object. `None` for a body that is neither.
+pub fn error_code(body: &str) -> Option<String> {
+    match serde_json::from_str::<OauthError>(body).ok()?.error {
+        ErrorField::Code(code) => Some(code),
+        ErrorField::Object { code, .. } => code,
+    }
+}
+
+/// The shape of an OAuth error body, read by [`describe_error`] and [`error_code`].
+#[derive(Deserialize)]
+struct OauthError {
+    error: ErrorField,
+    error_description: Option<String>,
+}
+
+/// `error` as RFC 6749 spells it, a code string, or as an object carrying one.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ErrorField {
+    Code(String),
+    Object {
+        code: Option<String>,
+        message: Option<String>,
+    },
 }
 
 #[cfg(test)]

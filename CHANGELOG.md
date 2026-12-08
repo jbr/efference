@@ -50,6 +50,7 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Fixed
 
+- When OpenAI ends a ChatGPT sign-in, the host stops sending on that connection and reports that it needs login, instead of retrying every five minutes; signing in again with `efference setup` repairs a running host within a minute, and a host starts with no sign-in stored. A rate limit at renewal no longer counts as an ended sign-in, and a sign-in as another ChatGPT account sends that account.
 - The daemon no longer warns or logs errors for routine request attempts that recover through a forced-tool-choice fallback. Unpriced generation lookup details are available at debug level; terminal failures and cost estimates still report as before.
 - Generation-cost lookups use the connection that made the request. Session totals include billed costs from supported connections, and connections without per-request accounting no longer add to the unpriced count.
 

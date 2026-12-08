@@ -227,8 +227,7 @@ async fn a_codex_request_carries_its_headers_and_no_anthropic_version() {
     let upstream = ScriptedUpstream::answering([Canned::stream(COMPLETED).without_content_type()]);
     let endpoint = upstream
         .endpoint(Provider::OpenAICodex, CODEX)
-        .with_auth_value("Bearer tok".into())
-        .with_extra_headers(vec![("ChatGPT-Account-ID".into(), "acct-1".into())]);
+        .with_auth_value(AuthValue::fixed("Bearer tok".into(), Some("acct-1".into())));
     let client = Client::new(endpoint, "gpt-5.6-luna", "sys");
     client
         .complete(&[], &[], ToolChoice::auto(), |_| {})

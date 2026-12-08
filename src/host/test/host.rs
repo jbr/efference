@@ -19,6 +19,7 @@ mod discovery;
 mod files;
 mod island;
 mod model_resource;
+mod needs_login;
 mod observations;
 mod pinning;
 mod preview;

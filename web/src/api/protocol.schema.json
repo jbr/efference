@@ -1691,6 +1691,17 @@
         "name": {
           "type": "string"
         },
+        "needs_login": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LoginNeeded"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present while the connection needs login (docs/transport.md): nothing is\nsent on it, and creating a session on it is refused, until a login is\nstored."
+        },
         "provider": {
           "$ref": "#/definitions/Provider"
         }
@@ -1699,6 +1710,24 @@
         "name",
         "provider",
         "available"
+      ],
+      "type": "object"
+    },
+    "ConnectionNeedsLogin": {
+      "description": "One connection of the `needs_login` topic: a connection a role of this session uses\nwhose login was refused, or which has none stored (docs/transport.md). Nothing is sent\non it until a login is stored. Host state: the same connection reads the same on every\nsession using it.",
+      "properties": {
+        "connection": {
+          "description": "The connection, as the host's configuration names it.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "The issuer's words, or that no login is stored, with the remedy.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection",
+        "reason"
       ],
       "type": "object"
     },
@@ -2772,7 +2801,7 @@
           "$ref": "#/definitions/ErrorCode"
         },
         "detail": {
-          "description": "Machine-readable context for codes that carry corrective state — the current\npending gate on a [`ErrorCode::GateMoved`]. Omitted entirely when there is none.",
+          "description": "Machine-readable context for codes that have corrective state — the current\npending gate on a [`ErrorCode::GateMoved`]. Omitted entirely when there is none.",
           "tsType": "unknown"
         },
         "message": {
@@ -2826,12 +2855,17 @@
         },
         {
           "const": "state_mismatch",
-          "description": "The addressed thing exists, but not in the state this request describes:\n`PATCH /sessions/:id {\"state\": \"active\"}` naming a session this host is\nalready running under a different working root (docs/control-api.md). 409.\nA `404` would tell the client the session is gone and a `400` that it sent\nsomething malformed; this one tells it to read where the session actually\nis. A session already running under the root the request *names* is not this\n— that is the state it asked for, and it answers 200.",
+          "description": "The addressed thing exists, but not in the state this request describes:\n`PATCH /sessions/:id {\"state\": \"active\"}` naming a session this host is\nalready running under a different working root (docs/control-api.md). 409.\nA `404` would mean the session is gone and a `400` that the client sent\nsomething malformed; with this one the client reads where the session actually\nis. A session already running under the root the request *names* is not this\n— that is the state it asked for, and it answers 200.",
           "type": "string"
         },
         {
           "const": "starting",
           "description": "The session is still being prepared (docs/control-api.md): its env hook and MCP\nmounts are running, so only `/state`, `/events`, and a turn are served. 409. A\nclient acts by waiting for the `starting` topic to clear, not by retrying now.",
+          "type": "string"
+        },
+        {
+          "const": "needs_login",
+          "description": "`POST /sessions` names a role on a connection that needs login\n(docs/transport.md): its login was refused, or none is stored. **409**, with\n`{\"connection\"}` in `detail`. A client acts by offering the login, not by\nretrying.",
           "type": "string"
         },
         {
@@ -3754,6 +3788,19 @@
         "connection",
         "provider",
         "model"
+      ],
+      "type": "object"
+    },
+    "LoginNeeded": {
+      "description": "Why a connection needs login (docs/transport.md).",
+      "properties": {
+        "reason": {
+          "description": "The issuer's words, or that no login is stored, with the remedy.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
       ],
       "type": "object"
     },
@@ -7615,6 +7662,13 @@
           ],
           "description": "`loop_phase`: where the loop is."
         },
+        "needs_login": {
+          "description": "`needs_login`: the connections this session's roles use that need login.",
+          "items": {
+            "$ref": "#/definitions/ConnectionNeedsLogin"
+          },
+          "type": "array"
+        },
         "newer_version": {
           "anyOf": [
             {
@@ -7811,7 +7865,8 @@
         "current_operations",
         "starting",
         "status",
-        "newer_version"
+        "newer_version",
+        "needs_login"
       ],
       "type": "object"
     },

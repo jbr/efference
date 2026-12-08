@@ -2,7 +2,9 @@
 //! side of it, [`Host::create`], is `host/create.rs`.
 
 use super::*;
+use crate::host::CreateRefusal;
 use crate::protocol::sessions::{CreateSession, CreatedSession};
+use crate::routes::errors::ErrorBody;
 
 /// `POST /sessions`: reserve a session from the body and prepare it in the
 /// background. Mounted on every host listener, so a network caller reaches this too.
@@ -37,6 +39,16 @@ pub(crate) async fn create_session(mut conn: Conn) -> Conn {
                 id: starting.id().to_string(),
             },
         ),
-        Err(reason) => fail(conn, ErrorCode::BadRequest, reason),
+        // A role on a connection that needs login: the client can offer the login
+        // from this (docs/transport.md).
+        Err(CreateRefusal {
+            message,
+            needs_login: Some(connection),
+        }) => errors::respond(
+            conn,
+            &ErrorBody::new(ErrorCode::NeedsLogin, message)
+                .with_detail(serde_json::json!({ "connection": connection })),
+        ),
+        Err(refusal) => fail(conn, ErrorCode::BadRequest, refusal.message),
     }
 }

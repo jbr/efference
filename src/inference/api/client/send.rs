@@ -333,8 +333,15 @@ impl Client {
             // already have been repaired by another session (`AuthValue`).
             // `current` renews a value near its stated expiry before it is
             // sent, so an OAuth grant is refreshed here rather than on a 401.
-            let sent_auth = self.endpoint.auth_value.current().await;
-            let conn = self.post();
+            // A connection that needs login sends nothing (docs/transport.md).
+            let auth = self
+                .endpoint
+                .auth_value
+                .current()
+                .await
+                .map_err(|needs| -> Error { Box::new(needs) })?;
+            let sent_auth = auth.value.clone();
+            let conn = self.post(auth);
             if let Some(trace) = open.trace
                 && !*sent_reported
             {
@@ -377,7 +384,9 @@ impl Client {
             // carries the new token. An expired token, a revoked or
             // replaced key, and a rejection naming nothing known all read
             // the source once; a source that still holds the dead value
-            // costs that one read.
+            // costs that one read. A login source refreshes on this read
+            // whatever the token's expiry, and an issuer that refuses the
+            // refresh leaves the connection needing login.
             if !reloaded_auth
                 && self.endpoint.sends_credential()
                 && matches!(status, Some(Status::Unauthorized | Status::Forbidden))
@@ -393,6 +402,7 @@ impl Client {
                         );
                         continue;
                     }
+                    Reloaded::NeedsLogin(needs) => return Err(Box::new(needs)),
                     // Every other outcome leaves the same value on the
                     // wire, so the retry would fail identically. The
                     // reason joins the error the caller stalls with.

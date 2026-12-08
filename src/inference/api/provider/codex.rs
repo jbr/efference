@@ -279,14 +279,11 @@ fn cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Cached
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
-/// What identifies one connection's catalog: everything but the secret.
+/// What identifies one connection's catalog: everything but the secret. The
+/// account is read from the credential's cell, which a new login can move.
 fn cache_key(endpoint: &Endpoint) -> String {
-    let account = endpoint
-        .extra_headers
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case("ChatGPT-Account-ID"))
-        .map_or_default(|(_, value)| value.as_str());
-    cache_key_parts(endpoint.provider, endpoint.base.as_deref(), account)
+    let account = endpoint.auth_value.account().unwrap_or_default();
+    cache_key_parts(endpoint.provider, endpoint.base.as_deref(), &account)
 }
 
 fn cache_key_parts(provider: Provider, base: Option<&str>, account: &str) -> String {

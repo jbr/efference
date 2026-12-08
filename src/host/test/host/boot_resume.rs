@@ -49,7 +49,7 @@ fn answered_turn(log: &mut Log) {
 /// entry is in the recovered log, but the wire is byte-equal to the projection of the
 /// same log with every `Resumed` entry removed, and carries no notice text anywhere
 /// (docs/resumption.md).
-fn assert_reopen_notice_unprojected(session: &crate::session::Session) {
+fn assert_reopen_notice_unprojected(session: &Session) {
     let entries = session.snapshot();
     assert!(
         entries

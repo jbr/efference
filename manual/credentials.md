@@ -26,6 +26,13 @@ through the browser and keep the sign-in in the keychain, or reuse the Codex CLI
 sign-in.
 <!-- src: src/setup/flow/chatgpt.rs::chatgpt_source, oauth_source, codex_cache_source -->
 
+When OpenAI ends a ChatGPT sign-in that setup stored, the connection needs a new sign-in.
+Until it has one, the host sends nothing on it, the sessions that use it say so, and a new
+session on it is refused. Sign in again with `efference setup`: a host that is already
+running picks up the new sign-in within a minute. A host also starts when no sign-in is
+stored yet, with the connection in the same state.
+<!-- src: src/inference/chatgpt.rs::refresh (refused vs temporary); src/inference/api/auth_value/login.rs (needs-login state, the minute's read); src/inference/credential.rs::chatgpt_login (no grant stored); src/routes/host_http/create.rs (409 needs_login) -->
+
 Run `efference setup` again at any time to change a connection: replace its key, move an
 environment-variable key into the keychain, or take a key out of the keychain.
 <!-- src: src/setup/manage.rs::run; src/setup/manage/credential.rs::edit_connection -->
