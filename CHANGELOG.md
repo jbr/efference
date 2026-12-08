@@ -4,95 +4,187 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ## [Unreleased]
 
+## [2026.12.0] - 2026-12-08
+
+This release spans four areas: multi-agent and MCP coordination, richer reading in
+the web client, smoother setup and login, and reliability and security fixes across
+permissions, language servers, and large tool outputs.
+
+Agents and connected MCP clients can now coordinate in shared project chat rooms and
+exchange direct messages by readable handle, with Claude Code Monitor support and
+paged transcript reads. In the web client, prose renders KaTeX math, relative
+Markdown file links open directly in the Files viewer at cited lines, and hovering a
+running task previews its recent output. Day-to-day setup is lighter too: new-session
+forms suggest models from past launches, `efference connection <name> login` signs
+ChatGPT connections in through the running host and automatically resumes waiting
+sessions, and `efference setup` can now configure the web listener or a local file
+credential store for headless Linux. Rounding out the release are saved previews for
+large tool outputs, unified file and `efference://` resource tools, stricter
+permission and secret handling, language-server and shutdown fixes, OpenCode Go
+support, and provider default sampling (removing the `temperature` launch option).
+
 ### Added
 
-- `efference connection <name> login` signs a ChatGPT connection in through the running host: it prints a page and a short code, opens the page, and waits while you enter the code there, from any device. The connection needs no browser on the host's machine, a waiting session continues once the sign-in is stored, and running it on a working connection switches account. A connection that needs login now names this command instead of `efference setup`.
-- On a Linux machine with no Secret Service, `efference setup` can keep keys and sign-ins in a local owner-only file (`[secrets] store = "file"`). It is opt-in, and the contents are obfuscated, not encrypted.
-- `efference setup` can turn on the web client: choose "Web listener" to serve it on this machine's loopback address, or over HTTPS with a certificate you already have, without editing `[host]` by hand.
-- `agents__archive` reports whether the agent’s worktree was removed, kept, already absent, or could not be cleaned up. When a checkout was present, the result includes its path and, where applicable, why it was kept or what failed.
-- Top-level `efference --help`, setup's closing message, a new user config's header, and the error for an unknown config key link to the manual at efference.net.
-- `efference control create`, `agents__create` and the MCP `create` tool can choose result triage for the new session: `--triage-shared` runs it on the main model's client, and `--triage-model <connection>/<model>` names a separate triage model.
-- A tool result over 8 KiB is now kept as a preview: its first and last lines stay in the session transcript, and the whole output is saved as a file beside the log, named in the entry so the agent can read it back with the ordinary tools. The agent is told wherever the result appears that it saw a preview and where the rest is, or why nothing was saved. Past 2 MiB the saved file holds the head of the output, with the entry counting what no file holds. Results below the trigger are unchanged, as are the two results that must arrive whole: a reply carrying attached references, which stays under the single-result cap instead, and a result containing a retry token.
-- Agents and connected MCP clients can coordinate in chat rooms. Sessions and mounts in the same registered project share a default room across worktrees. Claude Code can follow room activity with Monitor.
-- Agents can send direct messages to connected MCP clients using the readable handles shown in chat rooms, such as `claude-code/busy-harbor`. Mounts can read them with `wait` or follow direct messages and joined-room activity together in Claude Code Monitor.
-- Hover or focus a running-task shortcut in the web client to preview its command and recent output without opening the inspector.
-- Relative Markdown links in the web client, such as `[notes](docs/notes.md)` in a reply, open the file in the Files viewer. Each file has an address, `/sessions/<id>/tree/<path>`, so opening a link in a new tab or copying it works. Links to other sites open in a new tab. Hovering a link shows where it goes: a file's path, or the address of an outside link.
-- A web file link can name a line (`#L42`) or an inclusive range (`#L42-L48`): the Files viewer highlights and scrolls to it, and the address keeps the fragment, so a new tab, a copied link, or a reload lands on the same target. A Markdown file opens in source mode for a valid target, so a blank or frontmatter line highlights exactly. A target outside the file, a reversed range, or an unrecognized fragment opens the file with no highlight.
-- The web client renders math in prose with KaTeX: `$…$` and `` $`…`$ `` inline, `$$…$$` and `math` fences for display. Prices and shell text such as `$4 or $10` and `$HOME/$USER` stay as written, `\$` is a literal dollar, KaTeX loads only when a formula appears, and invalid TeX shows its source.
-- OpenCode Go can be configured as a custom Chat Completions connection with a stable session header and advertised model limits.
-- A delegate’s turn-done notice reminds the supervisor to archive it when no further work is needed.
-- `efference licenses` prints the licence notices for the third-party software built into efference: Rust crates, the web client's packages, grammars and fonts, and the built-in artifact libraries, themes and syntax definitions. Each release archive includes them as `THIRD-PARTY-LICENSES.txt`, and the web client's app settings link to the same text at `/licenses`.
-- The web and terminal new-session forms suggest models based on successful past launches, including delegates. Spotter and triage suggestions take the selected main model into account, and starting a session uses the choices shown in the form.
+- **Chat rooms and MCP direct messages:** Agents and connected MCP clients can
+  coordinate in ephemeral chat rooms, with sessions and mounts in the same registered
+  project sharing a default room across worktrees. Agents can also send direct
+  messages to connected MCP clients using the readable handles shown in rooms (such
+  as `claude-code/busy-harbor`), and Claude Code mounts can follow direct messages
+  and joined-room activity together with Monitor.
+- **In-host ChatGPT login:** `efference connection <name> login` signs a ChatGPT
+  connection in through the running host using a device code you can enter from any
+  device, with no browser required on the host machine. Running it on a working
+  connection switches accounts, and sessions waiting on an expired sign-in resume
+  automatically once the new sign-in is stored.
+- **Learned model defaults:** The web and terminal new-session forms now suggest
+  models based on successful past launches (including delegates), taking the selected
+  main model into account for spotter and triage suggestions.
+- **Clickable file links with line highlights in the web client:** Relative Markdown
+  links in replies (such as `[notes](docs/notes.md)`) open directly in the Files
+  viewer at `/sessions/<id>/tree/<path>`, with link-target tooltips on hover and
+  external links opening in a new tab. Line and range fragments (`#L42`, `#L42-L48`)
+  highlight and scroll to the target — opening Markdown files in source mode — and
+  stay intact across reloads and copied links.
+- **Math rendering in the web client:** Prose renders TeX math with KaTeX (`$…$` and
+  `` $`…`$ `` inline; `$$…$$` and `math` fences for display), leaving prices and shell
+  variables untouched, treating `\$` as a literal dollar, loading KaTeX on demand, and
+  falling back to source on invalid TeX.
+- **Running-task previews in the web client:** Hover or focus a running-task shortcut
+  in the footer to preview its command and recent output without opening the
+  inspector.
+- **Web listener and headless Linux storage in `efference setup`:** Choose "Web
+  listener" in `efference setup` to enable the web client on loopback or over HTTPS
+  with an existing certificate without hand-editing `[host]`. On Linux machines
+  without Secret Service, setup can store credentials in an opt-in, owner-only local
+  file (`[secrets] store = "file"`, obfuscated rather than encrypted).
+- **Per-session triage selection:** `efference control create`, `agents__create`, and
+  the MCP `create` tool now accept options to configure result triage for a new
+  session: `--triage-shared` runs triage on the main model's client, and
+  `--triage-model <connection>/<model>` names a separate triage model.
+- **Worktree reporting on archive:** `agents__archive` now reports whether the
+  agent's worktree was removed, kept, already absent, or could not be cleaned up,
+  including its path and reason when applicable.
+- **OpenCode Go support:** OpenCode Go can be configured as a custom Chat Completions
+  connection with a stable session header and advertised model limits.
+- **Third-party license notices:** `efference licenses` prints notices for built-in
+  Rust crates, web packages, grammars, fonts, themes, and bundled artifact libraries.
+  Release archives include `THIRD-PARTY-LICENSES.txt`, and the web client's app
+  settings link to `/licenses`.
 
 ### Changed
 
-- Restarting the host or reopening an archived session no longer sends a resumption notice to the model. The notice remains in the operator transcript, and recovery is unchanged.
-- **Resources and files in one `read`:** A `read` can name `efference://` resources and
-  files together. Each is answered in its own frame, and a resource takes the same line
-  ranges and `max_length` a file does. Before, a mixed call was refused whole.
-- **Resources can be listed and searched:** `list` and `search` accept `efference://`
-  paths. `list efference://guide/` shows each guide with its one-line description, and
-  `search` matches guide text, alone or beside files.
-- New sessions use the provider default sampling. The temperature control is gone from the TUI and web launch forms, `--temperature` is gone from the CLI launch options, and `temperature` is gone from the `agents__create` tool and the session-creation API. A script or client that still sends a non-null value is refused before launch with a message to remove it; omitting the field, or sending null, is unchanged. A session recorded with a temperature before this change keeps it when resumed on a model that accepts one, and the stored setting is not rewritten.
-- New sessions prompt agents to use LaTeX math and relative Markdown file links in replies, and `@agent-name` and `#room-name` when referring to agents and rooms.
-- New sessions with both built-in symbol lookup tools prompt agents to start known-symbol lookups with the language server. Resumed sessions keep their original preamble.
-- `efference setup` asks its questions with the same terminal prompts as the new-session picker, so Ctrl-N/Ctrl-P, the line-editing keys and your TUI theme work the same in both.
-- A running session picks up edits to `spotter-notes` in its config file for the spotter's next decision, including removing notes and clearing the list.
-- The permission spotter is shown your `[commands]` rules when it judges a shell call. It holds a call that runs a command a `deny` rule covers unless you or a supervising agent asked for that action, and a `clear` rule counts only for the command it matches.
-- The `write` tool accepts `content` as another spelling of `contents`, so a model that uses it no longer has to send the file again.
-- `search` treats a pattern that is not valid regex, such as `fn new(`, as literal text instead of rejecting the request, and says which patterns it searched that way.
-- Reading an agent's transcript now returns a page of at most 40 conversation lines or 4 KiB. The first read is the newest page; each later read continues where the last page stopped, so catching up on a busy agent arrives a page at a time. A page that ends inside a batch of parallel calls continues at the next call, and a message too large for a page is excerpted with the `seq` that opens it in full. Call lines show what the agent saw of a result rather than its total length. Peeking at the newest lines with `tail`, or jumping ahead with `since`, leaves your place for the next read.
-- `efference check` now notes when command or path rules are configured but the corresponding shell or file tools are disabled.
-- Process output reads now default to a short page, with a cursor for earlier retained output and an option for larger pages.
-- Failed model metadata lookups now point to `efference://models` for checking model IDs, without hiding the provider error.
-- The direct Anthropic connection uses API version `2026-10-21`. That version refuses sampling parameters, so a temperature recorded on an older session is not sent when that session resumes on the direct connection, and the model samples at its default. OpenRouter and custom Messages endpoints are unchanged.
-- The jev permission spotter counts more shell commands as reaching outside your path grants: paths inside loops, `if`/`case` blocks, subshells, functions and `$(…)`; `$HOME` written in quotes or braces; every path in a long command; and commands it cannot parse. A write into a read-only grant, by shell redirection or by `write`/`edit`, also counts as outside. A held call outside your grants is cleared only when you or a supervising agent asked for it.
-- The DarkNeon terminal theme is no longer built in.
+- **Provider default sampling (`temperature` removed):** New sessions now use the
+  provider's default sampling. The `temperature` option is removed from the TUI and
+  web launch forms, CLI launch flags (`--temperature`), `agents__create`, and the
+  session-creation API; scripts or clients that still send a non-null `temperature`
+  are refused before launch with a message to remove it (omitting the field or sending
+  `null` continues to work). Resumed sessions keep their previously recorded
+  temperature where accepted, except on direct Anthropic connections, which now use
+  API version `2026-10-21` and sample at the default. OpenRouter and custom Messages
+  endpoints are unchanged.
+- **Saved previews for large tool outputs:** Tool results over 8 KiB are now kept in
+  the transcript as a head-and-tail preview, with the full output saved to a file
+  beside the log (up to 2 MiB) so agents can read specific sections back with ordinary
+  file tools. Results that must arrive whole — replies with attached references and
+  results carrying a retry token — are unchanged.
+- **Unified file and `efference://` resource tools:** `read` now accepts
+  `efference://` resources and files in the same call, supporting the same line ranges
+  and `max_length` on resources. `list` and `search` also accept `efference://` paths,
+  allowing agents to list `efference://guide/` with descriptions or search guide text
+  alongside project files.
+- **Paged agent transcript and process output reads:** Reading an agent's transcript
+  now returns pages of at most 40 conversation lines or 4 KiB — starting at the newest
+  page and continuing from where the previous read stopped (including across
+  parallel-call boundaries), while `tail` and `since` leave your place intact. Process
+  output reads likewise default to a short page with a cursor for earlier output and
+  an option for larger pages.
+- **Tighter, live-reloaded permission review:** The permission spotter now receives
+  your `[commands]` rules (holding `deny`-covered commands unless you or a supervising
+  agent asked for them, and scoping `clear` to the matched command) and picks up live
+  edits to `spotter-notes` on its next decision without restarting the session. The
+  `jev` spotter inspects more shell constructs (loops, `if`/`case` blocks, subshells,
+  functions, `$(…)`, quoted or braced `$HOME`, long commands, and unparseable
+  commands) as well as writes into read-only grants. `lsp__definition` and
+  `lsp__references` now clear without review only when starting inside readable
+  grants, and the spotter reviews language-server queries whose `workspace` is outside
+  your grants.
+- **More forgiving file tools:** `write` accepts `content` as an alias for `contents`,
+  and `search` falls back to literal text when given a pattern that is not valid
+  regex, reporting which patterns were matched literally.
+- **Quieter session resumptions:** Restarting the host or reopening an archived
+  session no longer sends a resumption notice to the model; the notice remains in the
+  operator transcript.
+- **And more:** `efference setup` uses the same inline terminal prompts, key bindings,
+  and TUI theme as the new-session picker; `efference check` warns when command or
+  path rules are configured for disabled tools; `--help`, setup, fresh user configs,
+  and unknown-key errors link to the manual at efference.net; and the `DarkNeon`
+  terminal theme is no longer built in.
 
 ### Fixed
 
-- When OpenAI ends a ChatGPT sign-in, the host stops sending on that connection and reports that it needs login, instead of retrying every five minutes; signing in again with `efference setup` repairs a running host within a minute, and a host starts with no sign-in stored. A rate limit at renewal no longer counts as an ended sign-in, and a sign-in as another ChatGPT account sends that account.
-- A session whose ChatGPT sign-in has ended now waits for a new sign-in and carries on by itself, rather than stopping until it is continued: its turn, result triage and permission spotter resume once you sign in again, and a session that could not reopen at host start for that reason reopens then. Meanwhile it shows "waiting for login on `<connection>`"; an interrupt ends the wait.
-- The daemon no longer warns or logs errors for routine request attempts that recover through a forced-tool-choice fallback. Unpriced generation lookup details are available at debug level; terminal failures and cost estimates still report as before.
-- Generation-cost lookups use the connection that made the request. Session totals include billed costs from supported connections, and connections without per-request accounting no longer add to the unpriced count.
-
-- An MCP mount that survives a host restart can message an agent on its first send, without making a room call first: the mount registers on demand. If the restarted host refuses the mount's old identity before delivery, the mount renews once and resends; a send that fails without a definite answer is not retried.
-- Language servers start in the environment of the session that first uses a project, the same one its shell commands get, instead of the host's. A host started by launchd or from another shell no longer fails to find them on `PATH`.
-- Result triage accepts a verdict that lists its results without their labels when the count leaves no doubt which is which, and a triage of several results names the call each one came from. `retain` and `triage` are now first in the tool list, where models in long sessions find them more reliably.
-- The web listener binds the address its `bind` name resolved to when it was checked, so a DNS change at launch cannot move a plain-HTTP listener off loopback.
-- A TLS certificate or key the host cannot use (malformed, or a key that does not match the certificate) is refused by `efference setup`, and the host reports it as an error naming the file instead of crashing at launch.
-- `public-url` must be a plain origin: a missing host, an invalid port, a user, a path, a query or a fragment is refused.
-- A plaintext web listener refuses a `public-url` that names a non-loopback host over `http`, so an explicit remote `http://` URL now prevents the listener from starting. Configure HTTPS at the proxy in front of the listener and set the `https` public URL it serves; `http` remains accepted for `localhost` and loopback addresses.
-- The local file credential store flushes its directories before a save or removal reports success, and reports a failed flush. If you cancel `efference setup` after it saved or removed credentials, its message lists them instead of saying nothing was written.
-- The permission spotter holds a language-server query whose `workspace` is outside your grants unless you or a supervising agent asked for it, and a query whose input is not a JSON object is no longer cleared without review.
-- An edit to a session's config file takes effect all at once, so no permission decision is checked against only part of it.
-- The terminal interface's theme picker saves the theme you choose with Enter to `[tui] theme` in your user config, keeping its comments and other settings, and says so only once the file is written; Esc still writes nothing.
-- `lsp__definition` and `lsp__references` clear without review only when the place they start from (the working directory, or the `workspace` and `path` the call names) is readable under your grants; other starts go to review. Their results are not filtered, and `lsp__rename` is unchanged.
-- Third-party notices now include the dependencies bundled inside the built-in chart and diagram libraries. The scripts served to browsers point to `/licenses`.
-- An environment hook that prints shell startup chatter into a variable name now fails with a diagnostic instead of silently importing the wrong name.
-- rust-analyzer no longer runs at full CPU for tens of minutes in a project with a pnpm `node_modules` or session worktrees, printing `unable to start FSEvent stream`. The language servers now leave out directories that git ignores, hidden directories and efference's session directories.
-- Language servers' own log lines no longer appear in the host's log by default; `RUST_LOG=efference::tools::lsp=trace` shows them.
-- Stopping the host with Ctrl-C, pressed once or twice, or by closing its terminal no longer leaves language servers such as rust-analyzer running after it exits; they stop as soon as the shutdown begins, within a couple of seconds.
-- A second shutdown signal now kills every child process group the host owns — running and background bash commands and stdio MCP servers, not only language servers — within one shared two-second window, then exits with status 1.
-- The web transcript’s floating latest button now uses the same typeface as its prose.
-
-- The web component gallery no longer scrolls sideways as a page on narrow screens.
-
-- The installed iOS web app requests a reconnect before attempting to focus the session window when you tap a notification.
-- The web transcript clears completed thinking and command previews when it catches up after a reconnect.
-- Floating permission controls no longer overlap a visible inline command card while scrolling.
-- The web transcript shows notices when a session is archived or a provider refuses images, instead of showing raw JSON.
-- Session references stay clickable while a sent message is queued, and show a single `@` in completion and the transcript.
-- A finished session releases its log lock immediately, even if a spawned child still holds an inherited file descriptor.
-- Archiving or shutting down a session while a foreground command is running no longer hangs: the command is killed and the session ends.
-- A `cmd` or `op://` entry in `[env]` can no longer hang session creation, resume or a config edit when a process it starts keeps its output open. The 120-second limit now covers the output as well as the command, and the error names the cause; a background process with its output redirected keeps running.
-- A secret printed by a running background process is masked in what triage is shown, as it already was in the session log.
-- A secret in a stdio MCP server's `env` table is masked in the session log when its name matches a mask rule such as `*_TOKEN`, as the same value under `[env]` already was.
-- macOS builds from source, which store secrets through the `security` tool, refuse a secret containing a line break or one too long for a single `security` command line, with an explanation, instead of storing it cut short.
-- A spotter on OpenRouter is charged in full in the session's cost: each spot's cost used to cover only one of its two requests, and the cost OpenRouter reports with each response was ignored.
-- OAuth sign-in and token refresh no longer follow a redirect on the requests that carry the authorization code, refresh token or client registration; a redirect there is reported with its status and target. Metadata discovery still follows redirects, and refuses one that ends on plain `http` at a host other than this machine.
-- Source builds include the default TUI theme even when the optional theme submodules are not initialized.
-- Ordinary messages from connected MCP clients reach sessions waiting on a question as inbox notes, without answering the question. The tool instructions now name the `text` argument.
+- **ChatGPT sign-in, providers, and cost accounting:**
+  - When OpenAI ends a ChatGPT sign-in, the host stops retrying every five minutes,
+    marks the connection as needing login, and holds affected sessions ("waiting for
+    login on `<connection>`") until you sign in again — including sessions that could
+    not reopen at host start. Rate limits at renewal no longer end a sign-in,
+    switching accounts uses the new account, and the host can start with no sign-in
+    stored.
+  - Generation-cost lookups use the issuing connection, OpenRouter permission-spotter
+    costs include both requests and reported inline costs, and connections without
+    per-request accounting no longer inflate the unpriced count.
+  - Routine request attempts that recover through a forced-tool-choice fallback no
+    longer log warnings or errors in the daemon log.
+- **Language servers:**
+  - Language servers now start in the environment of the session that first uses a
+    project rather than the host's, fixing `PATH` lookup failures when the host runs
+    under `launchd` or a different shell.
+  - Language servers exclude gitignored directories, hidden directories, and efference
+    session directories, preventing `rust-analyzer` from burning CPU or failing on
+    `node_modules` and session worktrees.
+  - Language-server stderr no longer appears in the host log by default, and language
+    servers stop cleanly when the host exits.
+- **Security, web listener, and secret handling:**
+  - Secrets printed by running background processes are now masked before triage sees
+    them, and secrets in stdio MCP server `env` tables are masked in the session log
+    when their names match mask rules such as `*_TOKEN`.
+  - OAuth sign-in and token refresh no longer follow redirects on requests carrying
+    authorization codes, refresh tokens, or client registrations; metadata discovery
+    refuses redirects that end on remote plain `http`.
+  - The web listener binds the resolved address checked at startup (preventing DNS
+    changes from moving a plaintext listener off loopback), validates `public-url` as
+    a plain origin, refuses non-loopback `http://` `public-url` values on a plaintext
+    listener, and validates TLS certificate/key pairs in `efference setup` and at host
+    startup instead of crashing on launch.
+- **Host, process, and session reliability:**
+  - Archiving or shutting down a session while a foreground command is running now
+    kills the command instead of hanging.
+  - A second shutdown signal kills all child process groups owned by the host
+    (foreground and background commands, stdio MCP servers, and language servers)
+    within a two-second window before exiting.
+  - `[env]` `cmd` and `op://` entries enforce their 120-second timeout even when a
+    spawned process keeps its output open, and fail with a diagnostic when shell
+    startup chatter corrupts a variable name.
+  - Finished sessions release their log lock immediately, even if a spawned child
+    still holds an inherited file descriptor.
+  - Improved result-triage reliability in long sessions and multi-result batches by
+    accepting unambiguous unlabelled verdicts, naming each result's call, and placing
+    triage tools first.
+- **Multi-agent and MCP mounts:**
+  - An MCP mount that survives a host restart registers on demand on its first send
+    and renews its identity once if refused, without requiring a room call first.
+  - Ordinary messages from connected MCP clients arrive as inbox notes when a session
+    is waiting on a question, without answering the question.
+- **Web client and TUI:**
+  - The TUI theme picker saves the theme confirmed with `Enter` to `[tui] theme` in
+    your user config, preserving comments and other settings.
+  - Cancelling `efference setup` after credentials were already saved or removed now
+    lists those changes instead of saying nothing was written.
+  - In the installed iOS web app, tapping a notification requests a reconnect before
+    focusing the session window.
+  - Web transcripts clear completed thinking and command previews on reconnect
+    catch-up, keep floating permission controls clear of visible inline command cards
+    while scrolling, render archive and image-refusal notices instead of raw JSON, and
+    keep queued `@session` references clickable with a single `@`.
 
 ## [2026.11.0] - 2026-11-25
 
