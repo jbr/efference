@@ -21,7 +21,7 @@ operation is best-effort; with no database path the catalog is held in memory on
 
 ## Age and refresh
 
-`CATALOG_TTL` is 24 hours, a constant. A read serves the stored copy with its age. A
+`CATALOG_TTL` is 12 hours, a constant. A read serves the stored copy with its age. A
 connection with no copy, or a copy past the TTL, is refreshed in the background; one
 refresh per connection is in flight at a time, and a caller that needs the answer awaits
 the same read instead of starting another. A read that fails keeps the old copy and

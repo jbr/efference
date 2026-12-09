@@ -129,7 +129,7 @@ through a proxy blocks it.
 | --- | --- | --- |
 | Each connection's model endpoint | Every model request: the agent's turns, and the triage, permission-check, titling, summarizing, and cache-keepalive requests made on that connection | Carries the conversation and tool results |
 | Each connection's model details | Session start and resume, and setup | Carries the connection's key |
-| Each connection's model list | When a model picker opens and the stored list is more than a day old; setup | Carries the connection's key |
+| Each connection's model list | When a model picker opens and the stored list is more than 12 hours old; setup | Carries the connection's key |
 | `chatgpt.com/backend-api/codex/models` | Session start on an OpenAI platform connection | Reads model details; sends the platform key |
 | `openrouter.ai/api/v1/generation` | After a request on an OpenRouter connection (main, spotter, or separate triage), when the response did not include its cost | Reads what the request cost |
 | `auth.openai.com` | Signing in to a ChatGPT subscription in setup, and renewing that sign-in while the host runs | Not used when the connection reuses the Codex CLI's sign-in |

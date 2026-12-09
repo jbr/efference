@@ -117,8 +117,9 @@ support, and provider default sampling (removing the `temperature` launch option
 - **And more:** `efference setup` uses the same inline terminal prompts, key bindings,
   and TUI theme as the new-session picker; `efference check` warns when command or
   path rules are configured for disabled tools; `--help`, setup, fresh user configs,
-  and unknown-key errors link to the manual at efference.net; and the `DarkNeon`
-  terminal theme is no longer built in.
+  and unknown-key errors link to the manual at efference.net; the `DarkNeon`
+  terminal theme is no longer built in; and a connection's model list is re-read after
+  12 hours rather than a day.
 
 ### Fixed
 

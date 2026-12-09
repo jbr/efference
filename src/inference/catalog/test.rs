@@ -18,7 +18,7 @@ fn ids(snapshot: &Snapshot) -> Vec<String> {
         .collect()
 }
 
-const DAY: Duration = CATALOG_TTL;
+const TTL: Duration = CATALOG_TTL;
 
 #[tokio::test]
 async fn a_refresh_stores_rows_and_a_young_copy_is_not_read_again() {
@@ -29,7 +29,7 @@ async fn a_refresh_stores_rows_and_a_young_copy_is_not_read_again() {
         Ok(rows(&["a", "b"]))
     };
     let first = catalog
-        .refresh_with("c", Provider::Anthropic, DAY, read)
+        .refresh_with("c", Provider::Anthropic, TTL, read)
         .await;
     assert_eq!(ids(&first), ["a", "b"]);
     let second = catalog
@@ -52,8 +52,8 @@ async fn concurrent_refreshes_share_one_read() {
         }
     };
     let (one, two) = tokio::join!(
-        catalog.refresh_with("c", Provider::Anthropic, DAY, read),
-        catalog.refresh_with("c", Provider::Anthropic, DAY, read),
+        catalog.refresh_with("c", Provider::Anthropic, TTL, read),
+        catalog.refresh_with("c", Provider::Anthropic, TTL, read),
     );
     assert_eq!(ids(&one), ["a"]);
     assert_eq!(ids(&two), ["a"]);
@@ -64,7 +64,7 @@ async fn concurrent_refreshes_share_one_read() {
 async fn a_failed_read_with_nothing_stored_records_the_error() {
     let catalog = Catalog::new(None);
     let snapshot = catalog
-        .refresh_with("c", Provider::Anthropic, DAY, || async {
+        .refresh_with("c", Provider::Anthropic, TTL, || async {
             Err("GET returned 401".into())
         })
         .await;
@@ -76,7 +76,7 @@ async fn a_failed_read_with_nothing_stored_records_the_error() {
 async fn a_failed_refresh_keeps_the_old_copy_beside_the_error() {
     let dir = dir();
     let path = dir.path().join("state.db");
-    let long_ago = crate::config::history::now() - 3 * DAY.as_secs() as i64;
+    let long_ago = crate::config::history::now() - 3 * TTL.as_secs() as i64;
     store::save(
         &path,
         "c",
@@ -88,13 +88,13 @@ async fn a_failed_refresh_keeps_the_old_copy_beside_the_error() {
     );
     let catalog = Catalog::new(Some(path));
     let snapshot = catalog
-        .refresh_with("c", Provider::Anthropic, DAY, || async {
+        .refresh_with("c", Provider::Anthropic, TTL, || async {
             Err("timed out".into())
         })
         .await;
     assert_eq!(ids(&snapshot), ["old"]);
     assert_eq!(snapshot.failure.as_ref().unwrap().error, "timed out");
-    assert!(snapshot.age.unwrap() >= 3 * DAY.as_secs());
+    assert!(snapshot.age.unwrap() >= 3 * TTL.as_secs());
     let entry = assemble("c", Provider::Anthropic, snapshot, None, &[]);
     assert_eq!(entry.status, Status::Failed);
     assert_eq!(entry.error.as_deref(), Some("timed out"));
@@ -106,7 +106,7 @@ async fn a_stored_copy_survives_a_new_handle() {
     let dir = dir();
     let path = dir.path().join("state.db");
     Catalog::new(Some(path.clone()))
-        .refresh_with("c", Provider::Anthropic, DAY, || async { Ok(rows(&["a"])) })
+        .refresh_with("c", Provider::Anthropic, TTL, || async { Ok(rows(&["a"])) })
         .await;
     let snapshot =
         Catalog::new(Some(path)).snapshot("c", Provider::Anthropic, crate::config::history::now());
@@ -149,10 +149,10 @@ fn status_follows_age_failure_and_availability() {
     let status = |snapshot, unavailable: Option<&str>| {
         assemble("c", Provider::Anthropic, snapshot, unavailable, &[]).status
     };
-    let day = DAY.as_secs();
+    let ttl = TTL.as_secs();
     assert_eq!(status(held(10, None, &["a"]), None), Status::Fresh);
-    assert_eq!(status(held(day, None, &["a"]), None), Status::Stale);
-    assert_eq!(status(held(day, Some("x"), &["a"]), None), Status::Failed);
+    assert_eq!(status(held(ttl, None, &["a"]), None), Status::Stale);
+    assert_eq!(status(held(ttl, Some("x"), &["a"]), None), Status::Failed);
     // A failed extra read inside the TTL leaves the copy fresh and reports why.
     let fresh = assemble(
         "c",
@@ -213,7 +213,7 @@ async fn descriptions_survive_storage_and_are_flattened_into_route_rows() {
     let path = dir.path().join("state.db");
     let row = ListedModel::new("a").described(Some("Provider prose."));
     Catalog::new(Some(path.clone()))
-        .refresh_with("c", Provider::OpenRouter, DAY, || async { Ok(vec![row]) })
+        .refresh_with("c", Provider::OpenRouter, TTL, || async { Ok(vec![row]) })
         .await;
     let snapshot =
         Catalog::new(Some(path)).snapshot("c", Provider::OpenRouter, crate::config::history::now());

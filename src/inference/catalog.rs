@@ -25,9 +25,10 @@ mod store;
 mod view;
 pub use view::{CatalogModel, ConnectionCatalog, ModelRole, Recent, Status, assemble};
 
-/// How long a stored listing stands before a read starts refreshing it. A
-/// listing changes when a lab ships a model, not within a day.
-pub const CATALOG_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long a stored listing stands before a read starts refreshing it. Labs
+/// ship models at any hour, so this is a balance between serving a listing that
+/// misses a recent release and re-reading every connection's listing often.
+pub const CATALOG_TTL: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// The shortest `max_age` for a read, and the pause after a failed
 /// refresh before a background read tries again. Keeps a typed query that
