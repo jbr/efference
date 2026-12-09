@@ -1281,7 +1281,13 @@ under `public/fonts/katex/`, unmodified, with their licence beside them
 (`OFL-KaTeX.txt`; the code is MIT). Without the rewrite Vite would bundle all three
 formats and inline the small files as `data:` URIs, which the CSP does not allow. A
 test compares the checked-in faces with the installed package, and the rewrite
-refuses a stylesheet whose text it does not recognise. `rehype-katex` renders to an
+refuses a stylesheet whose text it does not recognise. The stylesheet and the renderer
+are one KaTeX version: `rehype-katex` declares an older KaTeX range than the one
+`package.json` names, so an override in `web/pnpm-workspace.yaml` pins every copy to
+the same catalog entry, and a bump to that entry moves both. Since 0.18 the stylesheet
+targets class names (`katex-base`, `katex-strut`, ...) that earlier versions do not
+emit, so a renderer older than its stylesheet produces unstyled formulas, and the
+tests, which mock the stylesheet, pass. `rehype-katex` renders to an
 HTML string and parses it back to hast in its own step (a detached `<template>`
 element's `innerHTML`, then a walk over the resulting nodes); the result goes to
 React as elements through `react-markdown`, and KaTeX's inline `style` values are

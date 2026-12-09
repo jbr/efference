@@ -1,0 +1,10 @@
+catalog:
+  katex: ^0.19.1
+
+# rehype-katex 7.0.1 depends on katex ^0.16. Without this override it renders
+# with its own 0.16 copy while the stylesheet comes from the katex in
+# package.json, and KaTeX 0.18 renamed classes that stylesheet targets
+# (`base`, `strut`, `vbox`, ...). Both name the catalog entry above, so a bump
+# there moves every copy. Remove once rehype-katex accepts that version.
+overrides:
+  katex: "catalog:"
