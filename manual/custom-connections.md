@@ -1,7 +1,7 @@
 # Custom connection recipes
 
-You can use a provider without a built-in efference connection if it offers a compatible API. The recipes below connect directly to each provider using OpenAI Chat Completions or Responses.
-<!-- src: src/config/user_config.rs::ConnectionConfig; src/inference/api/provider/http.rs -->
+efference has built-in connections for the OpenAI API, Codex with ChatGPT sign-in (OAuth), OpenRouter, the Anthropic API, and TypeSafe (for the permission spotter only). For these, use `efference setup`; see [Credentials](credentials.md) for sign-in and API key options. The recipes below are for **additional providers** you can connect to directly through a compatible OpenAI Chat Completions or Responses API.
+<!-- src: src/record/log/provider.rs::Provider; src/setup/manage.rs; src/config/user_config.rs::ConnectionConfig; src/inference/api/provider/http.rs -->
 
 ## Add a connection
 
