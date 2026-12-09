@@ -4,6 +4,10 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- The manual has [custom connection recipes](https://efference.net/custom-connections) for providers without a built-in connection.
+
 ## [2026.12.0] - 2026-12-08
 
 This release spans four areas: multi-agent and MCP coordination, richer reading in

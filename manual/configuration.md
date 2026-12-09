@@ -55,6 +55,8 @@ base-url = "http://localhost:11434/v1"   # a local server that takes no key: no 
 ```
 <!-- src: src/config/user_config.rs::ConnectionConfig; src/inference/registry.rs (a described endpoint with no auth sends no credential); src/setup/render.rs::render (dialect and base-url for a described endpoint) -->
 
+For more endpoints you can add by hand, see [Custom connection recipes](custom-connections.md).
+
 For Ollama, configure the server's context window before using it with an agent:
 set `OLLAMA_CONTEXT_LENGTH=64000` when starting `ollama serve`, or set
 `PARAMETER num_ctx 64000` in a model's Modelfile. `ollama ps` shows the loaded
