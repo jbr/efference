@@ -198,7 +198,8 @@ fn a_function_body_is_walked() {
 }
 
 /// The file operands of `[[ … ]]` are paths; a string or a pattern compared there is
-/// not.
+/// not. A test is a compound command, so it takes redirects and can be a function's
+/// body without braces.
 #[test]
 fn a_test_lists_its_file_operands() {
     assert_eq!(
@@ -208,6 +209,17 @@ fn a_test_lists_its_file_operands() {
             word("./a", "/work/repo/a", false),
             word("./b", "/work/repo/b", false),
         ]
+    );
+    assert_eq!(
+        words("[[ -f ./a ]] > ./out"),
+        vec![
+            word("./out", "/work/repo/out", true),
+            word("./a", "/work/repo/a", false),
+        ]
+    );
+    assert_eq!(
+        words("f() [[ -f ./a ]]"),
+        vec![word("./a", "/work/repo/a", false)]
     );
 }
 

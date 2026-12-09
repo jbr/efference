@@ -71,10 +71,6 @@ impl Walk {
                     walk.compound(body);
                 });
             }
-            Command::ExtendedTest(test, redirects) => {
-                self.redirect_list(redirects.as_ref());
-                self.test(&test.expr);
-            }
         }
     }
 
@@ -130,6 +126,7 @@ impl Walk {
             CompoundCommand::Coprocess(coprocess) => {
                 self.in_child_shell(|walk| walk.command(&coprocess.body));
             }
+            CompoundCommand::ExtendedTest(test) => self.test(&test.expr),
         }
     }
 

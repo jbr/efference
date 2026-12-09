@@ -7,8 +7,8 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/jbr/efference"
 
 [dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.154", features = ["raw_value"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 # The `kind` a log frame carries is its payload variant's name, derived rather than
 # written per variant (docs/log-and-projection.md). Already compiled in-tree, derive
 # included, under ratatui and semantic-edit-mcp; this promotes it to direct.
@@ -69,7 +69,7 @@ trillium-rustls = "0.11.5"
 # control-channel client (src/clients/client.rs) dials the daemon through (DESIGN §10).
 trillium-tokio = "0.6.4"
 # StreamExt for consuming the SSE EventStream; already in-tree via trillium.
-futures-lite = "2.6.1"
+futures-lite = "2.7.0"
 trillium-router = "0.6.0"
 # Already in-tree under trillium-tokio; a direct dependency only to *name* the
 # `ServerHandle` the TCP bind's spawn returns (docs/web-bind.md).
@@ -116,7 +116,7 @@ syntect = { version = "5.3", default-features = false, features = [
 fieldwork = "0.5.5"
 thiserror = "2"
 unicode-width = "0.2.3"
-unicode-segmentation = "1.13"
+unicode-segmentation = "1.14"
 # System clipboard for the interactive TUI. The adapter in `src/clients/tui/clipboard.rs`
 # keeps OS access and its in-process fallback outside the deterministic composer.
 # `image-data` is on because a pasted screenshot is an attachment (docs/inbox.md):
@@ -129,7 +129,7 @@ arboard = { version = "3.7.0", default-features = false, features = [
 # parser of the actively-maintained brush shell, so it tracks bash syntax and keeps
 # receiving updates — the reason it replaced a pinned-old yash-syntax (whose later
 # versions pull in the whole yash runtime). We parse, bash executes.
-brush-parser = "0.4.0"
+brush-parser = "0.5.0"
 # Config (docs/permissions.md): the file is TOML, decoded via `toml_edit`'s
 # serde layer and edited in place via its format-preserving `DocumentMut` — the same crate both
 # reads the config and writes the harness's auto-persisted edits back, comments intact. A parse
@@ -155,7 +155,7 @@ trillium-redirect = { version = "0.3.0", features = ["client"] }
 # secret — so PKCE is what stands between an intercepted authorization code and
 # a token, and these three are load-bearing rather than incidental.
 base64 = "0.23.1"
-sha2 = "0.11.2"
+sha2 = "0.11.3"
 rand = "0.10.4"
 # Root-derived credentials for the TCP bind (docs/web-bind.md): HKDF with per-purpose
 # context strings turns the one injected root into the key device tokens are tagged
@@ -167,7 +167,7 @@ data-encoding = "2"
 # Opens the operator's browser for the MCP authorization step (docs/mcp-auth.md).
 # Only reached from `efference serve` with a tty; a headless boot prints the URL
 # instead, since there is no browser to hand a redirect back to.
-webbrowser = "1.2.7"
+webbrowser = "1.2.8"
 jiter = { version = "0.19.0", default-features = false }
 image = { version = "0.25.10", default-features = false, features = [
   "png",
@@ -180,7 +180,7 @@ image = { version = "0.25.10", default-features = false, features = [
 # cell-skip that keeps ratatui from overwriting a drawn image. Default features
 # off: they re-enable all of `image`'s decoders (the slim set above is the
 # decode surface) and add a pkg-config dependency on libchafa.
-ratatui-image = { version = "11", default-features = false, features = [
+ratatui-image = { version = "12", default-features = false, features = [
   "crossterm",
 ] }
 # Web push (docs/web-push.md). Both halves of the protocol are P-256: `ecdh` is
@@ -235,7 +235,10 @@ zbus-secret-service-keyring-store = { version = "1", features = [
 ] }
 # Already in-tree under the store above; direct only to name the error a failed open
 # carries, which tells "no session bus or no Secret Service" from a locked or failing one
-# (docs/secrets.md). No features of their own: the store's select the runtime.
+# (docs/secrets.md). No features of their own: the store's select the runtime. Their
+# major versions are the store's: `absent` downcasts to this `secret_service::Error`, so a
+# different major compiles and never matches; the const beside `absent` makes that a
+# compile error on Linux.
 secret-service = { version = "5", default-features = false }
 zbus = { version = "5", default-features = false }
 

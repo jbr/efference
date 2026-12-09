@@ -54,6 +54,14 @@ fn platform_store() -> keyring_core::Result<std::sync::Arc<keyring_core::Credent
     }
 }
 
+// `absent` downcasts to this crate's `secret_service::Error`, and the store boxes its
+// own; with two major versions in the tree the downcast compiles and never matches. The
+// store's `platform_failure` takes its `secret_service::Error`, so this fails to compile
+// unless the two are one type.
+#[cfg(target_os = "linux")]
+const _: fn(secret_service::Error) -> Error =
+    zbus_secret_service_keyring_store::errors::platform_failure;
+
 /// Whether a failed open shows there is no Secret Service to open: no session bus,
 /// which the `secret-service` crate reports as `Unavailable` (no bus address, or no
 /// socket at it), or a bus on which nothing owns the service's name and nothing is
