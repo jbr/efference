@@ -393,6 +393,14 @@ holds `timed out`), and the transport's four attempts made that about 121 s per
 logged failure (journal/2026-11-25-gemini-direct-endpoint.md). A PING needs an ACK,
 so a dead peer still times out at 30 s.
 
+The TCP connections the client opens, a proxy's included, have TCP keepalive probing on at
+`trillium::TcpKeepalive`'s default timing (`configured` in `src/platform/http.rs`). A
+peer that stays reachable answers the probes however long a response takes, so a
+slow first token is unaffected; a peer that vanished without closing — a laptop's
+network change, a middlebox that dropped the flow — has its connection closed by the
+operating system, and the request waiting on it fails rather than waiting
+indefinitely. This is a socket option and unrelated to the cache keepalive below.
+
 ## One client per process (`src/platform/http.rs`)
 
 Every outbound request over TCP uses the same `trillium_client::Client`:

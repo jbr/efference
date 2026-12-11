@@ -1,7 +1,7 @@
 //! The process-wide HTTP client and this harness's `User-Agent` (docs/transport.md).
 //!
-//! Every outbound request that speaks TCP — upstream inference, provider
-//! metadata, MCP over HTTP, the OAuth dance, web push, the dev-proxy — goes
+//! Every outbound request over TCP — upstream inference, provider
+//! metadata, MCP over HTTP, the OAuth dance, web push, the dev-proxy — is sent
 //! through the one [`client`] here. The two Unix-socket callers (the control
 //! client in `client.rs`, the host's per-session proxy in `host/proxy.rs`) build
 //! their own, because a connector is bound at construction and a UDS connector
@@ -29,7 +29,7 @@
 //! Default headers are for what every recipient should see, which is the
 //! `User-Agent` and nothing else. Request-scoped identity — credentials, the
 //! sticky-routing key, OpenRouter's attribution headers — is set per request by
-//! the caller that knows which provider it is talking to, so it cannot reach a
+//! the caller that knows which provider it is talking to, so it is never sent to a
 //! host it was not meant for.
 //!
 //! **Test caveat.** A pooled connection belongs to the reactor it was opened on,
@@ -42,7 +42,7 @@
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Duration;
 
-use trillium_client::{Client, KnownHeaderName, Proxy};
+use trillium_client::{Client, KnownHeaderName, Proxy, TcpKeepalive};
 use trillium_quinn::ClientQuicConfig;
 use trillium_quinn::quinn::TransportConfig;
 use trillium_rustls::RustlsConfig;
@@ -90,8 +90,8 @@ pub fn client() -> Client {
 }
 
 /// A client over `connector`, configured as [`client`] is: a test's in-process
-/// upstream (`testing/upstream.rs`), which takes the place of the network, sees the
-/// requests production would send it.
+/// upstream (`testing/upstream.rs`), which takes the place of the network, receives
+/// the requests production would send it.
 #[cfg(test)]
 pub(crate) fn client_over(connector: impl trillium_client::Connector) -> Client {
     configured(Client::new(connector))
@@ -109,9 +109,15 @@ fn quic_transport() -> TransportConfig {
     transport
 }
 
-/// What every request this process sends carries, whatever it is sent over.
+/// What every request this process sends carries, whatever it is sent over, and TCP
+/// keepalive probing on the connections it opens (docs/transport.md): a TCP connection
+/// to a peer that vanished without closing is closed by the operating system instead
+/// of holding a request open indefinitely. A connector whose transport is not a TCP socket,
+/// such as a test's in-process upstream, is unaffected.
 fn configured(client: Client) -> Client {
-    let client = client.with_default_header(KnownHeaderName::UserAgent, user_agent());
+    let client = client
+        .with_default_header(KnownHeaderName::UserAgent, user_agent())
+        .with_tcp_keepalive(TcpKeepalive::default());
     match Proxy::from_env() {
         Ok(proxy) if proxy.is_empty() => client,
         Ok(proxy) => {

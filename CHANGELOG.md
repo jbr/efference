@@ -8,6 +8,10 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 - The manual has [custom connection recipes](https://efference.net/custom-connections) for providers without a built-in connection.
 
+### Changed
+
+- Outbound TCP connections (providers, MCP servers over HTTP) and the web bind's TCP listener use TCP keepalive, so a connection whose peer disappeared without closing it is closed instead of left open indefinitely.
+
 ## [2026.12.0] - 2026-12-08
 
 This release spans four areas: multi-agent and MCP coordination, richer reading in

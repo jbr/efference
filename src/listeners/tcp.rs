@@ -72,7 +72,7 @@ pub struct TcpAuth {
     /// on a plaintext dev bind.
     hosts: Vec<String>,
     /// `scheme://host:port` for minted links. Behind a lock because a bind to
-    /// port 0 learns its port only once listening ([`TcpAuth::bound_port`]).
+    /// port 0 has its port only once listening ([`TcpAuth::bound_port`]).
     public_base: Mutex<String>,
     /// Whether the listener terminates TLS ([`TcpAuth::is_tls`]).
     tls: bool,
@@ -155,7 +155,7 @@ pub(crate) fn arm(bind: TcpBind, state: PathBuf) -> (Arc<TcpAuth>, Listener) {
 /// shape and a second copy of the pairing would drift from this one.
 ///
 /// Generic over the server type only because `trillium-tokio` does not export the one
-/// it uses; the bounds say what the body needs of it.
+/// it uses; the bounds are what the body needs of it.
 pub(crate) fn bind<S>(
     listener: &Listener,
     config: trillium_tokio::ListenerConfig<S>,
@@ -182,7 +182,9 @@ where
 /// Spawn a TCP listener with `handler`, sharing the UDS server's swansong (one shutdown
 /// domain) and its server-global state — a session bind's `Arc<Session>`, a host's
 /// `Arc<Host>`. `without_signals` because the process's signals are handled apart from
-/// any listener (`listeners::signals`).
+/// any listener (`listeners::signals`). TCP keepalive probing is on, so the operating
+/// system closes a connection whose browser left the network without closing it — a
+/// phone that went out of range holding an event stream open (docs/web-bind.md).
 pub(crate) fn spawn(
     listener: &Listener,
     handler: impl trillium::Handler,
@@ -193,6 +195,7 @@ pub(crate) fn spawn(
         .with_swansong(swansong)
         .with_shared_state(shared)
         .without_signals()
+        .with_tcp_keepalive(trillium::TcpKeepalive::default())
         .listeners();
     Ok(bind(listener, config)?.spawn(handler))
 }
@@ -226,7 +229,7 @@ impl TcpAuth {
     }
 
     /// The sign-in link: a pending sign-in approved before it was asked for, its claim
-    /// secret in the URL *fragment*, which never reaches server or proxy logs. The
+    /// secret in the URL *fragment*, which is never sent to the server and so is in no server or proxy log. The
     /// secret collects one token within the sign-in's lifetime, so the copy left in
     /// scrollback and browser history collects nothing after (docs/web-bind.md).
     pub(crate) fn mint_link(&self) -> Result<String, crate::platform::state::Error> {
@@ -258,8 +261,8 @@ impl TcpAuth {
     /// The device token in the conn's `Authorization` header — the only place a
     /// credential is read from. Nothing a browser attaches on its own (a cookie, a
     /// URL) is consulted, so a request another site forces carries none. The tag is
-    /// verified before the row is looked up, so only a token this root minted
-    /// reaches the table (docs/web-bind.md).
+    /// verified before the row is looked up, so the table is consulted only for a
+    /// token this root minted (docs/web-bind.md).
     fn credential(&self, conn: &Conn) -> Credential {
         let Some(id) = conn
             .request_headers()

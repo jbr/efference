@@ -112,7 +112,10 @@ anything boots. The `RustlsAcceptor` and the QUIC listener are built from that
 configuration, so neither parses the files again at bind. A TLS bind also serves **HTTP/3**: a
 QUIC listener on the same port (UDP, `trillium-quinn`), which the listener builder
 auto-pairs with the TLS listener and advertises via `alt-svc: h3` — browsers upgrade
-on a later request. A plaintext bind is accepted only on
+on a later request. The TCP listener has TCP keepalive probing on at
+`trillium::TcpKeepalive`'s default timing (`tcp::spawn`), so the operating system closes a
+connection whose browser left the network without closing it, such as a phone that went out
+of range holding an event stream open. A plaintext bind is accepted only on
 a loopback address; the operator posture for anything routable is the tailnet address
 with the ts.net cert. `public-url` (`--public-url`) is the address browsers open, an origin
 (`https://name[:port]`: a host, a valid port if any, and no user, path, query or
