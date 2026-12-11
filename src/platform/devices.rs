@@ -7,7 +7,7 @@
 //! the row on every request, and every daemon under the user reads the same table.
 
 use rusqlite::OptionalExtension;
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
+use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -104,8 +104,8 @@ impl<'de> Deserialize<'de> for DeviceId {
 }
 
 impl ToSql for DeviceId {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        Ok(ToSqlOutput::from(self.hex()))
+    fn to_sql(&self, assign: Assign<'_>) -> rusqlite::Result<()> {
+        self.hex().to_sql(assign)
     }
 }
 
@@ -166,8 +166,8 @@ impl Joined {
 }
 
 impl ToSql for Kind {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        Ok(ToSqlOutput::from(self.as_str()))
+    fn to_sql(&self, assign: Assign<'_>) -> rusqlite::Result<()> {
+        self.as_str().to_sql(assign)
     }
 }
 
@@ -182,8 +182,8 @@ impl FromSql for Kind {
 }
 
 impl ToSql for Joined {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        Ok(ToSqlOutput::from(self.as_str()))
+    fn to_sql(&self, assign: Assign<'_>) -> rusqlite::Result<()> {
+        self.as_str().to_sql(assign)
     }
 }
 

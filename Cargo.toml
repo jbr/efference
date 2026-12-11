@@ -57,17 +57,17 @@ tokio = { version = "1.54.1", features = [
 libc = "0.2.191"
 clap = { version = "4", features = ["derive", "env"] }
 # Core trillium types (Conn/Handler/Method) for the control-channel HTTP server.
-trillium = "1.4.1"
+trillium = "1.5.0"
 # Already in-tree under trillium; direct only to name the inner conn type the TCP
 # gate reads `authority()` from — h2's `:authority` is not consulted by
 # `trillium::Conn::host()` (docs/web-bind.md).
 trillium-http = "1.8"
-trillium-client = { version = "0.9.21", features = ["sse"] }
+trillium-client = { version = "0.9.22", features = ["sse"] }
 trillium-client-retry = "0.1"
-trillium-rustls = "0.11.5"
+trillium-rustls = "0.11.7"
 # 0.6.4 adds `UnixClientConfig` — the client-side Unix-socket connector the
 # control-channel client (src/clients/client.rs) dials the daemon through (DESIGN §10).
-trillium-tokio = "0.6.4"
+trillium-tokio = "0.6.5"
 # StreamExt for consuming the SSE EventStream; already in-tree via trillium.
 futures-lite = "2.7.0"
 trillium-router = "0.6.0"
@@ -76,7 +76,7 @@ trillium-router = "0.6.0"
 trillium-server-common = "0.7"
 # HTTP/3 for the TLS bind (docs/web-bind.md): a QUIC listener on the same port,
 # auto-paired with the TLS listener and advertised via alt-svc.
-trillium-quinn = "0.1.8"
+trillium-quinn = "0.1.9"
 # HEAD requests: rewritten to GET going in, body stripped (content-length kept)
 # coming out — the router itself has no HEAD story.
 trillium-head = "0.3"
@@ -156,7 +156,7 @@ trillium-redirect = { version = "0.3.0", features = ["client"] }
 # a token, and these three are load-bearing rather than incidental.
 base64 = "0.23.1"
 sha2 = "0.11.3"
-rand = "0.10.4"
+rand = "0.10.5"
 # Root-derived credentials for the TCP bind (docs/web-bind.md): HKDF with per-purpose
 # context strings turns the one injected root into the key device tokens are tagged
 # under — same root in, same secrets out, nothing secret on disk. data-encoding
@@ -194,7 +194,7 @@ aes-gcm = "0.11"
 # session creation, read back as the model default and the recent menu. Bundled
 # build, so no system sqlite is needed; concurrent readers/writers are why this
 # is a real store rather than one more machine-written text file.
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 # The secret store (docs/secrets.md): one get/set/delete over the user's OS
 # credential store. `keyring-core` is the store-agnostic entry API; the platform
@@ -285,7 +285,7 @@ insta = "1.49.0"
 trillium-testing = { version = "0.10.2", features = ["tokio"] }
 # The status stream tests' WebSocket client (docs/operating.md): the mount only serves
 # one, so the client half is a test-only feature.
-trillium-client = { version = "0.9.21", features = ["sse", "websockets"] }
+trillium-client = { version = "0.9.22", features = ["sse", "websockets"] }
 
 [build-dependencies]
 # The theme set is baked at build time from assets/themes/*/*.tmTheme into OUT_DIR

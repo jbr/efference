@@ -11,7 +11,7 @@ serves, and the libraries, themes and syntax definitions built into it.
 Rust crates
 ================================================================================
 
-The binary is compiled from these 516 crates, each under the licence named
+The binary is compiled from these 515 crates, each under the licence named
 beside it; where a crate's licence expression allows a choice, the one named is
 the one taken. Each crate's source at the version listed is published at
 https://crates.io/crates/<name>/<version>. The licence texts follow, each with
@@ -21,7 +21,7 @@ the crates it covers.
   aead 0.6.1                               MIT
   aes 0.9.4                                MIT
   aes-gcm 0.11.1                           MIT
-  ahash 0.8.16                             MIT
+  ahash 0.8.17                             MIT
   aho-corasick 1.1.5                       MIT
   allocator-api2 0.2.22                    MIT
   anstream 1.0.1                           MIT
@@ -80,14 +80,14 @@ the crates it covers.
   cbc 0.2.1                                MIT
   cfg-if 1.0.5                             MIT
   chacha20 0.10.2                          MIT
-  chrono 0.4.45                            MIT
+  chrono 0.4.46                            MIT
   cipher 0.5.2                             MIT
   clap 4.6.10                              MIT
   clap_builder 4.6.10                      MIT
   clap_derive 4.6.9                        MIT
   clap_lex 1.1.2                           MIT
   cmov 0.5.4                               MIT
-  coarsetime 0.1.38                        BSD-2-Clause
+  coarsetime 0.1.39                        BSD-2-Clause
   color_quant 1.1.0                        MIT
   colorchoice 1.0.6                        MIT
   colored 3.1.1                            MPL-2.0
@@ -101,7 +101,7 @@ the crates it covers.
   core_detect 1.0.0                        MIT
   countme 3.0.1                            MIT
   cpubits 0.1.1                            MIT
-  cpufeatures 0.3.1                        MIT
+  cpufeatures 0.3.2                        MIT
   crc32fast 1.5.6                          MIT
   critical-section 1.2.0                   MIT
   crossbeam-channel 0.5.17                 MIT
@@ -133,7 +133,7 @@ the crates it covers.
   displaydoc 0.2.7                         MIT
   document-features 0.2.12                 MIT
   dyn-clone 1.0.20                         MIT
-  ecdsa 0.17.0                             MIT
+  ecdsa 0.17.1                             MIT
   either 1.19.0                            MIT
   elliptic-curve 0.14.3                    MIT
   encoding_rs 0.8.44                       BSD-3-Clause, MIT
@@ -192,13 +192,13 @@ the crates it covers.
   hashbrown 0.14.5                         MIT
   hashbrown 0.16.1                         MIT
   hashbrown 0.17.2                         MIT
-  hashlink 0.12.2                          MIT
+  hashlink 0.12.3                          MIT
   heck 0.5.0                               MIT
   hex 0.4.3                                MIT
   hkdf 0.13.0                              MIT
   hmac 0.13.0                              MIT
   httpdate 1.0.3                           MIT
-  hybrid-array 0.4.15                      MIT
+  hybrid-array 0.4.16                      MIT
   iana-time-zone 0.1.65                    MIT
   icu_collections 2.4.0                    Unicode-3.0
   icu_locale_core 2.4.0                    Unicode-3.0
@@ -237,7 +237,7 @@ the crates it covers.
   lexical-util 1.0.7                       MIT
   libc 0.2.191                             MIT
   libm 0.2.16                              MIT
-  libsqlite3-sys 0.40.0                    MIT
+  libsqlite3-sys 0.41.0                    MIT
   line-clipping 0.3.8                      MIT
   linked-hash-map 0.5.6                    MIT
   linux-raw-sys 0.12.1                     MIT
@@ -258,7 +258,7 @@ the crates it covers.
   memoffset 0.9.1                          MIT
   mime 0.3.18                              MIT
   mime_guess 2.0.5                         MIT
-  minisign-verify 0.3.0                    MIT
+  minisign-verify 0.3.2                    MIT
   miniz_oxide 0.8.9                        MIT
   miniz_oxide 0.9.1                        MIT
   mio 1.2.5                                MIT
@@ -332,7 +332,7 @@ the crates it covers.
   quinn-udp 0.5.16                         MIT
   quote 1.0.47                             MIT
   radium 0.7.0                             MIT
-  rand 0.10.4                              MIT
+  rand 0.10.5                              MIT
   rand 0.8.8                               MIT
   rand_chacha 0.3.1                        MIT
   rand_core 0.10.1                         MIT
@@ -356,7 +356,7 @@ the crates it covers.
   ropey 1.6.1                              MIT
   routefinder 0.6.1                        MIT
   rowan 0.15.19                            MIT
-  rusqlite 0.43.0                          MIT
+  rusqlite 0.44.0                          MIT
   rustc-hash 1.1.0                         MIT
   rustc-hash 2.1.4                         MIT
   rustix 0.38.44                           MIT
@@ -398,7 +398,7 @@ the crates it covers.
   signature 3.0.0                          MIT
   simd-adler32 0.3.10                      MIT
   simdutf8 0.1.5                           MIT
-  siphasher 1.0.4                          MIT
+  siphasher 1.0.5                          MIT
   size 0.5.0                               MIT
   size 0.6.0                               MIT
   slab 0.4.12                              MIT
@@ -459,9 +459,9 @@ the crates it covers.
   tree-sitter-rust 0.24.2                  MIT
   tree-sitter-toml-ng 0.7.0                MIT
   tree-sitter-typescript 0.23.2            MIT
-  trillium 1.4.1                           MIT
+  trillium 1.5.0                           MIT
   trillium-caching-headers 0.4.3           MIT
-  trillium-client 0.9.21                   MIT
+  trillium-client 0.9.22                   MIT
   trillium-client-retry 0.1.0              MIT
   trillium-frontend 0.4.3                  MIT
   trillium-frontend-macros 0.4.2           MIT
@@ -469,17 +469,16 @@ the crates it covers.
   trillium-http 1.8.2                      BSD-3-Clause, MIT
   trillium-logger 0.5.5                    MIT
   trillium-logger-macros 0.1.0             MIT
-  trillium-macros 0.1.0                    MIT
   trillium-macros 0.2.0                    MIT
-  trillium-quinn 0.1.8                     MIT
+  trillium-quinn 0.1.9                     MIT
   trillium-redirect 0.3.0                  MIT
   trillium-router 0.6.0                    MIT
-  trillium-rustls 0.11.5                   MIT
-  trillium-server-common 0.7.15            MIT
+  trillium-rustls 0.11.7                   MIT
+  trillium-server-common 0.7.16            MIT
   trillium-sse 0.4.0                       MIT
   trillium-static-compiled 0.7.0           MIT
   trillium-static-compiled-macros 0.3.0    MIT
-  trillium-tokio 0.6.4                     MIT
+  trillium-tokio 0.6.5                     MIT
   trillium-websockets 0.9.3                MIT
   tungstenite 0.30.0                       MIT
   type-set 0.3.3                           MIT
@@ -1571,7 +1570,7 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-BSD-2-Clause: coarsetime 0.1.38
+BSD-2-Clause: coarsetime 0.1.39
 --------------------------------------------------------------------------------
 
 BSD 2-Clause License
@@ -2345,7 +2344,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: ahash 0.8.16
+MIT: ahash 0.8.17
 --------------------------------------------------------------------------------
 
 Copyright (c) 2018 Tom Kaitchuck
@@ -2766,15 +2765,14 @@ logos-derive 0.12.1, mcplease 0.6.0, objc2 0.6.5, objc2-app-kit 0.3.2,
 objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2,
 objc2-core-services 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.3.2,
 quantette 0.6.0, taplo 0.14.0, tree-sitter-json 0.24.8, tree-sitter-plain 0.1.0,
-tree-sitter-toml-ng 0.7.0, tree-sitter-typescript 0.23.2, trillium 1.4.1,
-trillium-caching-headers 0.4.3, trillium-client 0.9.21,
+tree-sitter-toml-ng 0.7.0, tree-sitter-typescript 0.23.2, trillium 1.5.0,
+trillium-caching-headers 0.4.3, trillium-client 0.9.22,
 trillium-frontend-macros 0.4.2, trillium-head 0.3.0, trillium-http 1.8.2,
-trillium-logger 0.5.5, trillium-logger-macros 0.1.0, trillium-macros 0.1.0,
-trillium-macros 0.2.0, trillium-quinn 0.1.8, trillium-redirect 0.3.0,
-trillium-router 0.6.0, trillium-rustls 0.11.5, trillium-server-common 0.7.15,
-trillium-sse 0.4.0, trillium-static-compiled 0.7.0,
-trillium-static-compiled-macros 0.3.0, trillium-tokio 0.6.4,
-trillium-websockets 0.9.3, utf8-chars 3.0.7, vsimd 0.8.0
+trillium-logger 0.5.5, trillium-logger-macros 0.1.0, trillium-macros 0.2.0,
+trillium-quinn 0.1.9, trillium-redirect 0.3.0, trillium-router 0.6.0,
+trillium-rustls 0.11.7, trillium-server-common 0.7.16, trillium-sse 0.4.0,
+trillium-static-compiled 0.7.0, trillium-static-compiled-macros 0.3.0,
+trillium-tokio 0.6.5, trillium-websockets 0.9.3, utf8-chars 3.0.7, vsimd 0.8.0
 --------------------------------------------------------------------------------
 
 MIT License
@@ -3240,7 +3238,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: chrono 0.4.45
+MIT: chrono 0.4.46
 --------------------------------------------------------------------------------
 
 Rust-chrono is dual-licensed under The MIT License [1] and
@@ -3514,7 +3512,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: cmov 0.5.4, hybrid-array 0.4.15
+MIT: cmov 0.5.4, hybrid-array 0.4.16
 --------------------------------------------------------------------------------
 
 Copyright (c) 2022-2026 The RustCrypto Project Developers
@@ -3596,7 +3594,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: const-oid 0.10.3, cpufeatures 0.3.1, der 0.8.3, pkcs8 0.11.0
+MIT: const-oid 0.10.3, cpufeatures 0.3.2, der 0.8.3, pkcs8 0.11.0
 --------------------------------------------------------------------------------
 
 Copyright (c) 2020-2026 The RustCrypto Project Developers
@@ -4156,7 +4154,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: ecdsa 0.17.0, rfc6979 0.6.0, signature 3.0.0
+MIT: ecdsa 0.17.1, rfc6979 0.6.0, signature 3.0.0
 --------------------------------------------------------------------------------
 
 Copyright (c) 2018-2026 RustCrypto Developers
@@ -4929,7 +4927,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: hashlink 0.12.2
+MIT: hashlink 0.12.3
 --------------------------------------------------------------------------------
 
 This work is derived in part from the `linked-hash-map` crate, Copyright (c)
@@ -5637,7 +5635,7 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 
 --------------------------------------------------------------------------------
-MIT: libsqlite3-sys 0.40.0, rusqlite 0.43.0
+MIT: libsqlite3-sys 0.41.0, rusqlite 0.44.0
 --------------------------------------------------------------------------------
 
 Copyright (c) 2014 The rusqlite developers
@@ -5916,10 +5914,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: minisign-verify 0.3.0
+MIT: minisign-verify 0.3.2
 --------------------------------------------------------------------------------
 
-Copyright (c) 2019-2025 Frank Denis
+Copyright (c) 2019-2026 Frank Denis
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -5947,7 +5945,11 @@ DEALINGS IN THE SOFTWARE.
 
 --
 
-Code in the src/crypto folder is derived from the rust-crypto project:
+The sha512.rs, sha256.rs and slh_dsa.rs files in the src/crypto folder
+are covered by the license above.
+
+The other files in the src/crypto folder (blake2b.rs, cryptoutil.rs,
+curve25519.rs and ed25519.rs) are derived from the rust-crypto project:
 https://github.com/DaGenix/rust-crypto
 
 Original ISC license follows:
@@ -6631,7 +6633,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: rand 0.10.4, rand 0.8.8, rand_chacha 0.3.1, rand_core 0.6.4
+MIT: rand 0.10.5, rand 0.8.8, rand_chacha 0.3.1, rand_core 0.6.4
 --------------------------------------------------------------------------------
 
 Copyright 2018 Developers of the Rand project
@@ -7323,7 +7325,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-MIT: siphasher 1.0.4
+MIT: siphasher 1.0.5
 --------------------------------------------------------------------------------
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

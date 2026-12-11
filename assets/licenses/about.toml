@@ -102,7 +102,7 @@ checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
 license = "MIT"
 [[minisign-verify.clarify.files]]
 path = "LICENSE"
-checksum = "42c8695fbc468866d9756be99af0ba4e37d733f8daa3c8827c8d80b8bec1b2f9"
+checksum = "132c29abfda6983b0e0754478b00b29b2653d8fc39e5a0092cfc67075f692f44"
 
 [palette_math.clarify]
 license = "MIT OR Apache-2.0"
