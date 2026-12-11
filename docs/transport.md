@@ -1246,6 +1246,24 @@ valid across turns: Gemini's thought signature through OpenRouter arrives as a
 (journal/2026-08-28-gemini-image-thought-signature.md). Display reads the opaque keys
 by a heuristic that is never used on the wire.
 
+**Encrypted traces.** subq returns reasoning as an encrypted trace in `reasoning`, the
+key OpenRouter and Ollama use for text: `rt1.<version>.<base64>`, whole in
+one delta, beside the first content token, after a run of `"reasoning": null`
+deltas. Measured 2026-12-11, it does so whenever the request has a non-empty system
+message, except some that begin `You are a helpful assistant.`; with none, the same
+request streams plaintext reasoning. It reads a returned trace from either `reasoning` or `reasoning_content`
+and counts the decrypted text in the prompt; a malformed trace is dropped without
+an error. The stored message replays it unchanged like any other opaque value. The
+display heuristic treats a string as encrypted, not text, when it matches that
+shape or is a run of 64 or more characters a trace is made of (base64 and
+`-_.`): `CompletionsMessage::reasoning_text` leaves it out and
+`encrypted_reasoning` lists it, which both clients show as the redacted-thinking
+marker. In the live view the assembler holds reasoning back from a stream's start
+while everything so far could be a trace, and releases it at the first character a
+trace cannot contain, so a trace is never shown as text, whole or split. Reasoning
+that ends while held, a short run of word characters, appears only when the turn
+commits.
+
 **Stream assembly is one merge rule** over each chunk's `choices[0].delta`
 (`assembler::merge`):
 

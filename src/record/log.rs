@@ -50,6 +50,7 @@ pub use assistant::{
 };
 pub use cold::{ColdEvent, ColdReason, ReleasedBy, UnparkCause};
 pub use completions::CompletionsMessage;
+pub(crate) use completions::could_be_encrypted_reasoning;
 pub use config_edit::{ConfigChange, ConfigEdit, EditState};
 pub use exclusion::Exclusion;
 pub use preamble::{

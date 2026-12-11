@@ -12,6 +12,10 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 - Outbound TCP connections (providers, MCP servers over HTTP) and the web bind's TCP listener use TCP keepalive, so a connection whose peer disappeared without closing it is closed instead of left open indefinitely.
 
+### Fixed
+
+- Encrypted reasoning from Chat Completions providers (such as subq's `rt1.` traces) is shown as redacted thinking in the web client and the TUI, instead of as a block of base64 text, and is no longer streamed as thinking.
+
 ## [2026.12.0] - 2026-12-08
 
 This release spans four areas: multi-agent and MCP coordination, richer reading in

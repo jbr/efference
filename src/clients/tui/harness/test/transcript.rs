@@ -301,6 +301,29 @@ fn redacted_thinking_says_so_rather_than_rendering_nothing() {
     );
 }
 
+/// A Chat Completions trace (subq's `rt1.` reasoning) renders as the same marker,
+/// not as its base64 (docs/transport.md).
+#[test]
+fn an_encrypted_completions_trace_renders_as_redacted_thinking() {
+    use crate::record::log::{AssistantOutput, CompletionsMessage, Payload};
+
+    let message = serde_json::json!({
+        "content": "Done.",
+        "reasoning": "rt1.0.Qk2xv9fJ0aZ+Lr/8mN3pT7cW1yE4hU6sD5gV2bA0eK9oI=",
+    });
+    let serde_json::Value::Object(map) = message else {
+        unreachable!("a JSON object literal")
+    };
+    let mut play = Screenplay::new(80, 12);
+    play.user("Go.");
+    play.commit(Payload::assistant(AssistantOutput::Completions(
+        CompletionsMessage::from_map(map),
+    )));
+    assert!(play.find("encrypted").is_some());
+    assert!(play.find("rt1.0").is_none());
+    assert!(play.find("Done.").is_some());
+}
+
 /// A session's worktree life renders as one muted notice line per event
 /// (docs/worktrees.md): the branch on an add or restore, a failed setup's exit
 /// status on the line itself, and git's setup output nowhere (it stays in the

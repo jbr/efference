@@ -113,18 +113,22 @@ function completionsView(stored: CompletionsMessage): AssistantView {
   view.text = view.text.filter((block) => "Text" in block && block.Text !== "");
 
   const opaque = Object.entries(message).filter(([key]) => !DEFINED.has(key));
-  let reasoning = opaque
+  const reasoning = opaque
     .map(([, value]) => value)
-    .filter((value): value is string => typeof value === "string");
-  if (reasoning.every((text) => text === "")) {
-    reasoning = [];
+    .filter((value): value is string => typeof value === "string")
+    .filter((text) => text !== "");
+  if (reasoning.every(isEncryptedReasoning)) {
     for (const [, value] of opaque) readable(value, reasoning);
     for (const part of parts)
       if (part.type !== "text") readable(part, reasoning);
   }
   view.thinking = reasoning
     .filter((text) => text !== "")
-    .map((text) => ({ Text: text }));
+    .map((text) =>
+      isEncryptedReasoning(text)
+        ? { RedactedThinking: { data: text } }
+        : { Text: text },
+    );
 
   for (const call of message.tool_calls ?? []) {
     const args = call.function?.arguments ?? "";
@@ -135,6 +139,17 @@ function completionsView(stored: CompletionsMessage): AssistantView {
     });
   }
   return view;
+}
+
+/** Mirrors `is_encrypted_reasoning` (src/record/log/completions.rs): a provider's
+ * encrypted trace rather than text — subq's `rt1.<version>.<base64>`, or a run of
+ * 64 or more characters a trace is made of. It renders as the redacted-thinking
+ * marker. */
+export function isEncryptedReasoning(text: string): boolean {
+  return (
+    /^rt1\.\d+\.[A-Za-z0-9+/=]+$/.test(text) ||
+    /^[A-Za-z0-9+/=._-]{64,}$/.test(text)
+  );
 }
 
 /** The strings under READABLE keys inside `value`, depth first in key order. */

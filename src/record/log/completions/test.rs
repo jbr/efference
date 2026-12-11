@@ -74,6 +74,47 @@ fn structured_reasoning_reads_only_readable_keys() {
     assert!(stored.text().is_empty());
 }
 
+/// subq sends an encrypted trace in `reasoning`, the key other vendors use for
+/// text. A trace is listed as encrypted rather than shown as text, however
+/// short (a one-token trace is 46 characters).
+#[test]
+fn an_rt1_trace_is_encrypted_reasoning() {
+    let trace = "rt1.0.Qk2xv9fJ0aZ+Lr/8mN3pT7cW1yE4hU6sD5gV2bA0eK9oI=";
+    let stored = message(serde_json::json!({"content": "6", "reasoning": trace}));
+    assert!(stored.reasoning_text().is_empty());
+    assert_eq!(stored.encrypted_reasoning(), vec![trace]);
+}
+
+/// Without a known prefix, a long run of trace characters is encrypted; reasoning
+/// text is not, including text in a script written without spaces.
+#[test]
+fn a_long_run_of_trace_characters_is_encrypted_reasoning() {
+    let opaque = "gAAAAABqZ".repeat(8);
+    let encrypted = message(serde_json::json!({"reasoning_content": opaque}));
+    assert_eq!(encrypted.encrypted_reasoning(), vec![opaque.as_str()]);
+    let short = "Okay";
+    let spaced = "The user wants a haiku. ".repeat(4);
+    let unspaced = "用户想要一首关于河流的俳句".repeat(4);
+    for text in [short, spaced.as_str(), unspaced.as_str()] {
+        let stored = message(serde_json::json!({"reasoning": text}));
+        assert_eq!(stored.reasoning_text(), vec![text]);
+        assert!(stored.encrypted_reasoning().is_empty());
+    }
+}
+
+/// A flat encrypted trace does not hide readable reasoning in structured keys, as
+/// a flat readable string does.
+#[test]
+fn an_encrypted_flat_string_leaves_structured_reasoning_readable() {
+    let trace = "rt1.0.Qk2xv9fJ0aZ+Lr/8mN3pT7cW1yE4hU6sD5gV2bA0eK9oI=";
+    let stored = message(serde_json::json!({
+        "reasoning": trace,
+        "reasoning_details": [{"type": "reasoning.text", "text": "plan"}],
+    }));
+    assert_eq!(stored.reasoning_text(), vec!["plan"]);
+    assert_eq!(stored.encrypted_reasoning(), vec![trace]);
+}
+
 /// Calls parse their argument string for execution; an empty string is a call
 /// with no arguments, and a malformed one is an error rather than a guess.
 #[test]

@@ -316,3 +316,46 @@ fn a_mid_stream_error_is_an_error() {
         .unwrap_err();
     assert!(error.to_string().contains("overloaded"));
 }
+
+/// subq streams `"reasoning": null` while the model reasons, then the whole
+/// encrypted trace in the same delta as the first content token (captured
+/// 2026-12-11). The trace is stored for replay and never reaches the live view as
+/// thinking; the content beside it does.
+#[test]
+fn subq_encrypted_trace_is_stored_and_not_streamed_as_thinking() {
+    let (completion, live) = assemble(include_str!("../subq_encrypted_tool.sse"));
+    let stored = message(&completion);
+    assert!(
+        stored.as_map()["reasoning"]
+            .as_str()
+            .unwrap()
+            .starts_with("rt1.0.")
+    );
+    assert!(stored.reasoning_text().is_empty());
+    assert_eq!(stored.encrypted_reasoning().len(), 1);
+    assert_eq!(stored.tool_calls().unwrap().len(), 1);
+    assert!(!live.iter().any(|s| matches!(s, Streamed::Thinking { .. })));
+    assert!(matches!(
+        live.first(),
+        Some(Streamed::Text { text, .. }) if text == "The"
+    ));
+}
+
+/// Readable reasoning is held only until a character a trace cannot contain
+/// arrives; what was held is released with it, and the rest streams as it comes.
+#[test]
+fn readable_reasoning_is_released_at_its_first_non_trace_character() {
+    let mut assembler = CompletionsAssembler::new();
+    let thinking: Vec<String> = ["Ha", "iku", ":", " 5", "-7"]
+        .into_iter()
+        .filter_map(|fragment| {
+            let chunk = serde_json::json!({"choices": [{"delta": {"reasoning": fragment}}]});
+            assembler.apply(None, &chunk.to_string()).unwrap()
+        })
+        .map(|streamed| match streamed {
+            Streamed::Thinking { text, .. } => text,
+            other => panic!("not thinking: {other:?}"),
+        })
+        .collect();
+    assert_eq!(thinking, ["Haiku:", " 5", "-7"]);
+}

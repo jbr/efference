@@ -16,7 +16,7 @@ use crate::inference::api::{
 };
 use crate::record::log::{
     AssistantOutput, CompletionsMessage, Exclusion, FRAME_CAPTURE_CAP, Payload, StreamDiagnostics,
-    UpstreamFailureRecord,
+    UpstreamFailureRecord, could_be_encrypted_reasoning,
 };
 
 #[cfg(test)]
@@ -54,6 +54,9 @@ pub(crate) struct CompletionsAssembler {
     first_chunk: Option<String>,
     frames: String,
     frames_truncated: bool,
+    /// Reasoning not yet shown live because it could still be an encrypted trace;
+    /// `None` once some has been shown, after which reasoning streams as it arrives.
+    held_reasoning: Option<String>,
 }
 
 /// The `usage` object. `prompt_tokens` is the whole prompt, cached tokens
@@ -108,6 +111,7 @@ impl CompletionsAssembler {
             first_chunk: None,
             frames: String::new(),
             frames_truncated: false,
+            held_reasoning: Some(String::new()),
         }
     }
 
@@ -244,12 +248,12 @@ impl CompletionsAssembler {
             return None;
         };
         let reasoning = CompletionsMessage::from_map(map.clone())
-            .reasoning_text()
+            .reasoning_fragment()
             .concat();
-        if !reasoning.is_empty() {
+        if let Some(text) = self.release_reasoning(reasoning) {
             return Some(Streamed::Thinking {
                 index: THINKING_INDEX,
-                text: reasoning,
+                text,
             });
         }
         let text = CompletionsMessage::from_map(map.clone()).text().concat();
@@ -257,6 +261,26 @@ impl CompletionsAssembler {
             index: TEXT_INDEX,
             text,
         })
+    }
+
+    /// The reasoning to show live for one delta's `fragment`. Reasoning is held from
+    /// the stream's start while everything so far could be an encrypted trace, so a
+    /// trace is never shown as text, whether it arrives whole or split; the first
+    /// character a trace cannot contain releases what was held. Reasoning that ends
+    /// while held (a short run of word characters) is shown only once committed
+    /// (docs/transport.md).
+    fn release_reasoning(&mut self, fragment: String) -> Option<String> {
+        if fragment.is_empty() {
+            return None;
+        }
+        let Some(held) = &mut self.held_reasoning else {
+            return Some(fragment);
+        };
+        held.push_str(&fragment);
+        if could_be_encrypted_reasoning(held) {
+            return None;
+        }
+        self.held_reasoning.take()
     }
 
     pub(crate) fn finish(mut self) -> Completion {

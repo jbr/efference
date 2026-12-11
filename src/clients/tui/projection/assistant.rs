@@ -61,14 +61,23 @@ fn thinking_item(seq: Seq, output: &AssistantOutput) -> Option<DocumentNode<'sta
             .collect(),
         AssistantOutput::Responses(_) => Vec::new(),
         // Completions reasoning has no signature the TUI could show;
-        // the readable text is the display heuristic's.
+        // the readable text is the display heuristic's. An encrypted trace
+        // renders as the redacted-thinking marker.
         AssistantOutput::Completions(message) => message
-            .reasoning_text()
+            .encrypted_reasoning()
             .into_iter()
-            .map(|text| ContentBlock::Thinking {
-                text: text.to_string(),
-                signature: String::new(),
+            .map(|data| ContentBlock::RedactedThinking {
+                data: data.to_string(),
             })
+            .chain(
+                message
+                    .reasoning_text()
+                    .into_iter()
+                    .map(|text| ContentBlock::Thinking {
+                        text: text.to_string(),
+                        signature: String::new(),
+                    }),
+            )
             .collect(),
     };
     let node = thinking_entry(&thinking)?;
@@ -173,7 +182,7 @@ fn call_nodes(
         // thought, and it is the majority of verdicts. The committed `Spot`
         // is the source; `pending_reason` (from `/state`) covers only the
         // window where a gate has registered but its log entry hasn't
-        // reached this client yet, so the two never both render.
+        // been delivered to this client yet, so the two never both render.
         //
         // A call that reached this client by escalation names its escalator, and the
         // escalator's note takes the spotter's place when it says something: it is

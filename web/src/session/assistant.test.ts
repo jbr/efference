@@ -113,6 +113,21 @@ describe("the grouped assistant view", () => {
     expect(view.thinking).toEqual([{ Text: "thought" }]);
   });
 
+  it("marks an encrypted Completions trace as redacted thinking", () => {
+    const trace = "rt1.0.Qk2xv9fJ0aZ+Lr/8mN3pT7cW1yE4hU6sD5gV2bA0eK9oI=";
+    const view = viewOf({
+      Completions: {
+        content: "",
+        reasoning: trace,
+        reasoning_details: [{ type: "reasoning.text", text: "plan" }],
+      },
+    });
+    expect(view.thinking).toEqual([
+      { RedactedThinking: { data: trace } },
+      { Text: "plan" },
+    ]);
+  });
+
   it("reads Completions thinking content parts beside text parts", () => {
     const view = viewOf({
       Completions: {

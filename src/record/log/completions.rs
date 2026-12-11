@@ -86,39 +86,86 @@ impl CompletionsMessage {
         text
     }
 
-    /// Readable reasoning, by heuristic, for display only — it never reaches the
-    /// wire. A top-level opaque key with a string value is reasoning text
+    /// Readable reasoning, by heuristic, for display only — it is never sent on
+    /// the wire. A top-level opaque key with a string value is reasoning text
     /// (`reasoning_content`, OpenRouter's `reasoning`). Only when there is none are
     /// structured keys and non-`text` content parts read, through the strings
     /// under [`READABLE`] keys: OpenRouter sends the same reasoning both as
     /// `reasoning` and inside `reasoning_details`, and showing both would double it.
+    /// An encrypted trace (`is_encrypted_reasoning`) is not readable text and is
+    /// left out; [`Self::encrypted_reasoning`] lists those.
     pub fn reasoning_text(&self) -> Vec<&str> {
-        let opaque = || {
-            self.0
-                .iter()
-                .filter(|(key, _)| !DEFINED.contains(&key.as_str()))
-        };
-        let flat: Vec<&str> = opaque()
-            .filter_map(|(_, value)| value.as_str())
-            .filter(|text| !text.is_empty())
-            .collect();
+        self.reasoning()
+            .into_iter()
+            .filter(|text| !is_encrypted_reasoning(text))
+            .collect()
+    }
+
+    /// The encrypted reasoning traces, which a display marks as present without
+    /// showing (docs/transport.md). They replay as stored, like every opaque key.
+    pub fn encrypted_reasoning(&self) -> Vec<&str> {
+        self.reasoning()
+            .into_iter()
+            .filter(|text| is_encrypted_reasoning(text))
+            .collect()
+    }
+
+    /// Every reasoning string, readable or encrypted, under the rule
+    /// [`Self::reasoning_text`] states; flat strings that are all encrypted do not
+    /// stop the structured keys from being read.
+    fn reasoning(&self) -> Vec<&str> {
+        let flat = self.flat_reasoning();
+        if flat.iter().any(|text| !is_encrypted_reasoning(text)) {
+            return flat;
+        }
+        let mut text = flat;
+        self.structured_reasoning(&mut text);
+        text
+    }
+
+    /// One stream delta's reasoning, for the live view: [`Self::reasoning_text`]'s
+    /// rule without the encrypted-trace filter, since a fragment of a trace cannot
+    /// be recognized as one. The assembler holds fragments back until it can tell
+    /// (completions/assembler.rs, docs/transport.md).
+    pub(crate) fn reasoning_fragment(&self) -> Vec<&str> {
+        let flat = self.flat_reasoning();
         if !flat.is_empty() {
             return flat;
         }
         let mut text = Vec::new();
-        for (_, value) in opaque() {
-            readable(value, &mut text);
+        self.structured_reasoning(&mut text);
+        text
+    }
+
+    /// Non-empty strings under top-level opaque keys, in key order.
+    fn flat_reasoning(&self) -> Vec<&str> {
+        self.opaque()
+            .filter_map(|(_, value)| value.as_str())
+            .filter(|text| !text.is_empty())
+            .collect()
+    }
+
+    /// Appends the non-empty strings under [`READABLE`] keys of the opaque keys,
+    /// then of the non-`text` content parts.
+    fn structured_reasoning<'a>(&'a self, text: &mut Vec<&'a str>) {
+        for (_, value) in self.opaque() {
+            readable(value, text);
         }
         if let Some(Value::Array(parts)) = self.0.get("content") {
             for part in parts
                 .iter()
                 .filter(|part| part.get("type").and_then(Value::as_str) != Some("text"))
             {
-                readable(part, &mut text);
+                readable(part, text);
             }
         }
         text.retain(|line| !line.is_empty());
-        text
+    }
+
+    fn opaque(&self) -> impl Iterator<Item = (&String, &Value)> {
+        self.0
+            .iter()
+            .filter(|(key, _)| !DEFINED.contains(&key.as_str()))
     }
 
     /// Calls in order, normalized for local execution. The `arguments` string is
@@ -165,4 +212,40 @@ fn readable<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
         }
         _ => {}
     }
+}
+
+/// The shortest run of trace characters read as an encrypted trace when it has no
+/// known prefix. Reasoning text that long contains a space or punctuation.
+const ENCRYPTED_MIN: usize = 64;
+
+/// A reasoning string that is a provider's encrypted trace rather than text
+/// (docs/transport.md): `rt1.<version>.<base64>` (subq), or any run of
+/// [`ENCRYPTED_MIN`] or more trace characters.
+fn is_encrypted_reasoning(text: &str) -> bool {
+    rt1_trace(text) || (text.len() >= ENCRYPTED_MIN && could_be_encrypted_reasoning(text))
+}
+
+fn rt1_trace(text: &str) -> bool {
+    let Some((version, body)) = text
+        .strip_prefix("rt1.")
+        .and_then(|rest| rest.split_once('.'))
+    else {
+        return false;
+    };
+    !version.is_empty()
+        && version.bytes().all(|b| b.is_ascii_digit())
+        && !body.is_empty()
+        && body.bytes().all(is_base64)
+}
+
+/// Whether reasoning streamed so far could still be an encrypted trace: every
+/// character is one a trace is made of. The assembler holds reasoning back from the
+/// live view while this is true.
+pub(crate) fn could_be_encrypted_reasoning(text: &str) -> bool {
+    text.bytes()
+        .all(|b| is_base64(b) || matches!(b, b'-' | b'_' | b'.'))
+}
+
+fn is_base64(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')
 }
