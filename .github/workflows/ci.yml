@@ -1,0 +1,158 @@
+# Checks a change before it is merged to main, and main after it
+# (process/pull-requests.md). The file is published (scripts/publish), so it runs in both
+# repositories, and the two differ in what a run costs:
+#
+# - In the private development repository runner minutes are metered. It runs on pull
+#   requests that are not drafts, on Linux only. A push to main there runs only the cache
+#   lookup below, and the checks themselves when the lookup misses.
+# - In the public repository standard runners cost nothing. It runs on every push to
+#   main, which the publish run makes, on Linux and macOS, and on the filtered tree, so a
+#   pass there also confirms that the published paths build and pass on their own.
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Unpublished paths, which no build or test reads (process/publishing.md). A change to
+    # these alone starts no run.
+    paths-ignore:
+      - "backlog/**"
+      - "journal/**"
+      - "process/**"
+      - "eval/**"
+      - "feedback/**"
+      - "reference/**"
+      - ".githooks/**"
+      - "CLAUDE.md"
+      - "AGENTS.md"
+  push:
+    branches:
+      - main
+    # The same list as above.
+    paths-ignore:
+      - "backlog/**"
+      - "journal/**"
+      - "process/**"
+      - "eval/**"
+      - "feedback/**"
+      - "reference/**"
+      - ".githooks/**"
+      - "CLAUDE.md"
+      - "AGENTS.md"
+  workflow_dispatch:
+
+# A newer push to the same pull request or branch replaces the run in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # A pull request's run restores the dependency cache that a run on main saved; a cache
+  # saved by another pull request is out of its reach. Nothing else runs on main in the
+  # private repository, so this job asks whether main has a cache under the current key
+  # (the toolchain and Cargo.lock), and `check` runs there only when it has none: after a
+  # dependency change, a new stable toolchain, or an eviction. About a minute per merge.
+  seeded:
+    name: Dependency cache lookup
+    if: ${{ github.event.repository.private && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      hit: ${{ steps.cache.outputs.cache-hit }}
+    steps:
+      # The same checkout and toolchain as `check`, so both compute the same cache key.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      # save-if false: nothing is built here, and a save would store an empty cache under
+      # the key `check` restores.
+      - id: cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci
+          lookup-only: true
+          save-if: false
+
+  check:
+    name: Check (${{ matrix.os }})
+    needs: seeded
+    # `!cancelled()` because `seeded` is skipped on every event but a private push, and a
+    # job whose need was skipped is otherwise skipped with it.
+    if: >-
+      ${{ !cancelled() && (
+        !github.event.repository.private
+        || github.event_name == 'workflow_dispatch'
+        || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+        || (github.event_name == 'push' && needs.seeded.outputs.hit != 'true')
+      ) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # A macOS minute counts as ten against the private allowance.
+        os: ${{ fromJSON(github.event.repository.private && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    # A job's default limit is six hours; a hung test would otherwise spend them.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          submodules: recursive
+      # Stable, as release builds are. A nightly toolchain would also change the cache key
+      # daily.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      # Before pnpm and Node, so the key is computed from the same tree as in `seeded`.
+      # cache-on-failure: a run whose tests fail has still built the dependencies.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci
+          cache-on-failure: true
+      # The web client is compiled into the binary, so every cargo step below needs pnpm.
+      - name: Install pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          package_json_file: web/package.json
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install web dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      # Each check runs whether or not an earlier one failed, so one run reports them all.
+      - name: Format
+        if: ${{ !cancelled() }}
+        run: cargo fmt --check
+      - name: Web checks
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: pnpm run check
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --all-targets -- -D warnings
+      # --no-fail-fast: a failure in one test binary does not skip the others.
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cargo test --no-fail-fast
+      - name: Docs
+        if: ${{ !cancelled() }}
+        run: cargo doc --no-deps --document-private-items
+        env:
+          RUSTDOCFLAGS: -D warnings
