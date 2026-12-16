@@ -197,8 +197,13 @@ async fn a_fold_during_a_hold_is_what_the_retry_triages() {
     let session = Arc::clone(runtime.session());
     session.submit_turn(SubmittedTurn::new("zebra history to compact away", "s1"));
 
+    // The phase, not the stall: the hold sets the stall first, and `request_continue`
+    // reads the phase.
+    let held = LoopPhase::Blocked {
+        reason: BlockedReason::TriageUnavailable,
+    };
     session
-        .wait_until("the triage is held", || session.stall().is_some())
+        .wait_until("the triage is held", || session.loop_phase() == held)
         .await;
     let upto = session
         .snapshot()
