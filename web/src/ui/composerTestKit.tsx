@@ -1,7 +1,6 @@
-// The harness shared by the Composer tests (Composer.test.tsx and
-// ComposerUpload.test.tsx): a real Tiptap editor mounted through the component,
-// jsdom's missing layout, and the events a test drives paste, copy and drop
-// with.
+// The harness shared by the Composer tests: a real Tiptap editor mounted
+// through the component, jsdom's missing layout, the events a test drives
+// paste, copy and drop with, and typing that completion can wait on.
 
 import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
@@ -135,6 +134,7 @@ export interface LiveEditor {
   };
   getHTML: () => string;
   chain: () => Chain;
+  view: { focus: () => void };
 }
 export const editorOf = (host: HTMLElement): LiveEditor => {
   const element = host.querySelector<HTMLElement & { editor?: LiveEditor }>(
@@ -149,6 +149,49 @@ export const setEditorText = (host: HTMLElement, text: string) => {
       editorContentFromDraft(textDocument(text)),
     ),
   );
+};
+/** A typed draft: `text` in the editor, the caret at its end, and the editor
+ * focused. Focus goes through ProseMirror's `view.focus()`, which writes the
+ * editor's selection into the DOM in the same call. A bare DOM `focus()` would
+ * leave jsdom's focus-time selection at the editor's start, and ProseMirror
+ * restores its own selection over that only within 200 ms of wall-clock time
+ * after the focus; a slower run would read the start back as the caret, which
+ * moves the caret off the typed token and cancels its completion. */
+export const typeInEditor = (host: HTMLElement, text: string) => {
+  setEditorText(host, text);
+  act(() => editorOf(host).chain().focus("end").run());
+  act(() => editorOf(host).view.focus());
+};
+/** Puts timers and animation frames on vitest's virtual clock for a completion
+ * test: called in `beforeEach`, before the composer mounts, and undone by
+ * `releaseCompletionClock` in `afterEach`. Typing arms the completion
+ * debounce, and ProseMirror and Tiptap arm timers and frames of their own; on
+ * the virtual clock none of them runs until `settleCompletion` runs them, in
+ * the order they are due. */
+export const holdCompletionClock = () => {
+  vi.useFakeTimers({
+    toFake: [
+      "setTimeout",
+      "clearTimeout",
+      "requestAnimationFrame",
+      "cancelAnimationFrame",
+    ],
+  });
+};
+/** Runs what the unmounted composers left on the virtual clock (Tiptap
+ * destroys an unmounted editor from a timer), then returns to real time. */
+export const releaseCompletionClock = () => {
+  act(() => vi.runOnlyPendingTimers());
+  vi.useRealTimers();
+};
+/** Runs every timer and frame armed so far, the completion debounce among
+ * them, and renders the state they leave: a lookup the mock answers at once is
+ * shown, and a deferred one is still loading. Wall-clock time and machine load
+ * have no part in it. */
+export const settleCompletion = async () => {
+  if (!vi.isFakeTimers())
+    throw new Error("settleCompletion runs on holdCompletionClock()");
+  await act(() => vi.runOnlyPendingTimersAsync());
 };
 export const appendToEditor = (host: HTMLElement, text: string) => {
   act(() =>

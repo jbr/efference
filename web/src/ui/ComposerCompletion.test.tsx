@@ -7,10 +7,13 @@ import type { Arrival, PathCandidates, UserContent } from "../api/types.ts";
 import { acquireDraft } from "./drafts.ts";
 import {
   editorOf,
+  holdCompletionClock,
   installStorage,
   mount,
-  setEditorText,
+  releaseCompletionClock,
+  settleCompletion,
   submitForm,
+  typeInEditor,
 } from "./composerTestKit.tsx";
 
 vi.mock("../api/discovery.ts", () => ({
@@ -38,6 +41,7 @@ const paths = (
 });
 const cleanups: (() => void)[] = [];
 beforeEach(() => {
+  holdCompletionClock();
   installStorage();
   vi.mocked(discoverPaths).mockImplementation(async (_base, prefix) =>
     paths(prefix),
@@ -52,6 +56,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanups.splice(0).forEach((close) => close());
+  releaseCompletionClock();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -68,11 +73,6 @@ function fixture() {
   view.render(id);
   return { ...view, id, send, store: acquireDraft(`/sessions/${id}`) };
 }
-function type(host: HTMLElement, text: string) {
-  setEditorText(host, text);
-  act(() => editorOf(host).chain().focus("end").run());
-  act(() => host.querySelector<HTMLElement>(".composer-editor")!.focus());
-}
 test.each(["MacIntel", "Win32"])(
   "Ctrl-A follows composer editing conventions on %s",
   (platform) => {
@@ -81,7 +81,7 @@ test.each(["MacIntel", "Win32"])(
       .mockReturnValue(platform);
     try {
       const view = fixture();
-      type(view.host, "First paragraph\nSecond paragraph");
+      typeInEditor(view.host, "First paragraph\nSecond paragraph");
       const editor = editorOf(view.host) as unknown as Editor;
       act(() => {
         editor.commands.setHardBreak();
@@ -111,11 +111,6 @@ test.each(["MacIntel", "Win32"])(
   },
 );
 
-async function settle() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 140));
-  });
-}
 function key(host: HTMLElement, key: string, extra: KeyboardEventInit = {}) {
   const event = new KeyboardEvent("keydown", {
     key,
@@ -129,8 +124,8 @@ function key(host: HTMLElement, key: string, extra: KeyboardEventInit = {}) {
 
 test("Two Tabs open and then insert a folder; write survives submission", async () => {
   const view = fixture();
-  type(view.host, "Please check ./s");
-  await settle();
+  typeInEditor(view.host, "Please check ./s");
+  await settleCompletion();
   expect(discoverPaths).toHaveBeenLastCalledWith(
     `/sessions/${view.id}`,
     "./s",
@@ -195,8 +190,8 @@ test("A typed slash offers the folder first, while a child prefix selects matchi
       })),
     };
   });
-  type(view.host, "./src/");
-  await settle();
+  typeInEditor(view.host, "./src/");
+  await settleCompletion();
   const selected = () =>
     view.host.querySelector('[aria-selected="true"]')?.textContent;
   expect(selected()).toBe("/project/src");
@@ -206,7 +201,7 @@ test("A typed slash offers the folder first, while a child prefix selects matchi
     const editor = editorOf(view.host) as unknown as Editor;
     editor.commands.insertContent("n");
   });
-  await settle();
+  await settleCompletion();
   expect(selected()).toBe("notes.md");
   expect(
     view.host.querySelector('[role="listbox"]')?.textContent,
@@ -230,8 +225,8 @@ test("An empty directory still has an insertion action", async () => {
     directory: "/project/empty",
     entries: [],
   });
-  type(view.host, "./empty/");
-  await settle();
+  typeInEditor(view.host, "./empty/");
+  await settleCompletion();
   expect(view.host.querySelector('[aria-selected="true"]')?.textContent).toBe(
     "/project/empty",
   );
@@ -246,8 +241,8 @@ test("An empty directory still has an insertion action", async () => {
 
 test("click accepts an exact agent and does not send or notify", async () => {
   const view = fixture();
-  type(view.host, "Ask @ex");
-  await settle();
+  typeInEditor(view.host, "Ask @ex");
+  await settleCompletion();
   expect(view.host.querySelector("[role=listbox]")?.textContent).toContain(
     "@exact-agent",
   );
@@ -276,10 +271,10 @@ test("loading, empty and failed lookups consume Enter; Escape dismisses without 
     entries: [],
     problem: "missing",
   });
-  type(view.host, "./");
+  typeInEditor(view.host, "./");
   key(view.host, "Enter");
   expect(view.send).not.toHaveBeenCalled();
-  await settle();
+  await settleCompletion();
   expect(view.host.querySelector('[role="status"]')?.textContent).toContain(
     "Could not list",
   );
@@ -294,8 +289,9 @@ test("loading, empty and failed lookups consume Enter; Escape dismisses without 
 
 test("composition confirmation cannot accept a reference or send", async () => {
   const view = fixture();
-  type(view.host, "./");
-  await settle();
+  typeInEditor(view.host, "./");
+  await settleCompletion();
+  expect(view.host.querySelector('[aria-selected="true"]')).not.toBeNull();
   key(view.host, "Enter", { isComposing: true });
   expect(view.send).not.toHaveBeenCalled();
   expect(view.store.snapshot().document).toBeNull();
@@ -310,10 +306,10 @@ test("late responses cannot overwrite a new prefix, an Escape dismissal or anoth
         resolve = done;
       }),
   );
-  type(view.host, "./old");
-  await settle();
-  type(view.host, "./new");
-  await settle();
+  typeInEditor(view.host, "./old");
+  await settleCompletion();
+  typeInEditor(view.host, "./new");
+  await settleCompletion();
   await act(async () => resolve(paths("./old", "obsolete")));
   expect(view.host.querySelector("[role=listbox]")?.textContent).not.toContain(
     "obsolete",
@@ -326,8 +322,8 @@ test("late responses cannot overwrite a new prefix, an Escape dismissal or anoth
         resolve = done;
       }),
   );
-  type(view.host, "./late");
-  await settle();
+  typeInEditor(view.host, "./late");
+  await settleCompletion();
   view.render(`other-${crypto.randomUUID()}`);
   await act(async () => resolve(paths("./late", "leaked")));
   expect(view.host.querySelector("[role=listbox]")).toBeNull();
@@ -338,14 +334,14 @@ test.each(["paragraph", "hardBreak"])(
   "completion accepts on later lines after %s",
   async (separator) => {
     const view = fixture();
-    type(view.host, "First line");
+    typeInEditor(view.host, "First line");
     act(() => {
       const editor = editorOf(view.host) as unknown as Editor;
       if (separator === "paragraph") editor.commands.splitBlock();
       else editor.commands.setHardBreak();
       editor.commands.insertContent("./s");
     });
-    await settle();
+    await settleCompletion();
     expect(view.host.querySelectorAll('[role="option"]')).toHaveLength(1);
     await act(async () => key(view.host, "Tab"));
     await act(async () => key(view.host, "Tab"));
@@ -367,8 +363,8 @@ test("session suggestions exclude self and insert the selected session reference
       { id: "another-agent", status: "idle", processes: 0 },
     ],
   }));
-  type(view.host, "@");
-  await settle();
+  typeInEditor(view.host, "@");
+  await settleCompletion();
   const options = view.host.querySelectorAll('[role="option"]');
   expect(options).toHaveLength(1);
   expect(options[0]?.textContent).toContain("@another-agent");
@@ -387,8 +383,8 @@ test("session suggestions exclude self and insert the selected session reference
     truncated: false,
     agents: [{ id: view.id, status: "idle", processes: 0 }],
   }));
-  type(view.host, `@${view.id}`);
-  await settle();
+  typeInEditor(view.host, `@${view.id}`);
+  await settleCompletion();
   expect(view.host.querySelectorAll('[role="option"]')).toHaveLength(0);
   expect(view.host.querySelector('[role="status"]')?.textContent).toContain(
     "No other sessions match",

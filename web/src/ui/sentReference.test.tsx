@@ -17,11 +17,13 @@ import {
 } from "../session/store.ts";
 import { buildTree } from "../session/tree.ts";
 import {
-  editorOf,
+  holdCompletionClock,
   installStorage,
   mount,
-  setEditorText,
+  releaseCompletionClock,
+  settleCompletion,
   submitForm,
+  typeInEditor,
 } from "./composerTestKit.tsx";
 import { Transcript } from "./Transcript.tsx";
 
@@ -51,6 +53,7 @@ vi.hoisted(() => {
 
 const cleanups: (() => void)[] = [];
 beforeEach(() => {
+  holdCompletionClock();
   installStorage();
   vi.mocked(discoverAgents).mockImplementation(async (_base, prefix) => ({
     prefix,
@@ -62,6 +65,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanups.splice(0).forEach((close) => close());
+  releaseCompletionClock();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -71,18 +75,6 @@ type Submit = (
   attachments: Arrival[],
   document?: UserContent | null,
 ) => Promise<void>;
-
-async function settle() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 140));
-  });
-}
-
-function type(host: HTMLElement, text: string) {
-  setEditorText(host, text);
-  act(() => editorOf(host).chain().focus("end").run());
-  act(() => host.querySelector<HTMLElement>(".composer-editor")!.focus());
-}
 
 function renderTranscript({
   entries = [],
@@ -125,8 +117,8 @@ test("a session chosen from completion stays one clickable @session chip after s
   cleanups.push(view.close);
   view.render("sent-reference");
 
-  type(view.host, "look at @so");
-  await settle();
+  typeInEditor(view.host, "look at @so");
+  await settleCompletion();
   const row = view.host.querySelector<HTMLElement>('[role="option"]')!;
   expect(row.querySelector(".reference-completion-label")?.textContent).toBe(
     "@solid-field",
