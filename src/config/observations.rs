@@ -24,7 +24,6 @@ use std::path::{Path, PathBuf};
 use super::history::Scope;
 use crate::config::user_config::ModelSelection;
 
-/// Ranked distributions over the recorded observations.
 pub mod ranking;
 
 /// This table's half of the user state database
