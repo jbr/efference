@@ -282,7 +282,7 @@ insta = "1.49.0"
 # (`trillium-tokio`); without it the harness approximates a runtime by spawning
 # threads, and any handler touching tokio primitives (`tokio::time::timeout` in
 # the settle wait) panics off-runtime.
-trillium-testing = { version = "0.10.2", features = ["tokio"] }
+trillium-testing = { version = "0.10.3", features = ["tokio"] }
 # The status stream tests' WebSocket client (docs/operating.md): the mount only serves
 # one, so the client half is a test-only feature.
 trillium-client = { version = "0.9.22", features = ["sse", "websockets"] }

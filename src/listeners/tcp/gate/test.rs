@@ -79,8 +79,7 @@ async fn the_web_client_is_anonymous_and_the_api_is_not() {
     server.get("/sessions/work/tree").await.assert_status(401);
 
     // A non-GET outside `/v1` fails closed at the gate. JSON-typed, to pass the
-    // content-type check ahead of it, but bodiless: the gate answers without reading
-    // one, and a body still being written races the in-memory connection's close.
+    // content-type check ahead of it.
     server
         .post("/nonexistent")
         .with_request_header(KnownHeaderName::ContentType, "application/json")
@@ -373,8 +372,7 @@ async fn unsafe_methods_enforce_origin_and_content_type() {
     let (server, _guard) = tcp_server(&auth).await;
     let bearer = enrolled(&auth);
 
-    // A cross-site Origin is rejected even with a valid credential. Bodiless for the
-    // same reason as the gate's 401 above: the rejection answers unread.
+    // A cross-site Origin is rejected even with a valid credential.
     server
         .post("/v1/turns")
         .with_request_header(KnownHeaderName::Authorization, bearer.clone())

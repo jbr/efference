@@ -516,9 +516,7 @@ async fn the_enrollment_routes_are_absent_from_tcp() {
             .assert_status(404);
         server.get(path).await.assert_status(401);
     }
-    // JSON-typed to pass the gate's content-type check, and bodiless: nothing past
-    // the gate reads a body here, and one still being written races the in-memory
-    // connection's close.
+    // JSON-typed to pass the gate's content-type check.
     for path in ["/auth/approve", "/auth/devices"] {
         server
             .post(path)

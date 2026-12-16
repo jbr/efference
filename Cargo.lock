@@ -5912,7 +5912,7 @@ dependencies = [
  "futures-lite",
  "log",
  "trillium-http",
- "trillium-macros 0.2.0",
+ "trillium-macros",
 ]
 
 [[package]]
@@ -5947,7 +5947,7 @@ dependencies = [
  "smallvec",
  "thiserror 2.0.21",
  "trillium-http",
- "trillium-macros 0.2.0",
+ "trillium-macros",
  "trillium-server-common",
  "trillium-websockets",
 ]
@@ -6035,7 +6035,7 @@ dependencies = [
  "swansong",
  "sync_wrapper",
  "thiserror 2.0.21",
- "trillium-macros 0.2.0",
+ "trillium-macros",
  "type-set",
 ]
 
@@ -6060,17 +6060,6 @@ name = "trillium-logger-macros"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9484119f19c196f518dcb9b1a0053d648ef04a504dd189494ec2d2f1555ffe55"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "trillium-macros"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3caa8c474e8cfacd96ca0692f57f932891543db2147beca4758a075a7d26a0b2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6121,7 +6110,7 @@ dependencies = [
  "quinn",
  "rustls",
  "rustls-platform-verifier",
- "trillium-macros 0.2.0",
+ "trillium-macros",
  "trillium-server-common",
  "webpki-roots",
 ]
@@ -6227,9 +6216,9 @@ dependencies = [
 
 [[package]]
 name = "trillium-testing"
-version = "0.10.2"
+version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ae16f51f67e114a17665186b83068f9c6c9f230a593117d97f5586f2922591d9"
+checksum = "dad50de21b438c255467ae1e52dec459cbf753c85b3e13e06b08b8eff4c9772d"
 dependencies = [
  "async-channel",
  "async-dup",
@@ -6247,7 +6236,7 @@ dependencies = [
  "trillium",
  "trillium-client",
  "trillium-http",
- "trillium-macros 0.1.0",
+ "trillium-macros",
  "trillium-server-common",
  "trillium-tokio",
  "url",
@@ -6268,7 +6257,7 @@ dependencies = [
  "tokio-stream",
  "trillium",
  "trillium-http",
- "trillium-macros 0.2.0",
+ "trillium-macros",
  "trillium-server-common",
 ]
 
