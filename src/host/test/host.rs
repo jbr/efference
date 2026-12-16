@@ -125,7 +125,7 @@ fn stops_at_boot(cwd: &Path) -> Value {
 }
 
 /// The host's socket stack over `host`, as `serve_host` mounts it.
-async fn host_server(host: &Arc<Host>) -> TestServer<impl trillium::Handler> {
+pub(super) async fn host_server(host: &Arc<Host>) -> TestServer<impl trillium::Handler + use<>> {
     let host = Arc::clone(host);
     TestServer::new((
         trillium::Init::new(move |info: trillium::Info| {

@@ -5,6 +5,22 @@ use super::super::test::{armed, enrolled, tcp_server};
 use super::*;
 use trillium_testing::TestServer;
 
+#[test]
+fn settings_is_only_a_global_shell_route() {
+    for surface in [Surface::Host, Surface::Session] {
+        assert!(surface.spa_route("/settings"));
+        for path in [
+            "/sessions/work/settings",
+            "/settings/",
+            "/gallery",
+            "/probe",
+        ] {
+            assert!(!surface.spa_route(path), "{path}");
+        }
+    }
+    assert!(Surface::Host.spa_route("/sessions/work/tree/a/"));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_web_client_is_anonymous_and_the_api_is_not() {
     let (auth, _state) = armed("page-vs-api");

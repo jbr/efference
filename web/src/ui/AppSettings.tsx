@@ -1,19 +1,14 @@
-import { settingsHref } from "./settingsHref.ts";
 import { useEffect, useRef } from "react";
 import { Interface } from "./Interface.tsx";
 import { AppHeader } from "./AppHeader.tsx";
-import { navigate, useSearch } from "./route.ts";
+import { navigate } from "./route.ts";
 import "./AppSettings.css";
 
 export function AppSettingsLink() {
   return (
     <a
       className="app-settings-link"
-      href={settingsHref(
-        typeof location === "undefined" ? "/" : location.pathname,
-        typeof location === "undefined" ? "" : location.search,
-        true,
-      )}
+      href="/settings"
       title="App settings"
       aria-label="App settings"
     >
@@ -36,20 +31,16 @@ export function AppSettingsLink() {
 }
 
 export function AppSettings() {
-  const open = new URLSearchParams(useSearch()).has("settings");
   const dialog = useRef<HTMLDialogElement>(null);
-  const close = () =>
-    navigate(
-      settingsHref(location.pathname, location.search, false),
-      "replace",
-    );
+  const close = () => {
+    if (history.state?.settingsFrom) history.back();
+    else navigate("/", "replace");
+  };
   useEffect(() => {
-    if (!open) return;
     const element = dialog.current;
     element?.showModal();
     return () => element?.close();
-  }, [open]);
-  if (!open) return null;
+  }, []);
   return (
     <dialog
       ref={dialog}

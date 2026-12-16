@@ -12,7 +12,7 @@ the reference TUI does.
 
 For UI polish and transient-state debugging in a dev build:
 
-- **Component gallery:** open `/?gallery` for fixture-driven components and composed
+- **Component gallery:** open `/gallery` for fixture-driven components and composed
   transcript states. See [The design gallery](#the-design-gallery--websrcgallery).
 - **Stream tape and replay API:** off by default; switch on the stream scrubber
   in app settings to record. Then use `window.__scrub` to `hold()`, `step(n)`,
@@ -412,13 +412,13 @@ new-session form below.
 
 **Entering a session is a client-side navigation, and each session keeps its own state.** A
 card's title is an `<a href>` to `/sessions/<id>/`, and the back affordance in the top bar is
-the wordmark, a link to `/` only when the base is non-empty. `ui/route.ts` installs one click
-listener on the document: a plain primary-button click on an anchor whose target is the list
-or a session's own view is a `pushState` and a re-render, and every other click (a modified
+the wordmark, a link to `/` only when the base is non-empty. TanStack Router matches the code-defined routes in `ui/App.tsx`; the shared layout owns authentication and the active page. Session data, subscriptions and warm stores stay outside the router. `ui/route.ts` installs one click
+listener on the document: a plain primary-button click on an anchor whose target is the list,
+settings or a session's own view is a TanStack history push and a re-render, and every other click (a modified
 one, a `target`, `/tree`, `/auth/…`) is left to the browser — so the links stay real anchors.
 `popstate` re-renders the same way. A card is an article whose title link is stretched over it,
 so the whole card opens the session while the supervisor links and the menu stay separately
-clickable. The client routes besides `/` are `/tree` and its `/tree/<path>`
+clickable. The tree entry points are `/tree` and its `/tree/<path>`
 subtree — the load-only routes a relative workspace link's `href` uses, the
 subtree naming the file or directory the viewer opens, with an optional
 `#L42` or `#L42-L48` fragment naming a line or inclusive range in that file —
@@ -426,7 +426,7 @@ and they are `/sessions/<id>/tree/…` under a host: the same routes with the
 base in front of them, which is why the routes are read with the base removed.
 
 What makes a switch safe is that a session's base is fixed for the life of its view. The api
-layer derives the base from `location` on every call (`api/base.ts`), so `connect` captures it
+layer derives the session base from the active page (the background page while settings is open) on every call (`api/base.ts`), so `connect` captures it
 when a view mounts and passes it to the catch-up read and the stream (`fetchLogTail`,
 `openStream`), whose reconnects must reach the session they began on even after the page has
 moved. `ui/App.tsx` keys the session view by base, so inspector selection, the open file, the
@@ -2161,8 +2161,10 @@ top bar. A non-`live` connection replaces the turn readout in the composer foote
 
 `ui/AppSettings.tsx` exposes browser-wide preferences from the home and session
 headers. The fullscreen settings dialog reuses `AppHeader` and the page/theme
-tokens; its title uses the prose font. The `settings` query parameter addresses
-the view without adding a host route. Opening, closing, and browser Back leave
+tokens; its title uses the prose font. The global route is `/settings`. On an in-app visit the history entry
+contains the background pathname and search, not a return URL in the query.
+Done and Escape go back; on direct entry they replace the page with `/`.
+Push registration uses the host root regardless of the background session. Opening, closing, and browser Back leave
 the underlying session or home view mounted, including composer and launch
 state; query-only navigation does not reset window scroll. The modal dialog
 provides focus containment, background inertness, and Escape dismissal.
@@ -2763,7 +2765,7 @@ keeps (`api/bearer.ts`); the app takes it from there (*A refused bearer is decid
 `apiFetch`*, under *Layering*). When a code expires, the view shows that it expired and offers a new one. The
 SPA index answers the client's
 named routes and nothing else (`SPA_ROUTES`, `src/listeners/tcp/gate.rs`) — a broader index
-fallback would answer scanner probes `200`. On a host those routes are also answered
+fallback would answer scanner probes `200`. On a host all except `/settings` are also answered
 under a session prefix, which is the one place the anonymous shell sits among guarded
 paths ([web-bind.md](web-bind.md)). The exact shell routes remain available when
 that session is absent: the host resolver lets them reach the frontend, whose
@@ -2801,7 +2803,7 @@ autosizing inflates an overflowing block), not only as a horizontal scroll, so
 
 ### The design gallery — `web/src/gallery/`
 
-With `?gallery` on the URL (dev builds), the page renders the client's widgets
+At `/gallery` (dev builds), the page renders the client's widgets
 on fixture data instead of the app. A section index links to composed scenes,
 buttons, neon glyphs, session
 tabs and their hover card, composers, code/results, overlong values (a transcript with a path chip and result lines wider than a phone), images, session cards, archived

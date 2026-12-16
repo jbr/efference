@@ -26,6 +26,7 @@
     "@shikijs/langs": "^4.5.0",
     "@shikijs/langs-precompiled": "^4.5.0",
     "@shikijs/themes": "^4.5.0",
+    "@tanstack/react-router": "^1.171.0",
     "@tiptap/core": "^3.34.0",
     "@tiptap/extension-document": "^3.34.0",
     "@tiptap/extension-hard-break": "^3.34.0",

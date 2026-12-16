@@ -97,5 +97,6 @@ test("fallback stage replacement preserves owned depth; explicit home does not c
   act(() => navigate("/"));
   expect(location.pathname + location.search).toBe("/");
   expect(launch.page).toBeNull();
-  expect(history.state).toBeNull();
+  expect(history.state?.launchDepth).toBeUndefined();
+  expect(history.state?.launchFrom).toBeUndefined();
 });

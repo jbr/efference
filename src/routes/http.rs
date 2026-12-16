@@ -266,7 +266,7 @@ mod rooms;
 mod state;
 mod title;
 mod turns;
-mod web_push;
+pub(crate) mod web_push;
 
 /// The control API (docs/control-channel.md): every `(method, path)` the daemon answers,
 /// as one `Router`. Each route is a named `async fn` in a sibling module under `http/`;

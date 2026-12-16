@@ -194,9 +194,9 @@ them with the page's bearer, read from the same IndexedDB database, store, and k
 the page keeps it under (`web/src/api/bearer.ts`, [web-bind.md](web-bind.md)).
 With none stored they fail as unauthenticated, and the next app open repairs the
 row.
-A worker has no page to read its control base from; it takes `/sessions/<id>`
-from an open window's URL and otherwise posts at the root, which a host does not
-serve — the next app open then repairs it.
+The worker and the page use the listener root on both bindings, even when
+no session exists or no window is open. Older clients can still use the
+session-prefixed routes, which access the same key and subscription store.
 
 The worker is registered on the dev path too (`/sw.js?dev=1`, which caches
 nothing; [web-client.md](web-client.md)), so a dev-proxy host can hold

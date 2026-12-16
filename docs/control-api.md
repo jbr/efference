@@ -62,6 +62,10 @@ the two SSE streams (`text/event-stream`).
 `efference --host` ([control-channel.md](control-channel.md)) serves several
 sessions from one process. Its own routes are the listener's, not a session's:
 
+- `GET /v1/push` and `POST` or `DELETE /v1/push/subscriptions` — the machine's
+  VAPID public key and subscription management ([web-push.md](web-push.md)).
+  Use the listener root, even when viewing a session. Session-prefixed routes
+  remain available for older clients.
 - `GET /sessions` — the listing:
   `[{"id": …, "cwd": …, "working"?: …, "title"?: …, "created_by"?: …, "status": …, "processes": n}, …]`,
   the hosted sessions sorted by id, each with its project directory as `cwd` (what a

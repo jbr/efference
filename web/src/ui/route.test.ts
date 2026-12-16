@@ -23,7 +23,7 @@ describe("plain link clicks", () => {
   let uninstall: () => void;
 
   beforeEach(() => {
-    window.history.replaceState(null, "", "/?gallery");
+    window.history.replaceState(null, "", "/gallery");
     vi.spyOn(window, "scrollTo").mockImplementation(() => {});
     uninstall = installLinkNavigation();
   });
@@ -56,12 +56,11 @@ describe("plain link clicks", () => {
     // neither, so the test pins only that the router declined to intercept it.
     const event = click("#session-tabs");
     expect(event.defaultPrevented).toBe(false);
-    expect(location.pathname).toBe("/");
-    expect(location.search).toBe("?gallery");
+    expect(location.pathname).toBe("/gallery");
   });
 
   it("still intercepts a same-page link with no fragment so the page does not reload", () => {
-    const event = click("/?gallery");
+    const event = click("/gallery");
     expect(event.defaultPrevented).toBe(true);
   });
 

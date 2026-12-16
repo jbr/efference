@@ -54,6 +54,13 @@ async fn push_key_is_the_derived_vapid_public_key() {
         assert_eq!(point[0], 0x04, "the uncompressed point tag");
     });
 
+    // No active session is required to enroll. Both bindings serve the same key.
+    let host = Host::new(crate::inference::InferenceRegistry::empty(), baseline_env());
+    let hosted = host::host_server(&host).await;
+    let key = hosted.get("/v1/push").await;
+    key.assert_status(200);
+    assert_eq!(key.body(), conn.body());
+
     crate::platform::auth::Root::install(None);
     let conn = server.get("/v1/push").await;
     conn.assert_status(500);
@@ -92,4 +99,13 @@ async fn an_unsubscribe_without_an_endpoint_is_refused() {
         .await;
     conn.assert_status(400);
     conn.assert_json_body_with(|answer: &Value| assert_eq!(answer["code"], "bad_request"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn push_subscription_routes_need_no_session() {
+    let host = Host::new(crate::inference::InferenceRegistry::empty(), baseline_env());
+    let server = host::host_server(&host).await;
+    let path = "/v1/push/subscriptions";
+    server.post(path).with_body("{}").await.assert_status(400);
+    server.delete(path).with_body("{}").await.assert_status(400);
 }

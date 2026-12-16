@@ -356,16 +356,17 @@ export async function sendAttention(report: AttentionReport): Promise<void> {
   await throwIfFailed(response);
 }
 
-export const fetchPushKey = () => get<PushKey>("/v1/push");
+// Browser subscriptions belong to the listener, not the visible session.
+export const fetchPushKey = () => requestAt<PushKey>("GET", "/v1/push");
 // The browser's `PushSubscription.toJSON()` shape is what the daemon accepts,
 // so this forwards it unreshaped. An upsert on the endpoint: a page that
 // re-registers leaves one entry.
 export const subscribePush = (subscription: PushSubscriptionJSON) =>
-  post<StatusBody>("/v1/push/subscriptions", subscription);
+  requestAt<StatusBody>("POST", "/v1/push/subscriptions", subscription);
 // Forget one subscription. Always 200 — an unsubscribe names an end state, and
 // the browser may have already dropped it.
 export const unsubscribePush = (endpoint: string) =>
-  del<StatusBody>("/v1/push/subscriptions", { endpoint });
+  requestAt<StatusBody>("DELETE", "/v1/push/subscriptions", { endpoint });
 
 // Ask to sign this browser in; `label` is what the host lists it as. Outside /v1
 // and outside the base: sign-in is the *listener's* surface, so it is at the root

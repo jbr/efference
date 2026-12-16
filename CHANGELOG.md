@@ -14,6 +14,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Fixed
 
+- You can enable notifications from App settings on the home page, even with no sessions open.
+
 - Encrypted reasoning from Chat Completions providers (such as subq's `rt1.` traces) is shown as redacted thinking in the web client and the TUI, instead of as a block of base64 text, and is no longer streamed as thinking.
 
 ## [2026.12.0] - 2026-12-08

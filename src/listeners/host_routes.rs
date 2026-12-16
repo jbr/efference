@@ -13,6 +13,7 @@ use crate::routes::host_http::{
     preview_session, read_session, register_participant, report_attention, start_login,
 };
 use crate::routes::http::control_routes;
+use crate::routes::http::web_push::{read_push_key, subscribe, unsubscribe};
 use trillium::Conn;
 use trillium_router::Router;
 use trillium_router::RouterConnExt;
@@ -84,6 +85,13 @@ pub(crate) fn host_routes(files: bool) -> impl trillium::Handler {
             participant_send_direct,
         )
         .post("/v1/rooms/direct/:address", direct_to_participant)
+        // Web push subscriptions are machine-scoped, not session-scoped
+        // (docs/web-push.md), so a host serves them at its root with no
+        // session to name. The session-prefixed paths below remain for
+        // deployed clients that derive their base from the page URL.
+        .get("/v1/push", read_push_key)
+        .post("/v1/push/subscriptions", subscribe)
+        .delete("/v1/push/subscriptions", unsubscribe)
         // The wildcard remainder becomes the conn's path, so the control routes
         // match `/v1/…` exactly as they do at a session bind's root.
         //

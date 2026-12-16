@@ -46,6 +46,7 @@ const SESSION_PREFIX = /^\/sessions\/[A-Za-z0-9._-]+(?=\/|$)/;
 const unprefixed = (pathname) => pathname.replace(SESSION_PREFIX, "") || "/";
 
 const isShellRoute = (pathname) => {
+  if (pathname === "/settings") return true;
   const route = unprefixed(pathname);
   return SHELL_ROUTES.includes(route) || route.startsWith("/tree/");
 };
@@ -230,25 +231,6 @@ self.addEventListener("pushsubscriptionchange", (event) => {
   event.waitUntil(resubscribe(event.oldSubscription ?? null));
 });
 
-/** The control base to post to. The worker has no page of its own, so it reads
- * the base off an open window (`/sessions/<id>` under a host, mirroring
- * `deriveBase` in src/api/base.ts); with none open it uses the root, which a
- * session daemon answers and a host does not — that case is repaired by the
- * next app open. */
-async function controlBase() {
-  const windows = await self.clients.matchAll({
-    type: "window",
-    includeUncontrolled: true,
-  });
-  for (const client of windows) {
-    const match = /^\/sessions\/[A-Za-z0-9._-]+(?=\/|$)/.exec(
-      new URL(client.url).pathname,
-    );
-    if (match) return match[0];
-  }
-  return "";
-}
-
 /** Where the page keeps its bearer: the database, store, and key that
  * `BEARER_DB`, `BEARER_STORE`, and `BEARER_KEY` name in src/api/bearer.ts;
  * src/pwa.test.ts pins that the two spellings agree. */
@@ -292,7 +274,6 @@ function storedBearer() {
 
 async function resubscribe(old) {
   try {
-    const base = await controlBase();
     // The routes below are under the `/v1` gate (docs/web-push.md). With no
     // bearer stored they answer `401`, and the page's resubscribe-on-open
     // repairs the row instead.
@@ -301,7 +282,7 @@ async function resubscribe(old) {
       token === null ? {} : { authorization: `Bearer ${token}` };
     let key = old?.options?.applicationServerKey ?? null;
     if (!key) {
-      const response = await fetch(`${base}/v1/push`, { headers: credential });
+      const response = await fetch("/v1/push", { headers: credential });
       if (!response.ok) return;
       const { key: b64 } = await response.json();
       const padded = b64
@@ -314,13 +295,13 @@ async function resubscribe(old) {
       userVisibleOnly: true,
       applicationServerKey: key,
     });
-    await fetch(`${base}/v1/push/subscriptions`, {
+    await fetch("/v1/push/subscriptions", {
       method: "POST",
       headers: { ...credential, "content-type": "application/json" },
       body: JSON.stringify(subscription.toJSON()),
     });
     if (old && old.endpoint !== subscription.endpoint) {
-      await fetch(`${base}/v1/push/subscriptions`, {
+      await fetch("/v1/push/subscriptions", {
         method: "DELETE",
         headers: { ...credential, "content-type": "application/json" },
         body: JSON.stringify({ endpoint: old.endpoint }),

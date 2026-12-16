@@ -7,7 +7,7 @@ use crate::protocol::answers::{PushKey, StatusBody, StatusWord};
 /// machine's VAPID public key, which is `applicationServerKey` verbatim.
 /// Under `/v1` with everything else, so the service worker's never-cache
 /// rule and the TCP gate cover it without either learning a new prefix.
-pub(super) async fn read_push_key(conn: Conn) -> Conn {
+pub(crate) async fn read_push_key(conn: Conn) -> Conn {
     let Some(root) = crate::platform::auth::Root::installed() else {
         return fail(conn, ErrorCode::Internal, NO_ROOT);
     };
@@ -19,7 +19,7 @@ pub(super) async fn read_push_key(conn: Conn) -> Conn {
 /// produces — so the client forwards what it was handed rather than
 /// reshaping it. An upsert on the endpoint, which is what makes a repeated
 /// POST from a page reload idempotent.
-pub(super) async fn subscribe(mut conn: Conn) -> Conn {
+pub(crate) async fn subscribe(mut conn: Conn) -> Conn {
     let body = conn.request_body_string().await.unwrap_or_default();
     let subscription = match serde_json::from_str::<crate::platform::push::SubscriptionJson>(&body)
     {
@@ -46,7 +46,7 @@ pub(super) async fn subscribe(mut conn: Conn) -> Conn {
 /// unsubscribe is a statement about the end state, and a browser that
 /// unsubscribes twice is not in error. The endpoint rides in a body rather
 /// than the path because it is an absolute URL.
-pub(super) async fn unsubscribe(mut conn: Conn) -> Conn {
+pub(crate) async fn unsubscribe(mut conn: Conn) -> Conn {
     let body = conn.request_body_string().await.unwrap_or_default();
     let endpoint = match serde_json::from_str::<PushUnsubscribeBody>(&body) {
         Ok(b) => b.endpoint,

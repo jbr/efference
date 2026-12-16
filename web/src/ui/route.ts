@@ -1,43 +1,27 @@
-// Client-side navigation between the host's pages (docs/web-client.md): the
-// list at `/` and one session's view at `/sessions/<id>/`. The page is loaded
-// once; entering a session, switching to another, or returning to the list is a
-// `pushState` and a re-render, so the shell, the header and the other
-// sessions' warm stores (session/registry.ts) survive the move.
-//
-// Only those two routes are client-side. Every other same-origin path (the
-// attachment links, `/auth/…`) is left to the browser, and so is anything the
-// browser would open elsewhere — a modified click, a `target`, a download.
-
+// Plain anchors and imperative actions share TanStack Router's history. Keep
+// registration lazy: individual screens also render outside a browser.
+import { createBrowserHistory } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
-import { clientRoute, deriveRoute } from "../api/base.ts";
+import { clientRoute, deriveRoute, pageLocation } from "../api/base.ts";
 import { launchPage } from "./newSessionRoutes.ts";
 
-const listeners = new Set<() => void>();
-const notify = () => listeners.forEach((listener) => listener());
+let browser: ReturnType<typeof createBrowserHistory> | undefined;
+export function appHistory() {
+  if (!browser) {
+    browser = createBrowserHistory();
+    // The API and attention tracking read location synchronously. Commit
+    // queued writes before subscribers observe a change of session.
+    browser.subscribe(() => browser?.flush());
+  }
+  return browser;
+}
 
-/** Hear every client-side navigation and history pop. */
 export function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  window.addEventListener("popstate", listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("popstate", listener);
-  };
+  return appHistory().subscribe(listener);
 }
 
-// Read through a guard: a page rendered with no `location` — a server render,
-// or a test of one screen on its own — has neither a pathname nor a query.
-const readPathname = () =>
-  typeof location === "undefined" ? "/" : location.pathname;
-const readSearch = () =>
-  typeof location === "undefined" ? "" : location.search;
+const readSearch = () => pageLocation().search;
 
-/** The page's pathname, re-read on every navigation and every pop. */
-export function usePathname(): string {
-  return useSyncExternalStore(subscribe, readPathname, readPathname);
-}
-
-/** The query, including app settings, heard without remounting the page. */
 export function useSearch(): string {
   return useSyncExternalStore(subscribe, readSearch, readSearch);
 }
@@ -46,7 +30,8 @@ export function useSearch(): string {
  * session's own view (not a route inside one — `/tree` is the session view's
  * to read). */
 export function isClientPath(pathname: string): boolean {
-  if (pathname === "/") return true;
+  if (pathname === "/" || pathname === "/settings") return true;
+  if (import.meta.env.DEV && pathname === "/gallery") return true;
   return pathname.startsWith("/sessions/") && deriveRoute(pathname) === "/";
 }
 /** The tree route a page was loaded at, with any base already removed:
@@ -95,7 +80,12 @@ export function navigate(href: string, mode: "push" | "replace" = "push") {
   const target = url.pathname + url.search;
   // Launch entries own only the history created inside this client. A direct
   // URL has no depth, even after visiting further launch stages.
-  let state = null;
+  let state;
+  if (url.pathname === "/settings" && mode === "push") {
+    state = {
+      settingsFrom: { pathname: location.pathname, search: location.search },
+    };
+  }
   if (url.pathname === "/" && launchPage(url.search) !== null) {
     const from = location.pathname === "/" ? launchPage(location.search) : null;
     const depth = history.state?.launchDepth;
@@ -109,10 +99,8 @@ export function navigate(href: string, mode: "push" | "replace" = "push") {
       launchFrom: mode === "replace" ? history.state?.launchFrom : from,
     };
   }
-  if (mode === "replace") history.replaceState(state, "", target);
-  else history.pushState(state, "", target);
-  if (changedPage) window.scrollTo(0, 0);
-  notify();
+  appHistory()[mode](target, state);
+  if (changedPage && url.pathname !== "/settings") window.scrollTo(0, 0);
 }
 
 /** The `<a>` a click landed in, when the click is the plain primary-button

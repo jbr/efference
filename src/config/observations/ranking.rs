@@ -1,7 +1,8 @@
 //! Ranked distributions over recorded launch observations
 //! (docs/state-store.md).
 //!
-//! [`Ranking`] answers one role's question from one consistent snapshot of
+//! [`Ranking`](crate::config::observations::ranking::Ranking) computes
+//! results for one role from a consistent snapshot of
 //! rows and one caller-supplied timestamp: every outcome the observations
 //! contain for that role, best-scoring first, untruncated. An observation's
 //! weight decays exponentially — half its weight every thirty days

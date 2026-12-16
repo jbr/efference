@@ -13,6 +13,9 @@ import {
   claimSignIn,
   continueLoop,
   fetchSessions,
+  fetchPushKey,
+  subscribePush,
+  unsubscribePush,
   requestSignIn,
 } from "./http.ts";
 
@@ -96,3 +99,24 @@ test("session identity can be bound to an explicit base across navigation", () =
   expect(sessionId("/sessions/origin")).toBe("origin");
   expect(sessionId("")).toBeNull();
 });
+
+test.each(["/", "/settings", "/sessions/work/"])(
+  "push is listener-wide from %s",
+  async (path) => {
+    history.pushState({}, "", path);
+    const calls: [string | undefined, string][] = [];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      calls.push([init.method, url]);
+      return Promise.resolve(new Response("{}"));
+    });
+    const endpoint = "https://push.example/sub";
+    await fetchPushKey();
+    await subscribePush({ endpoint });
+    await unsubscribePush(endpoint);
+    expect(calls).toEqual([
+      ["GET", "/v1/push"],
+      ["POST", "/v1/push/subscriptions"],
+      ["DELETE", "/v1/push/subscriptions"],
+    ]);
+  },
+);

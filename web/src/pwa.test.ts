@@ -3,6 +3,22 @@ import { BEARER_DB, BEARER_KEY, BEARER_STORE } from "./api/bearer.ts";
 import { workerUrl } from "./pwa.ts";
 import worker from "../public/sw.js?raw";
 
+it("matches the gate's shell routes offline, including global settings only", () => {
+  const shell = new Function("self", `${worker}\nreturn isShellRoute;`)({
+    location: new URL("https://host/sw.js"),
+    addEventListener: () => {},
+  });
+  for (const path of ["/", "/settings", "/sessions/work/tree/a/"])
+    expect(shell(path)).toBe(true);
+  for (const path of [
+    "/sessions/work/settings",
+    "/settings/",
+    "/gallery",
+    "/probe",
+  ])
+    expect(shell(path)).toBe(false);
+});
+
 it("names the non-caching worker for the dev path only", () => {
   expect(workerUrl(true)).toBe("/sw.js");
   expect(workerUrl(false)).toBe("/sw.js?dev=1");
@@ -38,7 +54,8 @@ it("sends the bearer on each of the push repair's requests", () => {
   // endpoint's removal. Each carries the stored bearer.
   const repair = worker.slice(worker.indexOf("async function resubscribe("));
   expect(repair.match(/\bfetch\(/g)).toHaveLength(3);
-  expect(repair).toContain("fetch(`${base}/v1/push`, { headers: credential })");
+  expect(repair).toContain('fetch("/v1/push", { headers: credential })');
+  expect(repair.match(/fetch\("\/v1\/push\/subscriptions"/g)).toHaveLength(2);
   expect(repair.match(/headers: \{ \.\.\.credential, /g)).toHaveLength(2);
   expect(repair).toContain(
     "token === null ? {} : { authorization: `Bearer ${token}` }",

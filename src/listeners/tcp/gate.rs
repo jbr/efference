@@ -40,6 +40,10 @@ impl Surface {
     /// there too. The enumeration stays exact either way: `/sessions/<id>/anything`
     /// outside the named routes and the `/tree/` subtree is still a `404`.
     pub(in crate::listeners) fn spa_route(self, path: &str) -> bool {
+        // Global only: do not strip a session prefix before checking settings.
+        if path == "/settings" {
+            return true;
+        }
         let route = match self {
             Surface::Host => session_scoped(path).unwrap_or(path),
             Surface::Session => path,

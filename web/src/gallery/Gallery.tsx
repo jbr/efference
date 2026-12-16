@@ -2,7 +2,7 @@ import { UpstreamSpecimens } from "./UpstreamSpecimens.tsx";
 import { RangeContentSpecimens } from "./RangeContentSpecimens.tsx";
 // The design gallery: the client's widgets on one page, on fixture data, for
 // iterating on the visual language without driving a live session to each
-// state. Dev builds only — main.tsx imports it behind `?gallery` under
+// state. Dev builds only — App.tsx imports it at `/gallery` under
 // import.meta.env.DEV, so it is never in the shipped bundle.
 //
 // Components that render from props alone are the real ones; the stateful

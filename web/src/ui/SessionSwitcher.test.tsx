@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { appHistory } from "./route.ts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -183,8 +184,8 @@ test("an idle session archives once and replaces the current route only after su
   const finish = pendingRequest();
   mount();
   click(tab());
-  const replace = vi.spyOn(history, "replaceState");
-  const push = vi.spyOn(history, "pushState");
+  const replace = vi.spyOn(appHistory(), "replace");
+  const push = vi.spyOn(appHistory(), "push");
   click(action("Archive session"));
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(fetchMock).toHaveBeenCalledWith(
