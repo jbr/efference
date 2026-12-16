@@ -6,8 +6,11 @@
 #   requests that are not drafts, on Linux only. A push to main there runs only the cache
 #   lookup below, and the checks themselves when the lookup misses.
 # - In the public repository standard runners cost nothing. It runs on every push to
-#   main, which the publish run makes, on Linux and macOS, and on the filtered tree, so a
-#   pass there also confirms that the published paths build and pass on their own.
+#   main, which the publish run makes, on the filtered tree, so a pass there also confirms
+#   that the published paths build and pass on their own.
+#
+# Linux only in both: hosted macOS runners are often not assigned within GitHub's
+# fifteen-minute limit, and a job cancelled for that fails the run.
 name: CI
 
 on:
@@ -85,7 +88,7 @@ jobs:
           save-if: false
 
   check:
-    name: Check (${{ matrix.os }})
+    name: Check
     needs: seeded
     # `!cancelled()` because `seeded` is skipped on every event but a private push, and a
     # job whose need was skipped is otherwise skipped with it.
@@ -96,12 +99,7 @@ jobs:
         || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
         || (github.event_name == 'push' && needs.seeded.outputs.hit != 'true')
       ) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # A macOS minute counts as ten against the private allowance.
-        os: ${{ fromJSON(github.event.repository.private && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     # A job's default limit is six hours; a hung test would otherwise spend them.
     timeout-minutes: 45
     steps:
