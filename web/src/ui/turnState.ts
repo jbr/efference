@@ -11,6 +11,7 @@ import type {
   CurrentOperations,
   LoopPhase,
   Stall,
+  StoppedAt,
 } from "../api/types.ts";
 import { kilotokens } from "./compact.ts";
 import { operationText, operationTitle } from "./operations.ts";
@@ -39,6 +40,9 @@ export interface TurnTopics {
   /** A retry of the upstream is waiting (the `upstream_retry` topic). */
   retrying?: boolean;
   view?: OperationsView | null;
+  /** Where the session's latest `Resumed` entry says it stopped; read for the
+   * resume hold only. */
+  stoppedAt?: StoppedAt | null;
 }
 
 /**
@@ -49,7 +53,13 @@ export interface TurnTopics {
  */
 export function turnState(
   phase: LoopPhase | null,
-  { stall = null, cold = null, retrying = false, view = null }: TurnTopics = {},
+  {
+    stall = null,
+    cold = null,
+    retrying = false,
+    view = null,
+    stoppedAt = null,
+  }: TurnTopics = {},
 ): TurnState {
   const compacting = (view?.operations?.compaction ?? null) !== null;
   const current = phase ?? { phase: "idle" };
@@ -103,9 +113,12 @@ export function turnState(
     }
     if (current.reason === "resume_held") {
       return {
-        text: "resumed after a restart · send to continue",
+        text:
+          stoppedAt?.kind === "call"
+            ? `resumed · send to run ${stoppedAt.call}`
+            : "resumed · send to continue",
         title:
-          "the host restarted mid-turn; nothing runs until a send or an empty send",
+          "the session was reopened mid-turn; nothing runs until a send or an empty send",
         kind: "parked",
       };
     }

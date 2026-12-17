@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::state::{Cost, Stage};
-use crate::record::log::Seq;
+use crate::record::log::{Seq, StoppedAt};
 
 /// The most of a closing message the view carries. Past it the message is cut on a char
 /// boundary and the view says how much was left out.
@@ -186,8 +186,12 @@ pub enum Block {
         connection: Option<String>,
     },
     /// A resumed session stopped at its pending batch, waiting for a continue or a turn
-    /// before it sends a request or runs a call (docs/resumption.md).
-    ResumeHeld,
+    /// before it sends a request or runs a call (docs/resumption.md). `stopped_at` is
+    /// where the batch stood, from the session's latest `Resumed` entry.
+    ResumeHeld {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stopped_at: Option<StoppedAt>,
+    },
 }
 
 /// One thing a working loop is doing: an open operation, a retry, or the pace.

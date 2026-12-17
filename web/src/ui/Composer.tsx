@@ -40,6 +40,7 @@ import type {
   NewerVersion,
   PaceView,
   Stall,
+  StoppedAt,
   UserContent,
   Verbs,
 } from "../api/types.ts";
@@ -110,6 +111,7 @@ export function Composer({
   triage = [],
   followLink,
   newerVersion = null,
+  stoppedAt = null,
 }: {
   submit: (
     text: string,
@@ -155,6 +157,9 @@ export function Composer({
   /** The `newer_version` topic (docs/update-check.md): a release newer than the
    * host, stated beside the turn readout. */
   newerVersion?: NewerVersion | null;
+  /** Where the latest `Resumed` entry says the session stopped: the resume hold's
+   * readout names the call a send runs. */
+  stoppedAt?: StoppedAt | null;
 }) {
   const base = apiBase();
   const store = useMemo(() => acquireDraft(base), [base]);
@@ -426,6 +431,7 @@ export function Composer({
     cold,
     retrying,
     view: { operations, model, now },
+    stoppedAt,
   });
   const statusMessage = error ? { text: error, error: true } : status;
 

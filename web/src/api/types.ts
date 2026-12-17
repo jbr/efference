@@ -399,6 +399,35 @@ export type Block =
     }
   | {
       kind: "resume_held";
+      stopped_at?: StoppedAt | null;
+    };
+/**
+ * Where a pending batch stood when a session was reopened at it: the first call of the
+ * batch that never started, since calls run in call order, or the captured results when
+ * every call has started (docs/resumption.md). `call` is the operator-facing label of
+ * the call, as a status names a held call.
+ *
+ * This interface was referenced by `ControlChannel`'s JSON-Schema
+ * via the `definition` "StoppedAt".
+ */
+export type StoppedAt =
+  | {
+      call_id: CallId;
+      kind: "question";
+    }
+  | {
+      call: string;
+      call_id: CallId;
+      kind: "gate";
+    }
+  | {
+      call: string;
+      call_id: CallId;
+      kind: "call";
+    }
+  | {
+      count: number;
+      kind: "results";
     };
 /**
  * Why the loop is [`LoopPhase::Blocked`].
@@ -3795,6 +3824,12 @@ export interface Resumed {
    * restored, and projection skips them (docs/resumption.md). Absent reads as `None`.
    */
   resumes_after?: number | null;
+  /**
+   * Present only when the session resumed at a pending batch: where the batch stood
+   * when the host stopped (docs/resumption.md). Absent reads as `None`, as it does for
+   * an entry written before this field existed.
+   */
+  stopped_at?: StoppedAt | null;
   /**
    * How the tools the resumed session advertises differ from the last `tools[]` the
    * log recorded (docs/resumption.md). Empty (and absent from the entry) when they are

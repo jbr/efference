@@ -11,6 +11,7 @@ import type {
   CallId,
   ProcessState,
   Spot,
+  StoppedAt,
   StreamDelta,
   UserContent,
 } from "../api/types.ts";
@@ -165,6 +166,16 @@ export function spotFor(entries: LogEntry[], callId: CallId): Spot | null {
   for (let i = entries.length - 1; i >= 0; i--) {
     const p = entries[i].payload;
     if ("Spot" in p && p.Spot.call_id === callId) return p.Spot;
+  }
+  return null;
+}
+
+/** Where the session's latest `Resumed` entry says it stopped, or `null` when
+ * the log holds none or the entry records no stop point. */
+export function stoppedAtOf(entries: LogEntry[]): StoppedAt | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const p = entries[i].payload;
+    if ("Resumed" in p) return p.Resumed.stopped_at ?? null;
   }
   return null;
 }

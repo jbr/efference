@@ -11,7 +11,10 @@
 //! its undecided calls have not run, and the session resumes at it.
 
 use crate::record::log::Telemetry;
-use crate::record::log::{CallId, LogEntry, Payload, Seq, ToolCall, Turn, WireState};
+use crate::record::log::{
+    CallId, LogEntry, Payload, Seq, Stance, StoppedAt, ToolCall, Turn, WireState,
+};
+use crate::record::names::tools::ASK;
 use crate::record::project::skipped_seqs;
 
 /// Where one call of a completion stands in the log.
@@ -187,4 +190,54 @@ pub fn last_live_completion(entries: &[LogEntry]) -> Result<Option<Completion>, 
 pub fn pending_batch(entries: &[LogEntry]) -> Option<Completion> {
     let completion = last_live_completion(entries).ok().flatten()?;
     (!completion.has_started() && !completion.is_clean()).then_some(completion)
+}
+
+/// Where the pending batch of `resumption` stood when the host stopped, for the `Resumed`
+/// entry (docs/resumption.md): the first call that never started, which is a question
+/// when it is an `ask`, a held call when its latest `Spot` entry has the stance `gate` or
+/// `watch`, and a call to run otherwise; with no such call, the captured results that
+/// have no verdict. `None` when `resumption` has no pending calls. `entries` are the
+/// log [`resume_point`] read; the batch is read from the entries up to the one it rolled
+/// back to. `label` names a call for the operator.
+pub fn stopped_at(
+    entries: &[LogEntry],
+    resumption: &Resumption,
+    label: impl Fn(&ToolCall) -> String,
+) -> Option<StoppedAt> {
+    if resumption.pending.is_empty() {
+        return None;
+    }
+    let live = match resumption.resumes_after {
+        Some(after) => {
+            let end = entries.iter().position(|e| e.seq == after)? + 1;
+            &entries[..end]
+        }
+        None => entries,
+    };
+    let batch = pending_batch(live)?;
+    let first = batch
+        .calls
+        .iter()
+        .find(|(_, state)| *state == CallState::NeverStarted);
+    let Some((call, _)) = first else {
+        let count = batch
+            .calls
+            .iter()
+            .filter(|(_, state)| matches!(state, CallState::Captured { .. }))
+            .count();
+        return Some(StoppedAt::Results { count });
+    };
+    let call_id = call.id.clone();
+    if call.name == ASK {
+        return Some(StoppedAt::Question { call_id });
+    }
+    let judged = live.iter().rev().find_map(|entry| match &entry.payload {
+        Payload::Spot(spot) if spot.call_id == call_id => Some(spot.stance),
+        _ => None,
+    });
+    let call = label(call);
+    Some(match judged {
+        Some(Stance::Gate | Stance::Watch) => StoppedAt::Gate { call_id, call },
+        _ => StoppedAt::Call { call_id, call },
+    })
 }

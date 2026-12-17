@@ -84,7 +84,9 @@ impl Session {
             SessionStatus::Blocked {
                 reason: BlockedReason::ResumeHeld,
             } => Condition::Blocked {
-                block: Block::ResumeHeld,
+                block: Block::ResumeHeld {
+                    stopped_at: self.resumed_at(),
+                },
             },
             // `Session::status` reads a held triage as the stall it publishes; this arm
             // is a status built by hand.
@@ -102,6 +104,19 @@ impl Session {
             condition,
             footer: self.footer(),
         }
+    }
+
+    /// Where the pending batch stood when the session last resumed: the `stopped_at` of
+    /// its latest `Resumed` entry (docs/resumption.md).
+    fn resumed_at(&self) -> Option<crate::record::log::StoppedAt> {
+        let log = self.log.lock().unwrap();
+        log.entries()
+            .iter()
+            .rev()
+            .find_map(|entry| match &entry.payload {
+                Payload::Resumed(resumed) => Some(resumed.stopped_at.clone()),
+                _ => None,
+            })?
     }
 
     /// The session a held call is routed to rather than reported to (docs/permissions.md):

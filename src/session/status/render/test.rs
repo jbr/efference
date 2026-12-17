@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::protocol::state::Cost;
-use crate::record::log::{Axes, CallId, Origin, QuestionReading, Spot, Stance};
+use crate::record::log::{Axes, CallId, Origin, QuestionReading, Spot, Stance, StoppedAt};
 use crate::session::status::held_because;
 
 mod gate;
@@ -319,16 +319,34 @@ fn waiting_for_a_login() {
     );
 }
 
-/// A resumed session waiting at its pending batch says so in one line
-/// (docs/resumption.md).
+/// A resumed session waiting at its pending batch says so in one line, naming the call it
+/// stopped before or the results it stopped with (docs/resumption.md).
 #[test]
 fn held_after_a_resume() {
-    let held = view(Condition::Blocked {
-        block: Block::ResumeHeld,
-    });
+    let held = |stopped_at| {
+        view(Condition::Blocked {
+            block: Block::ResumeHeld { stopped_at },
+        })
+    };
     assert_eq!(
-        rendered(&held, &driver()),
-        "child: resumed after a restart; nothing runs until it is continued or sent a message"
+        rendered(&held(None), &driver()),
+        "child: resumed; nothing runs until it is continued or sent a message"
+    );
+    let call = StoppedAt::Call {
+        call_id: CallId("toolu_1".into()),
+        call: "bash `echo hello`".into(),
+    };
+    assert_eq!(
+        rendered(&held(Some(call)), &driver()),
+        "child: resumed, stopped before running bash `echo hello`; a continue or a message runs it"
+    );
+    assert_eq!(
+        rendered(&held(Some(StoppedAt::Results { count: 1 })), &driver()),
+        "child: resumed with 1 result awaiting triage; a continue or a message goes on"
+    );
+    assert_eq!(
+        rendered(&held(Some(StoppedAt::Results { count: 3 })), &driver()),
+        "child: resumed with 3 results awaiting triage; a continue or a message goes on"
     );
 }
 

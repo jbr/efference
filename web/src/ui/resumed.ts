@@ -1,8 +1,8 @@
-// The restart notice a `Resumed` entry carries (docs/resumption.md), in the words
-// the model reads for it (`render_resumed`, src/record/project/render.rs): the same facts
-// stated to the operator, minus the leading glyph the wire notice has.
+// The reopen notice a `Resumed` entry carries (docs/resumption.md), in the words of the
+// Rust transcript renderer (`render_resumed`, src/record/project/render.rs), minus its
+// leading glyph. The model's wire carries no notice: the entry projects nothing.
 
-import type { Resumed } from "../api/types.ts";
+import type { Resumed, StoppedAt } from "../api/types.ts";
 import type { Seq } from "../api/entry.ts";
 
 /** A gap as the wire notice writes it: `45s`, `12m`, `3h 5m`, `2d 4h`. */
@@ -16,9 +16,25 @@ export function gapText(gapMs: number): string {
   return `${Math.floor(secs / 86400)}d ${Math.floor((secs % 86400) / 3600)}h`;
 }
 
+/** The sentence for where the session stopped. */
+function stopSentence(stopped: StoppedAt): string {
+  switch (stopped.kind) {
+    case "question":
+      return " Its question is open again.";
+    case "gate":
+      return " The held call is waiting for a decision again.";
+    case "call":
+      return ` It stopped before running ${stopped.call}; nothing runs until it is continued or sent a message.`;
+    case "results": {
+      const noun = stopped.count === 1 ? "result" : "results";
+      return ` It stopped with ${stopped.count} ${noun} awaiting triage; nothing runs until it is continued or sent a message.`;
+    }
+  }
+}
+
 /** The notice for a `Resumed` entry at `at`. */
 export function resumedLine(resumed: Resumed, at: Seq): string {
-  let out = `session resumed after ${gapText(resumed.gap_ms)}: the host process restarted.`;
+  let out = `session resumed after ${gapText(resumed.gap_ms)}.`;
   const lost = resumed.lost_processes ?? [];
   if (lost.length > 0) {
     out +=
@@ -26,7 +42,10 @@ export function resumedLine(resumed: Resumed, at: Seq): string {
       `still running or not unknown: ${lost.join(", ")}.`;
   }
   const pending = resumed.pending_calls?.length ?? 0;
-  if (pending > 0) {
+  if (resumed.stopped_at != null) {
+    out += stopSentence(resumed.stopped_at);
+  } else if (pending > 0) {
+    // An entry written before the stop point was recorded.
     const noun = pending === 1 ? "call" : "calls";
     out +=
       ` The session stopped with ${pending} tool ${noun} pending; nothing ` +

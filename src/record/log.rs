@@ -370,6 +370,30 @@ pub struct Resumed {
     /// the same, or when the log never recorded one.
     #[serde(default, skip_serializing_if = "ToolsChange::is_empty")]
     pub tools_changed: ToolsChange,
+    /// Present only when the session resumed at a pending batch: where the batch stood
+    /// when the host stopped (docs/resumption.md). Absent reads as `None`, as it does for
+    /// an entry written before this field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_at: Option<StoppedAt>,
+}
+
+/// Where a pending batch stood when a session was reopened at it: the first call of the
+/// batch that never started, since calls run in call order, or the captured results when
+/// every call has started (docs/resumption.md). `call` is the operator-facing label of
+/// the call, as a status names a held call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StoppedAt {
+    /// The call is an `ask`: the question is open again.
+    Question { call_id: CallId },
+    /// The call has a `Spot` entry with the stance `gate` or `watch`: it is held at the
+    /// gate again.
+    Gate { call_id: CallId, call: String },
+    /// Any other call: it has not run, and waits at the resume hold.
+    Call { call_id: CallId, call: String },
+    /// No call is left to run; `count` captured results have no verdict yet.
+    Results { count: usize },
 }
 
 impl Resumed {

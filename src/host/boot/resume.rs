@@ -320,7 +320,13 @@ async fn resume_minting(
     let resumption = resume_point(log.entries())
         .map_err(|why| format!("cannot resume {}: {why}", session_dir.display()))?;
     log.set_masker(env_policy.masker());
+    let stopped_at = crate::record::recovery::stopped_at(
+        log.entries(),
+        &resumption,
+        crate::session::transcript::call_phrase,
+    );
     let (turn, mut resumed) = resumed_entry(log.entries(), resumption);
+    resumed.stopped_at = stopped_at;
     // Against the last `tools[]` the log recorded: a difference is named in the notice,
     // and the new array is recorded so the next resume compares with it. A log that
     // never recorded one has nothing to compare with.
@@ -512,6 +518,7 @@ fn resumed_entry(
             resumes_after: resumption.resumes_after,
             pending_calls: resumption.pending,
             tools_changed: Default::default(),
+            stopped_at: None,
         },
     )
 }

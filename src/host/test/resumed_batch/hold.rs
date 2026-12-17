@@ -83,6 +83,39 @@ async fn captured_results_wait_for_a_continue_before_their_triage() {
     assert_eq!(started_calls(&log, "c2"), 1);
 }
 
+/// **The status at the hold names where the batch stopped**, from the session's latest
+/// `Resumed` entry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_status_at_the_hold_names_the_stop_point() {
+    let upstream = ScriptedUpstream::new(verdict_then_done);
+    let stopped_at = crate::record::log::StoppedAt::Call {
+        call_id: CallId("c1".into()),
+        call: "bash `printf ran-output`".into(),
+    };
+    let log = stopped_log_at(
+        vec![call("c1", "printf ran-output")],
+        &["c1"],
+        Some(stopped_at.clone()),
+        |_| {},
+    );
+    let (host, runtime, _dir) = launch(&upstream, log, printf_clears);
+    let session = Arc::clone(runtime.session());
+
+    parked(&session).await;
+    let view = session.status_view("held", &session.status());
+    assert_eq!(
+        view.condition,
+        crate::protocol::status::Condition::Blocked {
+            block: crate::protocol::status::Block::ResumeHeld {
+                stopped_at: Some(stopped_at)
+            }
+        }
+    );
+    session.request_continue(Default::default()).unwrap();
+    finished(&session, &upstream, 2).await;
+    host.shut_down().await;
+}
+
 /// **A call a rule clears does not run until a person acts.** Its turn, sent while the
 /// loop waits, lets the call run and is delivered after the batch's results.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

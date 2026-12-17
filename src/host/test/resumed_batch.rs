@@ -45,6 +45,16 @@ fn question(id: &str, text: &str) -> ToolCall {
 /// the `CallStarted` markers a current host writes; then a completion calling `calls`,
 /// their outcomes in `extra`, and the `Resumed` entry naming `pending`.
 fn stopped_log(calls: Vec<ToolCall>, pending: &[&str], extra: impl FnOnce(&mut Log)) -> Log {
+    stopped_log_at(calls, pending, None, extra)
+}
+
+/// [`stopped_log`] whose `Resumed` entry records `stopped_at`.
+fn stopped_log_at(
+    calls: Vec<ToolCall>,
+    pending: &[&str],
+    stopped_at: Option<crate::record::log::StoppedAt>,
+    extra: impl FnOnce(&mut Log),
+) -> Log {
     let mut log = Log::in_memory();
     log.append(1, user("go")).unwrap();
     log.append(
@@ -73,7 +83,8 @@ fn stopped_log(calls: Vec<ToolCall>, pending: &[&str], extra: impl FnOnce(&mut L
         2,
         Payload::Resumed(
             Resumed::new(60_000)
-                .with_pending_calls(pending.iter().map(|id| CallId((*id).into())).collect()),
+                .with_pending_calls(pending.iter().map(|id| CallId((*id).into())).collect())
+                .with_stopped_at(stopped_at),
         ),
     )
     .unwrap();

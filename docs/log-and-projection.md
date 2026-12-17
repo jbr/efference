@@ -155,12 +155,14 @@ permission cascade again (resumption.md).
 since the last entry, the background handles (`p#<n>`) with no recorded exit, and,
 when the log ended uncleanly, `resumes_after`, the seq of the last entry the session
 continues from, or, when the session resumed at an unfinished batch, `pending_calls`, the
-calls still to come back, and, when the tools the session now advertises differ from the
+calls still to come back, and `stopped_at`, where that batch stood (an open question, a held
+call, the call it stopped before, or the results awaiting triage; resumption.md), and, when the tools the session now advertises differ from the
 last `Tools` record, `tools_changed`: the tool names added, removed or changed (or a bare
 reorder). It projects nothing to the wire — no reopen notice reaches the model (a restart
 alone does not imply the workspace changed) — and the operator transcripts render the
 entry's contents from the entry itself (`render_resumed`); recovery acts on
-`resumes_after` and `pending_calls` (resumption.md). Entries
+`resumes_after` and `pending_calls` (resumption.md); `stopped_at` is for the operator
+transcripts and the status. Entries
 with a seq after `resumes_after` and before the `Resumed` entry are skipped by
 `project_semantic` (`skipped_seqs`); a log with no such range projects exactly as
 before. Each `Resumed` entry skips its own range.

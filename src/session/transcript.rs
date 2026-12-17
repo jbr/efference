@@ -419,6 +419,18 @@ pub(crate) fn call_summary(call: &ToolCall) -> Option<String> {
     (!arguments.is_empty()).then(|| arguments.to_string())
 }
 
+/// A call named for the operator in one phrase: the tool's display name, then its
+/// [`call_summary`] in a code span when it has one (``bash `echo hello` ``), as a gate's
+/// status line names a held call. The stop point a `Resumed` entry records names a call
+/// this way (docs/resumption.md).
+pub(crate) fn call_phrase(call: &ToolCall) -> String {
+    let name = crate::record::names::tools::display_name(&call.name);
+    match call_summary(call) {
+        Some(summary) => format!("{name} {}", code_span(&summary)),
+        None => name,
+    }
+}
+
 /// ` key=value key=value` — every argument but the intent, each with a leading
 /// space, cut as `audit::call_line` describes.
 fn arguments(call: &ToolCall) -> String {

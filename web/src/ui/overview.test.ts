@@ -95,7 +95,7 @@ test("a blocked session is blocked and says why", () => {
     last_seq: null,
     loop_phase: { phase: "blocked", reason: "resume_held" },
   });
-  expect(statusPhrase(resumed)).toBe("is waiting to go on after a restart");
+  expect(statusPhrase(resumed)).toBe("is waiting to continue");
   expect(statusPhrase(cardModel(one[0], one, null))).toBe(
     "is stopped until someone acts",
   );

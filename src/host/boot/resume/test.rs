@@ -26,6 +26,7 @@ use crate::record::log::{
 use crate::record::recovery::{CallState, last_live_completion, pending_batch};
 use crate::record::session_dir::SESSION_BASE;
 
+mod stopped;
 mod switch;
 
 /// The error a resume that must fail returned, cleaning up after it if it
@@ -366,9 +367,9 @@ async fn a_started_call_rolls_back_once() {
 }
 
 /// A call held at an approval gate never ran, so the session resumes at it: nothing is
-/// skipped, the `Resumed` entry names the pending calls, and its reopen notice — which
-/// only the operator transcripts render — says the batch waits on the unanswered
-/// `tool_use`.
+/// skipped, the `Resumed` entry names the pending calls and the held call it stopped at,
+/// and its reopen notice — which only the operator transcripts render — says that call is
+/// waiting for a decision again.
 #[tokio::test]
 async fn a_gate_held_log_resumes_at_the_gate() {
     let root = Root::new("resume-gate");
@@ -389,9 +390,15 @@ async fn a_gate_held_log_resumes_at_the_gate() {
     assert_eq!(resumed.resumes_after, None, "nothing is rolled back");
     assert_eq!(resumed.pending_calls, vec![CallId("call_5".into())]);
     let notice = crate::record::project::render_resumed(resumed, entries.last().unwrap().seq);
+    assert_eq!(
+        resumed.stopped_at,
+        Some(crate::record::log::StoppedAt::Gate {
+            call_id: CallId("call_5".into()),
+            call: "bash `ls`".into(),
+        })
+    );
     assert!(
-        notice.contains("stopped with 1 tool call pending")
-            && notice.contains("nothing runs until the operator acts"),
+        notice.ends_with("The held call is waiting for a decision again."),
         "{notice}"
     );
     // Nothing happens at load: the pending call is still without a result.
@@ -503,7 +510,7 @@ fn calls_classify_by_what_the_log_holds() {
 
 /// A resultless call is started only when a `CallStarted` entry names it, in a log that
 /// has no such entry anywhere too: a session that has not run a call yet resumes at its
-/// first one, whether or not a `Spot` judged it.
+/// first one, whether or not the log has a `Spot` entry for it.
 #[test]
 fn a_resultless_call_without_a_marker_is_never_started() {
     let bare = vec![user(0), at(1, calls_assistant(&["a"]))];

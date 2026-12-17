@@ -782,11 +782,21 @@
           "type": "object"
         },
         {
-          "description": "A resumed session stopped at its pending batch, waiting for a continue or a turn\nbefore it sends a request or runs a call (docs/resumption.md).",
+          "description": "A resumed session stopped at its pending batch, waiting for a continue or a turn\nbefore it sends a request or runs a call (docs/resumption.md). `stopped_at` is\nwhere the batch stood, from the session's latest `Resumed` entry.",
           "properties": {
             "kind": {
               "const": "resume_held",
               "type": "string"
+            },
+            "stopped_at": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/StoppedAt"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -6721,6 +6731,17 @@
             "null"
           ]
         },
+        "stopped_at": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StoppedAt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present only when the session resumed at a pending batch: where the batch stood\nwhen the host stopped (docs/resumption.md). Absent reads as `None`, as it does for\nan entry written before this field existed."
+        },
         "tools_changed": {
           "allOf": [
             {
@@ -8064,6 +8085,89 @@
           "const": "pending",
           "description": "`POST /pair/claim`: the sign-in waits for the operator's approval.",
           "type": "string"
+        }
+      ]
+    },
+    "StoppedAt": {
+      "description": "Where a pending batch stood when a session was reopened at it: the first call of the\nbatch that never started, since calls run in call order, or the captured results when\nevery call has started (docs/resumption.md). `call` is the operator-facing label of\nthe call, as a status names a held call.",
+      "oneOf": [
+        {
+          "description": "The call is an `ask`: the question is open again.",
+          "properties": {
+            "call_id": {
+              "$ref": "#/definitions/CallId"
+            },
+            "kind": {
+              "const": "question",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "call_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The call has a `Spot` entry with the stance `gate` or `watch`: it is held at the\ngate again.",
+          "properties": {
+            "call": {
+              "type": "string"
+            },
+            "call_id": {
+              "$ref": "#/definitions/CallId"
+            },
+            "kind": {
+              "const": "gate",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "call_id",
+            "call"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Any other call: it has not run, and waits at the resume hold.",
+          "properties": {
+            "call": {
+              "type": "string"
+            },
+            "call_id": {
+              "$ref": "#/definitions/CallId"
+            },
+            "kind": {
+              "const": "call",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "call_id",
+            "call"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "No call is left to run; `count` captured results have no verdict yet.",
+          "properties": {
+            "count": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "results",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "count"
+          ],
+          "type": "object"
         }
       ]
     },

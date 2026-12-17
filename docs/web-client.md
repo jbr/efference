@@ -1567,10 +1567,12 @@ than measuring bottom contact separately. **The preamble is not
 rendered**: the system prompt is audit data rather than conversation, and a new
 session whose only entry it is reads as empty. **A title change** renders as
 one quiet line, `Title updated to …`, and only when the text changed — the log
-appends a title entry even when the peek kept the previous one. **A restart**
-(`Resumed`) renders as the notice the model reads for it, in an ambient entry
-(`ui/resumed.ts`, a port of `render_resumed`): the gap, lost background
-processes, calls left pending, and entries skipped after an unclean end.
+appends a title entry even when the peek kept the previous one. **A reopening**
+(`Resumed`) renders as a notice in an ambient entry (`ui/resumed.ts`, a port of
+`render_resumed`; the model's wire carries none): the gap, lost background
+processes, where the session stopped (`stopped_at`: an open question, a held call,
+the call it stopped before, or the results awaiting triage; calls left pending when
+the entry records no stop point), and entries skipped after an unclean end.
 **A worktree event** (`Worktree`) renders as a one-line notice in an ambient
 entry (`ui/worktree.ts`): an add or restore names the branch, with a failed
 setup stated on the line itself; a removal shows whether the branch went too;
@@ -1977,7 +1979,10 @@ your answer` in muted, upright UI text in the `gated` and `asking` phases (it ou
 the operation text, since the operator is what the loop waits on; a stall and a
 park still come first), `held · resume or send to continue` for a held pace and
 `stopped: the config file needs repair` for a config-repair park (the `blocked`
-phase), and the daemon's own sentence plus `· send to retry` in the warn
+phase), `resumed · send to continue` at the resume hold (`resumed · send to run
+<call>` when the session's latest `Resumed` entry says it stopped before running a call,
+which the page reads from the log it holds, `stoppedAtOf`), and the overview card's
+phrase for it, `is waiting to continue`, and the daemon's own sentence plus `· send to retry` in the warn
 color when the `stall` topic is set — a trajectory that stopped short, or a
 triage held with the loop `blocked` ([transport.md](transport.md)),
 which the phase alone cannot distinguish; the upstream's words are the hover

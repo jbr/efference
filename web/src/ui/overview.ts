@@ -134,7 +134,7 @@ export function statusPhrase(card: CardModel): string | null {
     return card.blocked === "pace_held"
       ? "is held"
       : card.blocked === "resume_held"
-        ? "is waiting to go on after a restart"
+        ? "is waiting to continue"
         : card.blocked === "config_repair"
           ? "is stopped: its config file needs repair"
           : "is stopped until someone acts";

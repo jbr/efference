@@ -782,6 +782,7 @@ mod consolidate;
 mod dialect;
 mod metadata;
 mod notifications;
+mod resumed;
 mod triaged;
 
 /// A restart's reopen notice belongs to the operator transcript alone: appending a

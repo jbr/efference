@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { CurrentOperations, LoopPhase, Stall } from "../api/types.ts";
+import type {
+  CurrentOperations,
+  LoopPhase,
+  Stall,
+  StoppedAt,
+} from "../api/types.ts";
 import { turnState } from "./turnState.ts";
 
 const stall: Stall = {
@@ -107,7 +112,19 @@ describe("the turn-state readout", () => {
     expect(login.text).toBe("stopped until someone acts");
     const resumed = turnState({ phase: "blocked", reason: "resume_held" });
     expect(resumed.kind).toBe("parked");
-    expect(resumed.text).toBe("resumed after a restart · send to continue");
+    expect(resumed.text).toBe("resumed · send to continue");
+    const resumedAt = (stoppedAt: StoppedAt) =>
+      turnState({ phase: "blocked", reason: "resume_held" }, { stoppedAt })
+        .text;
+    expect(resumedAt({ kind: "call", call_id: "a", call: "bash `ls`" })).toBe(
+      "resumed · send to run bash `ls`",
+    );
+    expect(resumedAt({ kind: "results", count: 2 })).toBe(
+      "resumed · send to continue",
+    );
+    expect(resumedAt({ kind: "question", call_id: "a" })).toBe(
+      "resumed · send to continue",
+    );
   });
 
   describe("naming the leading operation", () => {

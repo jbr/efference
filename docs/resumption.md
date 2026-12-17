@@ -94,13 +94,31 @@ The loader appends one **`Resumed`** entry, recording what the restart changed a
 the loader set aside: how long the session sat, which background processes are no longer
 monitored (handles with a `Spawned` event and no `Exited`, over the whole log, skipped
 entries included), when the tools differ from the recorded ones (by name, as `added`,
-`removed`, `changed`), when it resumed at a pending batch, that it stopped with N tool
-calls pending and nothing runs until the operator acts, and, when entries were
-skipped, that the session did not end cleanly and N entries after seq S were not
-restored. The entry itself projects nothing to the wire: a restart alone does not imply
-the workspace changed, so no reopen notice reaches the model, and nothing narrower takes
-its place. Its contents reach the operator only — the TUI transcript, the control
-transcript and the web client render them from the entry (`render_resumed`).
+`removed`, `changed`), when it resumed at a pending batch, the calls still to come back (`pending_calls`) and
+where the batch stood (`stopped_at`, below), and, when entries were skipped, that the
+session did not end cleanly and N entries after seq S were not restored. The entry
+itself projects nothing to the wire: a restart alone does not imply the workspace
+changed, so no reopen notice reaches the model, and nothing narrower takes its place.
+Its contents reach the operator only — the TUI transcript, the control transcript and
+the web client render them from the entry (`render_resumed`, and `ui/resumed.ts`, which
+uses the same words).
+
+**Where the batch stood.** `stopped_at` is derived from the log by
+`recovery::stopped_at`, over the entries up to the point the resume continues from, and
+written by the loader. It names the first call of the batch that never started, since
+calls run in call order: `question` when it is an `ask`; `gate` when the latest `Spot`
+entry for it has the stance `gate` or `watch`; `call` otherwise. `gate` and `call` carry
+a label for the call in the form a held call's status line uses (the tool's name and its
+command or arguments). When no call is left that never started, it is `results`, with the
+count of captured results that have no verdict. A log that ends cleanly has none, and an
+entry written before the field existed reads as having none.
+
+The transcript line says "session resumed after 8m." and then one sentence for the stop
+point: "Its question is open again.", "The held call is waiting for a decision again.",
+"It stopped before running <call>; nothing runs until it is continued or sent a message."
+or "It stopped with N results awaiting triage; nothing runs until it is continued or sent
+a message." An entry with pending calls and no `stopped_at` reads "The session stopped with
+N tool calls pending; nothing runs until the operator acts."
 
 **Skipped entries.** `Resumed.resumes_after` is present only when entries were skipped;
 projection (`project_semantic`, which both wire dialects, the triage and title asks and
@@ -178,6 +196,15 @@ the trajectory that entered the batch ends, so it never stands over the idle loo
 interrupt while the loop waits at the hold ends the turn: a call that has not run gets the
 stand-in an interrupt before a call leaves, and captured results are withheld as an
 interrupted triage withholds them, with no request sent.
+
+Clients state the stop point from the session's latest `Resumed` entry. The status line
+for the hold (`Block::ResumeHeld`, which carries `stopped_at`) reads "<id>: resumed,
+stopped before running <call>; a continue or a message runs it" for a `call`, "<id>:
+resumed with N results awaiting triage; a continue or a message goes on" for `results`,
+and "<id>: resumed; nothing runs until it is continued or sent a message" otherwise. The
+web client's turn-state readout reads "resumed · send to run <call>" for a `call` and
+"resumed · send to continue" otherwise, and its overview card says "is waiting to
+continue" ([web-client.md](web-client.md)).
 
 A turn submitted while the batch is in progress waits in the queue and is delivered after
 the batch's results, as any turn submitted mid-trajectory is; a `User` entry ahead of the

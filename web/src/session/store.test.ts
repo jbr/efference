@@ -12,6 +12,7 @@ import {
   seed,
   seedProcessOutput,
   Store,
+  stoppedAtOf,
   type Session,
 } from "./store.ts";
 
@@ -823,5 +824,31 @@ describe("ask", () => {
     expect(
       pushPendingTurn(handedBack, "mine", "text of mine").pendingTurns,
     ).toEqual([]);
+  });
+});
+
+describe("where the session stopped", () => {
+  const call = { kind: "call", call_id: "a", call: "bash `ls`" } as const;
+
+  it("reads the latest Resumed entry's stop point", () => {
+    const entries = [
+      entry(1, { Resumed: { gap_ms: 1, stopped_at: call } }),
+      entry(2, { User: [{ Text: "hi" }] }),
+      entry(3, {
+        Resumed: { gap_ms: 1, stopped_at: { kind: "results", count: 1 } },
+      }),
+    ];
+    expect(stoppedAtOf(entries)).toEqual({ kind: "results", count: 1 });
+    expect(stoppedAtOf(entries.slice(0, 2))).toEqual(call);
+  });
+
+  it("is null when the latest entry records none, or there is none", () => {
+    expect(stoppedAtOf([])).toBeNull();
+    expect(
+      stoppedAtOf([
+        entry(1, { Resumed: { gap_ms: 1, stopped_at: call } }),
+        entry(2, { Resumed: { gap_ms: 1 } }),
+      ]),
+    ).toBeNull();
   });
 });

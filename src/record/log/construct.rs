@@ -229,6 +229,7 @@ impl Resumed {
             resumes_after: None,
             pending_calls: Vec::new(),
             tools_changed: ToolsChange::default(),
+            stopped_at: None,
         }
     }
 
@@ -249,6 +250,11 @@ impl Resumed {
 
     pub fn with_tools_changed(mut self, tools_changed: ToolsChange) -> Self {
         self.tools_changed = tools_changed;
+        self
+    }
+
+    pub fn with_stopped_at(mut self, stopped_at: Option<StoppedAt>) -> Self {
+        self.stopped_at = stopped_at;
         self
     }
 }

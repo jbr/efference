@@ -11,6 +11,7 @@ use super::super::transcript::code_span;
 use super::moves::{Moves, Target};
 use crate::protocol::state::Stage;
 use crate::protocol::status::*;
+use crate::record::log::StoppedAt;
 use std::fmt::Write as _;
 
 /// How the reader stands to the session (docs/tools.md).
@@ -295,10 +296,19 @@ pub(crate) fn render(view: &StatusView, reader: &Reader, now: u64) -> String {
                 }
                 None => format!("{id}: waiting for a login"),
             }),
-            Block::ResumeHeld => out.push(format!(
-                "{id}: resumed after a restart; nothing runs until it is continued or sent a \
-                 message"
-            )),
+            Block::ResumeHeld { stopped_at } => out.push(match stopped_at {
+                Some(StoppedAt::Call { call, .. }) => format!(
+                    "{id}: resumed, stopped before running {call}; a continue or a message runs it"
+                ),
+                Some(StoppedAt::Results { count }) => {
+                    let noun = if *count == 1 { "result" } else { "results" };
+                    format!(
+                        "{id}: resumed with {count} {noun} awaiting triage; a continue or a \
+                         message goes on"
+                    )
+                }
+                _ => format!("{id}: resumed; nothing runs until it is continued or sent a message"),
+            }),
         },
         Condition::Ended => out.push(format!("{id}: ended; its log stays on disk")),
         Condition::Failed { error } => out.push(format!("{id}: ended with an error: {error}")),

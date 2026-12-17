@@ -16,7 +16,7 @@ import { resumeSession } from "../api/http.ts";
 import { acquireDraft } from "./drafts.ts";
 import { reopenLaunch } from "./launchRetry.ts";
 import { sessionStatus } from "./sessionStatus.ts";
-import { spotFor } from "../session/store.ts";
+import { spotFor, stoppedAtOf } from "../session/store.ts";
 import {
   anchorForCall,
   fileActivity,
@@ -494,6 +494,7 @@ export function SessionView() {
             operations={session.topics.current_operations ?? null}
             model={session.topics.session_identity?.model ?? "the model"}
             newerVersion={session.topics.newer_version ?? null}
+            stoppedAt={stoppedAtOf(session.entries)}
           />
         </div>
         <LightboxHost />
