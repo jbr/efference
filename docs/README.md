@@ -374,8 +374,14 @@ beside the binary in each release archive by `include` in `dist-workspace.toml`
 
 Generation needs cargo-about (`cargo install --locked cargo-about --features cli`),
 pnpm and every theme submodule initialized; an ordinary build needs none of them,
-since the document is checked in. Regenerating is `python3 scripts/licenses.py`, after
-a change to `Cargo.lock`, the web lockfile, a vendored library or a theme submodule.
+since the document is checked in. Regenerating is `python3 scripts/licenses.py`. The
+repository's pre-commit hook runs it whenever a commit stages one of the document's
+inputs, and stages the result with that commit: `Cargo.lock`, anything under `web/`
+(the web part lists the packages with code in the bundle, so a new import changes it
+as a lockfile does), anything under `assets/`, and `.gitmodules`. `cargo about
+generate` takes most of a minute, so the script keeps its output under `target/`,
+named by a hash of `Cargo.lock`, `about.toml` and cargo-about's version, and a change
+to the other parts regenerates in a few seconds.
 
 Whether the checked-in document is current is checked by CI, not by `cargo test`:
 `python3 scripts/licenses.py --check` generates the document in memory, compares it

@@ -7,8 +7,8 @@ Writes assets/licenses/THIRD-PARTY-LICENSES.txt from three parts:
 - the Rust crates: `cargo about generate` with assets/licenses/about.toml,
   whose `accepted` list refuses a crate under any licence outside it;
 - the web client: web/dist/licenses-web.txt, which the web build writes
-  (web/licenses.ts); this script runs `pnpm install` and `pnpm run build` in
-  web/ first;
+  (web/licenses.ts); this script runs `pnpm install` and `vite build` in web/
+  first;
 - the libraries, themes and data built into the binary: the entries of
   assets/licenses/bundled.toml and the licence files they name.
 
@@ -18,7 +18,9 @@ Run from the repository root, with every theme submodule initialized:
 
 With `--check`, the document is generated in memory and compared with the checked-in
 file: the script exits 1, with a summary of the difference, when they differ, and
-writes nothing. CI runs this on the way to a release and in the release workflow.
+writes nothing. CI runs this on the way to a release and in the release workflow. The
+pre-commit hook runs the script without `--check` when a commit stages one of the
+document's inputs.
 
     python3 scripts/licenses.py --check
 
@@ -28,6 +30,7 @@ Requires cargo-about (`cargo install --locked cargo-about --features cli`; the
 
 import argparse
 import difflib
+import hashlib
 import json
 import subprocess
 import sys
@@ -131,26 +134,44 @@ def require_submodules():
         fail(f"submodules away from their recorded commit: {', '.join(moved)}")
 
 
-def crates_part():
-    result = run(
-        [
-            "cargo",
-            "about",
-            "generate",
-            "--locked",
-            "--fail",
-            "--no-default-features",
-            "--config",
-            str(HERE / "about.toml"),
-            "--format",
-            "json",
-        ]
-    )
+def crates_json():
+    """What `cargo about generate` prints for the locked dependencies.
+
+    It takes most of a minute, and its output is determined by Cargo.lock, about.toml
+    and cargo-about's version, so a successful run's output is kept under target/, named
+    by a hash of those three, and read back while they are unchanged. A change to the web
+    client or to a bundled library then regenerates the document in a few seconds."""
+    args = [
+        "cargo",
+        "about",
+        "generate",
+        "--locked",
+        "--fail",
+        "--no-default-features",
+        "--config",
+        str(HERE / "about.toml"),
+        "--format",
+        "json",
+    ]
+    key = hashlib.sha256()
+    key.update((ROOT / "Cargo.lock").read_bytes())
+    key.update((HERE / "about.toml").read_bytes())
+    key.update(run(["cargo", "about", "--version"]).stdout.encode())
+    kept = ROOT / "target" / "licenses" / f"crates-{key.hexdigest()[:16]}.json"
+    if kept.is_file():
+        return kept.read_text(encoding="utf-8")
+    result = run(args)
     # A clarification whose checksum no longer matches is dropped with a warning,
     # and the crate's text falls back to the canonical one.
     if "failed to validate" in result.stderr:
         fail("a clarification in about.toml no longer matches its crate's file")
-    data = json.loads(result.stdout)
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_text(result.stdout, encoding="utf-8")
+    return result.stdout
+
+
+def crates_part():
+    data = json.loads(crates_json())
 
     # The workspace's own package has no registry source; its tree holds the
     # theme and library licences, which bundled.toml lists instead.
@@ -209,7 +230,9 @@ def crates_part():
 
 def web_part():
     run(["pnpm", "install", "--frozen-lockfile"], cwd=ROOT / "web")
-    run(["pnpm", "run", "build"], cwd=ROOT / "web")
+    # The bundle alone, without the typecheck `pnpm run build` runs first: the notices
+    # depend on what is bundled, and the pre-commit hook runs this on every web commit.
+    run(["pnpm", "exec", "vite", "build"], cwd=ROOT / "web")
     return WEB_PART.read_text(encoding="utf-8")
 
 
