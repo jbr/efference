@@ -45,8 +45,8 @@ fn aborted_attempt() -> Payload {
 }
 
 /// The continuable-tail precondition reads the **wire**, not the log: a tool_result
-/// tail and a plain user tail continue; a finished assistant turn and an unanswered
-/// `tool_use` do not.
+/// tail and a plain user tail continue; a finished assistant turn and a `tool_use` that
+/// started and has no result do not.
 #[test]
 fn continuable_tail_is_a_question_about_the_wire() {
     let (shared, _rx) = Session::in_memory();
@@ -75,9 +75,17 @@ fn continuable_tail_is_a_question_about_the_wire() {
         "nothing to continue: the last turn completed"
     );
 
-    // An unanswered `tool_use` is a shape the API rejects, so it declines too.
+    // A `tool_use` that started and has no result is a shape the API rejects, so it
+    // declines too. One that never started is a pending batch, which the loop enters
+    // (docs/resumption.md).
     shared.append(2, user("more")).unwrap();
     shared.append(2, assistant_calling("toolu_a")).unwrap();
+    shared
+        .append(
+            2,
+            Payload::Telemetry(crate::record::log::Telemetry::call_started("toolu_a")),
+        )
+        .unwrap();
     assert_eq!(
         shared
             .request_continue(Default::default())

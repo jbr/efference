@@ -277,6 +277,7 @@ async fn a_mid_batch_log_rolls_back() {
     left_behind(&root, "mid", |log| {
         log.append(1, Payload::user("go")).unwrap();
         log.append(1, call_assistant("call_9")).unwrap();
+        log.append(1, started("call_9")).unwrap();
         log.append(1, spawned(4)).unwrap();
     })
     .await;
@@ -308,7 +309,7 @@ async fn a_mid_batch_log_rolls_back() {
     );
     assert_eq!(entries.last().unwrap().turn, 1);
     let notice = crate::record::project::render_resumed(resumed, entries.last().unwrap().seq);
-    assert!(notice.contains("2 entries after seq"), "{notice}");
+    assert!(notice.contains("3 entries after seq"), "{notice}");
     let wire = serde_json::to_string(&crate::record::project::project(entries)).unwrap();
     assert!(!wire.contains("call_9"), "{wire}");
 
@@ -500,59 +501,31 @@ fn calls_classify_by_what_the_log_holds() {
     assert_eq!(batch.seq, 1);
 }
 
-/// A log with no `CallStarted` anywhere predates the marker: a resultless call counts as
-/// never started only when a gating `Spot` names it, and as started otherwise.
+/// A resultless call is started only when a `CallStarted` entry names it, in a log that
+/// has no such entry anywhere too: a session that has not run a call yet resumes at its
+/// first one, whether or not a `Spot` judged it.
 #[test]
-fn a_pre_marker_log_reads_a_gate_spot_as_never_started() {
-    let gated = vec![
-        user(0),
-        at(1, calls_assistant(&["a", "b"])),
-        at(2, result("a", WireState::Raw)),
-        at(3, gate_spot("b")),
-    ];
-    assert_eq!(
-        states(&gated),
-        vec![CallState::Decided, CallState::NeverStarted]
-    );
-    assert_eq!(resume_point(&gated).unwrap().resumes_after, None);
-
-    // No Spot: it may have run.
+fn a_resultless_call_without_a_marker_is_never_started() {
     let bare = vec![user(0), at(1, calls_assistant(&["a"]))];
-    assert_eq!(states(&bare), vec![CallState::Started]);
-    assert_eq!(resume_point(&bare).unwrap().resumes_after, Some(0));
+    assert_eq!(states(&bare), vec![CallState::NeverStarted]);
+    assert_eq!(resume_point(&bare).unwrap().resumes_after, None);
+    assert!(pending_batch(&bare).is_some());
 
-    // A clearing Spot is not a gate.
-    let mut cleared = bare.clone();
-    cleared.push(at(
-        2,
-        Payload::Spot(crate::record::log::Spot {
-            stance: crate::record::log::Stance::Clear,
-            ..match gate_spot("a") {
-                Payload::Spot(spot) => spot,
-                _ => unreachable!(),
-            }
-        }),
-    ));
-    assert_eq!(states(&cleared), vec![CallState::Started]);
+    let mut gated = bare.clone();
+    gated.push(at(2, gate_spot("a")));
+    assert_eq!(states(&gated), vec![CallState::NeverStarted]);
 
-    // With a marker elsewhere in the log, the absence of one is the evidence.
-    let mut marked = gated.clone();
-    marked.insert(1, at(1, calls_assistant(&["z"])));
-    marked.insert(2, at(2, started("z")));
-    marked.insert(3, at(3, result("z", WireState::Raw)));
-    for (index, entry) in marked.iter_mut().enumerate() {
-        entry.seq = index as u64;
-    }
-    assert_eq!(
-        states(&marked),
-        vec![CallState::Decided, CallState::NeverStarted]
-    );
+    // The marker is the evidence that a call began.
+    let mut began = bare.clone();
+    began.push(at(2, started("a")));
+    assert_eq!(states(&began), vec![CallState::Started]);
+    assert_eq!(resume_point(&began).unwrap().resumes_after, Some(0));
 }
 
-/// A resultless `ask` is never started, in a log with no `CallStarted` anywhere too: a
-/// session whose only calls so far were questions resumes at its unanswered one.
+/// An `ask` has no `CallStarted` entry in any log, so a session whose only calls so far
+/// were questions resumes at its unanswered one.
 #[test]
-fn an_unanswered_ask_is_never_started_in_a_log_without_markers() {
+fn an_unanswered_ask_is_never_started() {
     let ask = |id: &str| {
         ToolCall::new(
             crate::record::names::tools::ASK,
@@ -597,18 +570,21 @@ fn the_rollback_walks_back_to_a_clean_end() {
 
     let mut mid = clean.clone();
     mid.push(at(3, call_assistant("b")));
+    mid.push(at(4, started("b")));
     assert_eq!(resume_point(&mid).unwrap().resumes_after, Some(2));
 
     // The earlier completion is itself unfinished: the walk continues past it.
     let nested = vec![
         user(0),
         at(1, call_assistant("a")),
-        at(2, call_assistant("b")),
+        at(2, started("a")),
+        at(3, call_assistant("b")),
+        at(4, started("b")),
     ];
     assert_eq!(resume_point(&nested).unwrap().resumes_after, Some(0));
 
     // Nothing before the unfinished completion to continue from.
-    assert!(resume_point(&[at(0, call_assistant("a"))]).is_err());
+    assert!(resume_point(&[at(0, call_assistant("a")), at(1, started("a"))]).is_err());
 }
 
 /// A failure after the log is read (here, a connection the registry no longer has)

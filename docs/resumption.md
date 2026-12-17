@@ -71,13 +71,11 @@ Each call of the log's last live completion is in one of four states:
 - **Started, no result**: `CallStarted` and no result. The call may have touched the
   world and its outcome is unknown.
 
-A log with no `CallStarted` entry anywhere predates the marker. There a resultless call
-counts as never started when a `Spot` for that call id has stance `gate` (or `watch`,
-which resolves to the same human gate), and as started otherwise. A call approved at the
-gate and then lost looks the same as one still held, so this errs toward rerunning it
-through the cascade. A resultless `ask` is never started in either kind of log: it has no
-marker and no `Spot`, so a log whose only calls so far were questions would otherwise roll
-back its unanswered one.
+The marker alone separates the last two states: a resultless call with no `CallStarted`
+entry never started, whatever else the log holds. A session that has not run a call yet
+has no marker in its log, and an `ask` never has one, so both resume at the call. A log
+written before the marker existed is read the same way. No released version wrote one; in
+such a log a call that did run is judged again and waits at the resume hold for a person.
 
 **The resume point.** A log ends cleanly when its last completion has no calls or every
 call is decided; it resumes after its last entry. A completion with undecided calls and no

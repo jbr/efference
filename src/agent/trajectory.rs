@@ -19,7 +19,7 @@ pub(super) enum Idle {
 }
 
 /// One session's loop: the collaborators every step borrows, and the numbering that
-/// carries from one trajectory to the next.
+/// continues from one trajectory to the next.
 pub(super) struct AgentLoop<'a, F, S> {
     client: &'a Client,
     frontend: &'a mut F,

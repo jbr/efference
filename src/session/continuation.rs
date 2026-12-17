@@ -81,7 +81,7 @@ impl Session {
     ///
     /// While a resumed session's hold is set (docs/resumption.md), a continue is the
     /// action that releases it, so it is accepted at any phase but a gate or a question,
-    /// parked at the hold or not yet there — the loop enters its pending batch at once,
+    /// parked at the hold or before the loop reaches it — the loop enters its pending batch at once,
     /// and a continue taken before it does starts nothing more.
     ///
     /// The cases accepted while the loop is not idle are the loop parked at its cold

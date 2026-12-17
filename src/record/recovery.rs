@@ -11,7 +11,7 @@
 //! its undecided calls have not run, and the session resumes at it.
 
 use crate::record::log::Telemetry;
-use crate::record::log::{CallId, LogEntry, Payload, Seq, Stance, ToolCall, Turn, WireState};
+use crate::record::log::{CallId, LogEntry, Payload, Seq, ToolCall, Turn, WireState};
 use crate::record::project::skipped_seqs;
 
 /// Where one call of a completion stands in the log.
@@ -68,14 +68,6 @@ pub struct Resumption {
     pub pending: Vec<CallId>,
 }
 
-/// Whether the log has any `CallStarted` marker at all. A log from before the marker
-/// existed has none, which changes how a resultless call is read.
-fn has_markers(entries: &[LogEntry]) -> bool {
-    entries
-        .iter()
-        .any(|e| matches!(e.payload, Payload::Telemetry(Telemetry::CallStarted { .. })))
-}
-
 /// The index in `live` of the last completion that is live and not record-only.
 fn last_completion(live: &[LogEntry], is_live: &impl Fn(&LogEntry) -> bool) -> Option<usize> {
     live.iter().rposition(|e| {
@@ -84,15 +76,12 @@ fn last_completion(live: &[LogEntry], is_live: &impl Fn(&LogEntry) -> bool) -> O
 }
 
 /// Classify the calls of the assistant entry at `live[index]` against the live entries
-/// after it. With `markers` (the log has `CallStarted` entries), a resultless call is
-/// started iff it has one. Without, a resultless call is never started iff a `Spot` for it
-/// stances `gate` (or `watch`, which resolves to the same human gate), and started otherwise.
-/// A resultless `ask` is never started under either reading.
+/// after it. A resultless call is started iff a `CallStarted` entry names it. An `ask`
+/// has no such entry, and neither has a call held at a gate, so both are never started.
 fn classify(
     live: &[LogEntry],
     index: usize,
     is_live: &impl Fn(&LogEntry) -> bool,
-    markers: bool,
 ) -> Result<Option<Completion>, String> {
     let completion = &live[index];
     let Payload::Assistant { output, .. } = &completion.payload else {
@@ -124,26 +113,13 @@ fn classify(
                     }
                 }
                 None => {
-                    // An `ask` waits on a person and acts on nothing, so it has no
-                    // marker in any log: without this, a log whose only calls so far
-                    // were questions would read its unanswered one as started.
-                    let never_started = if call.name == crate::record::names::tools::ASK {
-                        true
-                    } else if markers {
-                        !after().any(|entry| {
-                            matches!(&entry.payload, Payload::Telemetry(Telemetry::CallStarted { call_id }) if *call_id == call.id)
-                        })
-                    } else {
-                        after().any(|entry| {
-                            matches!(&entry.payload, Payload::Spot(spot)
-                                if spot.call_id == call.id
-                                    && matches!(spot.stance, Stance::Gate | Stance::Watch))
-                        })
-                    };
-                    if never_started {
-                        CallState::NeverStarted
-                    } else {
+                    let started = after().any(|entry| {
+                        matches!(&entry.payload, Payload::Telemetry(Telemetry::CallStarted { call_id }) if *call_id == call.id)
+                    });
+                    if started {
                         CallState::Started
+                    } else {
+                        CallState::NeverStarted
                     }
                 }
             };
@@ -164,7 +140,6 @@ fn classify(
 /// neither the completion nor the rollback point. The error is the reason a log has
 /// nothing to continue from.
 pub fn resume_point(entries: &[LogEntry]) -> Result<Resumption, String> {
-    let markers = has_markers(entries);
     let mut end = entries.len();
     let mut rolled_back = None;
     loop {
@@ -177,7 +152,7 @@ pub fn resume_point(entries: &[LogEntry]) -> Result<Resumption, String> {
                 pending: Vec::new(),
             });
         };
-        let completion = classify(live, index, &is_live, markers)?
+        let completion = classify(live, index, &is_live)?
             .expect("an assistant entry classifies as a completion");
         if !completion.has_started() {
             return Ok(Resumption {
@@ -201,7 +176,7 @@ pub fn last_live_completion(entries: &[LogEntry]) -> Result<Option<Completion>, 
     let Some(index) = last_completion(entries, &is_live) else {
         return Ok(None);
     };
-    classify(entries, index, &is_live, has_markers(entries))
+    classify(entries, index, &is_live)
 }
 
 /// The last live completion when it is a pending batch: it has calls still to come back
