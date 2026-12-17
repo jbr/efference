@@ -899,7 +899,9 @@ the loop is as one value; the other topics have more information about each phas
   that cost; a compaction summarizes the history instead.
 - **`blocked`** — stopped until someone acts. `triage_unavailable` or `triage_defect`:
   a triage could not produce a verdict, `stall` contains the reason, and a continue retries it.
-  `pace_held`: the pace dial is held; resume it or send a turn. `config_repair`: the
+  `pace_held`: the pace dial is held; resume it or send a turn. `resume_held`: the session
+  resumed at a batch the host stopped in, and waits for a continue or a turn before it
+  sends a request or runs a call ([resumption.md](resumption.md)). `config_repair`: the
   config file on disk does not parse *and* could not be reverted. Effective policy in
   memory is still the last good config, but the file no longer shows it, and the file is
   what says what the session is running under. Nothing you send clears this; edit the

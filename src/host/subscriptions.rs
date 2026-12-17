@@ -248,16 +248,20 @@ pub(super) async fn watch_status(host: std::sync::Weak<Host>, id: String, sessio
         // (`going_idle`), so an idle read here already counts the turn it ended.
         let ended = session.turns_ended();
         let routing = session.gate_routing();
+        // A condition a resume restored was posted before the restart, or waits on the
+        // operator as the restart left it (docs/resumption.md): arriving at it is not news.
+        let restored = session.restored_by_resume(&status);
         let notable = match (&last, &status) {
             // Neither is a push moment: a running loop has not come to rest, and a
             // first sight of an idle session is not a change.
             (_, SessionStatus::Running) | (None, SessionStatus::Idle) => false,
             (Some(_), SessionStatus::Idle) => ended != idle_seen,
+            // A reopened gate whose routing moves is news as any gate's is.
             (Some((previous, routed)), current) => {
-                previous != current
+                (previous != current && !restored)
                     || (matches!(current, SessionStatus::Gated { .. }) && *routed != routing)
             }
-            (None, _) => true,
+            (None, _) => !restored,
         };
         // A held gate whose reviewer moved is a push moment again: one that comes to
         // rest with the operator is pushed (docs/web-push.md).

@@ -28,6 +28,7 @@ async fn gate_on(
         1,
         call,
         None,
+        &Restored::default(),
     )
     .await
     .unwrap();
@@ -125,6 +126,7 @@ async fn a_bound_gate_offers_nothing() {
         1,
         &approve_call(),
         Some(&bound_leaf("npm install")),
+        &Restored::default(),
     )
     .await
     .unwrap();

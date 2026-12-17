@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::curation::triage::{HoldOutcome, TriageInput, TriageOutcome};
+use crate::session::resume_hold::HoldWait;
 
 /// Triage the batch's results at one triage and append them to the log with their verdicts,
 /// telemetry, and any handoff notes. Nothing to triage means no round-trip.
@@ -129,6 +130,16 @@ async fn triage_batch(
         deferred: None,
     };
     if pending.is_empty() {
+        return Ok(triaging);
+    }
+    // The resume hold (docs/resumption.md): what a resumed session's pending batch
+    // captured is triaged once a person acts, never before. An interrupt that ends the
+    // wait withholds the results unshown, as an interrupted triage does, with no request
+    // and no rider; the latch stays set for the juncture after the triage, which ends
+    // the turn.
+    if shared.await_resume_release().await == HoldWait::Interrupted {
+        triaging.outcome =
+            Some(Carried::default().interrupted(pending.len(), shared.interrupter().as_deref()));
         return Ok(triaging);
     }
     // `Triager` re-enters the model here — the prefix is the log through

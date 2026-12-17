@@ -352,6 +352,16 @@ pub struct Session {
     /// Fires on a continue while the loop waits for a login, so the wait reads the
     /// connection's state again ([`Session::await_login`]).
     login_recheck: Notify,
+    /// The resume hold (`resume_hold.rs`, docs/resumption.md): set when the session is
+    /// built over a log that ends at a pending batch, cleared by the first person's
+    /// action that lets the work go on, or when the trajectory that entered the batch
+    /// ends. While it is set the loop stops before a model request or a call's run.
+    resume_hold: AtomicBool,
+    /// Wakes a loop parked at the resume hold when the hold clears.
+    resume_released: Notify,
+    /// The phase a loop parked at the resume hold left, which the release that ends the
+    /// park moves it back to.
+    resume_parked_from: Mutex<LoopPhase>,
 
     /// The in-memory queue of slot notifications (docs/inbox.md): out-of-band events a
     /// later one on the same slot supersedes, awaiting their first triage. A slot
@@ -617,6 +627,7 @@ mod paths;
 mod person;
 mod phase;
 pub(crate) mod push;
+pub(crate) mod resume_hold;
 pub(crate) mod retention;
 pub(crate) mod review;
 mod session_log;

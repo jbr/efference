@@ -185,6 +185,9 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         connection: Option<String>,
     },
+    /// A resumed session stopped at its pending batch, waiting for a continue or a turn
+    /// before it sends a request or runs a call (docs/resumption.md).
+    ResumeHeld,
 }
 
 /// One thing a working loop is doing: an open operation, a retry, or the pace.

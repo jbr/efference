@@ -28,7 +28,7 @@ async fn start(
 ) -> tokio::task::JoinHandle<(RawResult, Option<Box<Reply>>)> {
     let task = {
         let shared = Arc::clone(shared);
-        tokio::spawn(async move { ask_result(&shared, &call, at).await })
+        tokio::spawn(async move { ask_result(&shared, &call, at, false).await })
     };
     for _ in 0..200 {
         if shared.asking().is_some() {
@@ -145,7 +145,7 @@ async fn an_interrupt_ends_the_ask_and_leaves_nothing_pending() {
     assert_eq!(queued(&shared), vec!["s"]);
 
     // An interrupt already latched before the ask never registers it.
-    let (result, _) = ask_result(&shared, &ask_call("ask_2", "again?"), ONE).await;
+    let (result, _) = ask_result(&shared, &ask_call("ask_2", "again?"), ONE, false).await;
     assert!(result.content.contains("interrupted"));
     assert!(shared.asking().is_none());
 }
@@ -170,7 +170,7 @@ async fn a_missing_question_is_a_refusal_not_a_pending_ask() {
         "ask_1",
         serde_json::json!({}),
     );
-    let (result, reply) = ask_result(&shared, &call, ONE).await;
+    let (result, reply) = ask_result(&shared, &call, ONE, false).await;
     assert!(result.is_error && result.content.contains("question"));
     assert!(reply.is_none());
     assert!(shared.asking().is_none());
@@ -230,6 +230,7 @@ async fn run_call_skips_the_cascade_and_carries_the_reply() {
                 1,
                 &ask_call("ask_1", "Proceed?"),
                 ONE,
+                &Restored::default(),
                 None,
             )
             .await
@@ -263,6 +264,7 @@ async fn run_call_skips_the_cascade_and_carries_the_reply() {
                 2,
                 &ask_call("ask_2", "Proceed?"),
                 ONE,
+                &Restored::default(),
                 None,
             )
             .await
@@ -418,6 +420,7 @@ async fn start_reply_ask(shared: &Arc<Session>) -> tokio::task::JoinHandle<Decis
                 1,
                 &ask_call("ask_1", "Which file?"),
                 ONE,
+                &Restored::default(),
                 None,
             )
             .await

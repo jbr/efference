@@ -91,6 +91,11 @@ test("a blocked session is blocked and says why", () => {
     loop_phase: { phase: "blocked", reason: "config_repair" },
   });
   expect(statusPhrase(repair)).toBe("is stopped: its config file needs repair");
+  const resumed = cardModel(one[0], one, {
+    last_seq: null,
+    loop_phase: { phase: "blocked", reason: "resume_held" },
+  });
+  expect(statusPhrase(resumed)).toBe("is waiting to go on after a restart");
   expect(statusPhrase(cardModel(one[0], one, null))).toBe(
     "is stopped until someone acts",
   );

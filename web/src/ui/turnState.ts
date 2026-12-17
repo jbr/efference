@@ -101,6 +101,14 @@ export function turnState(
         kind: "parked",
       };
     }
+    if (current.reason === "resume_held") {
+      return {
+        text: "resumed after a restart · send to continue",
+        title:
+          "the host restarted mid-turn; nothing runs until a send or an empty send",
+        kind: "parked",
+      };
+    }
     if (current.reason === "config_repair") {
       return {
         text: "stopped: the config file needs repair",

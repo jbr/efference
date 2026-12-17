@@ -56,8 +56,8 @@ impl NotContinuable {
 pub(crate) enum Continues {
     /// A continue is already waiting for the loop: the two are one.
     Already,
-    /// The loop is parked at its cold check; the person's action the route notes is
-    /// what wakes it.
+    /// The loop is parked at its cold check, or a resumed session is held at its pending
+    /// batch (docs/resumption.md); the person's action the route notes is what wakes it.
     Release,
     /// The loop is waiting on the upstream — a pause between attempts, or a triage held
     /// without a verdict — and the continue retries now (docs/transport.md).
@@ -79,6 +79,11 @@ impl Session {
     /// then a tail with no continue in it ([`continuable_tail`](Self::continuable_tail)).
     /// A continue already pending is idempotent — the loop has one to consume either way.
     ///
+    /// While a resumed session's hold is set (docs/resumption.md), a continue is the
+    /// action that releases it, so it is accepted at any phase but a gate or a question,
+    /// parked at the hold or not yet there — the loop enters its pending batch at once,
+    /// and a continue taken before it does starts nothing more.
+    ///
     /// The cases accepted while the loop is not idle are the loop parked at its cold
     /// check, the loop **waiting on the upstream** — a backoff pause between
     /// attempts, or a triage held after its budget ran out — and the loop waiting for a
@@ -98,6 +103,7 @@ impl Session {
         match now.phase {
             LoopPhase::Gated => Err(NotContinuable::Gated),
             LoopPhase::Asking => Err(NotContinuable::Asking),
+            _ if self.resume_held() => Ok(Continues::Release),
             LoopPhase::ColdParked => Ok(Continues::Release),
             LoopPhase::Blocked {
                 reason: BlockedReason::TriageUnavailable | BlockedReason::TriageDefect,
@@ -188,8 +194,9 @@ impl Session {
     /// sessions every tail would read as unanswered.
     fn continuable_tail(&self) -> Option<NotContinuable> {
         // A resumed session's pending batch ends the wire in unanswered `tool_use`
-        // blocks, and the continue is what brings it back (docs/resumption.md): the
-        // loop replays the batch before it builds a request.
+        // blocks (docs/resumption.md). The loop enters the batch before it builds a
+        // request, so the tail is read as continuable: the continue this accepts in the
+        // moment before the loop first runs is the one the loop takes as it enters.
         if self.pending_batch().is_some() {
             return None;
         }
@@ -211,8 +218,8 @@ impl Session {
     }
 
     /// The last live completion when the log ends at a pending batch — calls that never
-    /// ran, or results awaiting their verdict (docs/resumption.md) — read from the log each
-    /// time rather than from a flag.
+    /// started, or results awaiting their verdict (docs/resumption.md) — read from the log
+    /// each time rather than from a flag.
     pub(crate) fn pending_batch(&self) -> Option<crate::record::recovery::Completion> {
         crate::record::recovery::pending_batch(self.log.lock().unwrap().entries())
     }

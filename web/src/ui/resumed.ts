@@ -27,10 +27,10 @@ export function resumedLine(resumed: Resumed, at: Seq): string {
   }
   const pending = resumed.pending_calls?.length ?? 0;
   if (pending > 0) {
-    const [noun, pronoun] = pending === 1 ? ["call", "it"] : ["calls", "them"];
+    const noun = pending === 1 ? "call" : "calls";
     out +=
-      ` The session stopped with ${pending} tool ${noun} pending; the ` +
-      `operator's next action brings ${pronoun} back.`;
+      ` The session stopped with ${pending} tool ${noun} pending; nothing ` +
+      `runs until the operator acts.`;
   }
   const after = resumed.resumes_after;
   if (after != null && after + 1 < at) {

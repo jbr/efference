@@ -295,6 +295,10 @@ pub(crate) fn render(view: &StatusView, reader: &Reader, now: u64) -> String {
                 }
                 None => format!("{id}: waiting for a login"),
             }),
+            Block::ResumeHeld => out.push(format!(
+                "{id}: resumed after a restart; nothing runs until it is continued or sent a \
+                 message"
+            )),
         },
         Condition::Ended => out.push(format!("{id}: ended; its log stays on disk")),
         Condition::Failed { error } => out.push(format!("{id}: ended with an error: {error}")),

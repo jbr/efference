@@ -255,14 +255,10 @@ pub fn render_resumed(resumed: &crate::record::log::Resumed, at: Seq) -> String 
     }
     if !resumed.pending_calls.is_empty() {
         let count = resumed.pending_calls.len();
-        let (noun, pronoun) = if count == 1 {
-            ("call", "it")
-        } else {
-            ("calls", "them")
-        };
+        let noun = if count == 1 { "call" } else { "calls" };
         out.push_str(&format!(
-            " The session stopped with {count} tool {noun} pending; the operator's next \
-             action brings {pronoun} back."
+            " The session stopped with {count} tool {noun} pending; nothing runs until the \
+             operator acts."
         ));
     }
     let change = &resumed.tools_changed;

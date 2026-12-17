@@ -89,6 +89,34 @@ fn retrying(shared: Arc<Session>) -> Arc<Session> {
     shared
 }
 
+/// A session resumed at a pending batch (docs/resumption.md): its last call was held at
+/// the gate when the host stopped, so the session starts with its resume hold set.
+fn resumed() -> Arc<Session> {
+    let mut log = Log::in_memory();
+    log.append(1, user("go")).unwrap();
+    log.append(
+        1,
+        Payload::assistant(crate::record::log::AssistantOutput::from_legacy_messages(
+            vec![],
+            vec![],
+            vec![bash_call("ls")],
+        )),
+    )
+    .unwrap();
+    log.append(
+        1,
+        Payload::Spot(crate::record::log::Spot::new(
+            "toolu_x",
+            crate::record::log::Stance::Gate,
+            "held",
+        )),
+    )
+    .unwrap();
+    let shared = Session::from_log(log).0;
+    assert!(shared.resume_held());
+    shared
+}
+
 fn queued(shared: Arc<Session>) -> Arc<Session> {
     shared.submit_turn(SubmittedTurn::new("next", "s-q"));
     shared
@@ -112,6 +140,9 @@ fn states() -> Vec<State> {
     };
     let needs_login = LoopPhase::Blocked {
         reason: BlockedReason::NeedsLogin,
+    };
+    let resume_held = LoopPhase::Blocked {
+        reason: BlockedReason::ResumeHeld,
     };
     vec![
         ("empty", Box::new(session)),
@@ -149,6 +180,15 @@ fn states() -> Vec<State> {
             "waiting for a login",
             Box::new(move || in_phase(compactable(true), needs_login)),
         ),
+        ("resumed, before the loop runs", Box::new(resumed)),
+        (
+            "resumed, at the hold",
+            Box::new(move || in_phase(resumed(), resume_held)),
+        ),
+        (
+            "resumed, executing toward the hold",
+            Box::new(|| in_phase(resumed(), LoopPhase::Executing)),
+        ),
         ("retrying", Box::new(|| retrying(unanswered()))),
         ("gated", Box::new(|| gated(compactable(true)))),
         ("asking", Box::new(|| asking(compactable(true)))),
@@ -184,6 +224,26 @@ fn the_continue_route_refuses_exactly_when_the_table_says() {
             Err(why) => json!({ "accepted": false, "message": why.message() }),
         };
         assert_eq!(table, expected, "{name}");
+    }
+}
+
+/// A continue is what releases a resumed session's hold, so it is accepted while the hold
+/// is set: at the hold, on the way to it, and before the loop first runs
+/// (docs/resumption.md).
+#[test]
+fn a_continue_is_accepted_while_the_resume_hold_is_set() {
+    let states = states();
+    for name in [
+        "resumed, before the loop runs",
+        "resumed, at the hold",
+        "resumed, executing toward the hold",
+    ] {
+        let (_, make) = states.iter().find(|(n, _)| *n == name).unwrap();
+        assert_eq!(
+            verbs(&make())["continue"],
+            json!({ "accepted": true }),
+            "{name}"
+        );
     }
 }
 
@@ -224,6 +284,7 @@ fn a_turn_is_accepted_and_says_when_it_lands() {
         ("pace held", "now"),
         ("config repair", "queued"),
         ("waiting for a login", "queued"),
+        ("resumed, at the hold", "queued"),
         ("retrying", "queued"),
         ("gated", "queued"),
         ("asking", "now"),

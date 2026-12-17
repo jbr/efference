@@ -148,7 +148,8 @@ back to the rebuild.
 tool runs; an `ask` never gets one, since it waits on the operator and touches
 nothing. A call with the marker and no result may have had side effects, which is
 the one state a resumed session can't continue from, so resumption rolls back past that
-completion. A call without it never ran, and resumption brings it back (resumption.md).
+completion. A call without it never ran, and a resumed session takes it through the
+permission cascade again (resumption.md).
 
 `Resumed` is appended when a later host process reopens the log. It records the gap
 since the last entry, the background handles (`p#<n>`) with no recorded exit, and,

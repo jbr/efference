@@ -105,6 +105,9 @@ describe("the turn-state readout", () => {
     const login = turnState({ phase: "blocked", reason: "needs_login" });
     expect(login.kind).toBe("stalled");
     expect(login.text).toBe("stopped until someone acts");
+    const resumed = turnState({ phase: "blocked", reason: "resume_held" });
+    expect(resumed.kind).toBe("parked");
+    expect(resumed.text).toBe("resumed after a restart · send to continue");
   });
 
   describe("naming the leading operation", () => {

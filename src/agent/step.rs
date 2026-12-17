@@ -13,6 +13,7 @@
 use super::*;
 use crate::record::log::ToolTelemetry;
 use crate::record::names::tools::{ASK, CONSOLIDATE, is_triage_tool};
+use crate::session::resume_hold::HoldWait;
 
 mod consolidate_call;
 mod execute;
@@ -45,7 +46,9 @@ pub(super) enum Decision {
     /// finished, but its output stops at the log. Taken *before* the triage, so the
     /// discarded result is never triaged at and costs no round-trip.
     Withheld(Payload),
-    /// The human aborted at the gate; the turn ends.
+    /// The human aborted at the gate, or the operator's interrupt ended a wait before the
+    /// call could run — for a login, or at the resume hold (docs/resumption.md); the turn
+    /// ends.
     Abort(Payload),
     /// The decider replied instead of approving; their message becomes the next user
     /// turn, under `source`: the decider's, unless that is the operator or the loop's own
@@ -92,11 +95,13 @@ impl Step {
 
 /// `ask` puts a question to the operator (docs/process-monitor.md): there is nothing in the
 /// world to authorize, so it skips the cascade, and the wait for the reply is the
-/// call. The interrupt's *after* juncture applies as for any call.
+/// call. The interrupt's *after* juncture applies as for any call. `reopened` is a
+/// question a resumed session puts again, announced before the stop (docs/resumption.md).
 async fn run_ask(
     shared: &Arc<Session>,
     call: &ToolCall,
     ask_at: AskPosition,
+    reopened: bool,
     primer_go: Option<&tokio::sync::watch::Sender<bool>>,
 ) -> Decision {
     // An answered ask lands in the triage, so its triage is certain short of an
@@ -106,7 +111,7 @@ async fn run_ask(
         let _ = go.send(true);
     }
     let started = std::time::Instant::now();
-    let (result, reply) = ask_result(shared, call, ask_at).await;
+    let (result, reply) = ask_result(shared, call, ask_at, reopened).await;
     // A structured ask answer keeps its document and never becomes a retained
     // preview (docs/triage.md): nothing downstream pages it out, so the cap
     // the captured path used to apply is its bound — past it the reply the
@@ -147,7 +152,8 @@ async fn run_ask(
 /// Take one call through the permission cascade and, if approved, run it
 /// (docs/permissions.md, docs/tools.md). Appends only the audit entries the cascade
 /// itself owns — the `Spot` verdict and any `ConfigEdit` — never the result, which the
-/// caller captures the moment this returns (docs/triage.md).
+/// caller captures the moment this returns (docs/triage.md). `restored` is what the log
+/// records for a call of a resumed session's pending batch (docs/resumption.md).
 // One production caller, `run_calls`, which holds the loop's collaborators and the call's
 // inputs as separate borrows and passes each once; none is optional but the primer's signal.
 #[allow(clippy::too_many_arguments)]
@@ -159,6 +165,7 @@ pub(super) async fn run_call<F: Frontend, S: Spotter>(
     turn: Turn,
     call: &ToolCall,
     ask_at: AskPosition,
+    restored: &Restored,
     primer_go: Option<&tokio::sync::watch::Sender<bool>>,
 ) -> Result<Decision, Error> {
     // An un-asked triage tool (docs/triage.md) never enters the cascade — there
@@ -179,7 +186,7 @@ pub(super) async fn run_call<F: Frontend, S: Spotter>(
         return Ok(Decision::Direct(vec![unknown_tool(call, &callable)]));
     }
     if call.name == ASK {
-        return Ok(run_ask(shared, call, ask_at, primer_go).await);
+        return Ok(run_ask(shared, call, ask_at, restored.stopped_at, primer_go).await);
     }
     // Harness resources (docs/context.md): a call that names an `efference://` path with
     // a tool other than `read`, `list` or `search` is answered here, ahead of the cascade.
@@ -228,7 +235,12 @@ pub(super) async fn run_call<F: Frontend, S: Spotter>(
     // both bypass the cascade that reads it.
     let approval = if config_write || hand_off {
         frontend
-            .approve(call, GateOptions::default().with_bound(bound.as_ref()))
+            .approve(
+                call,
+                GateOptions::default()
+                    .with_bound(bound.as_ref())
+                    .reopened(restored.stopped_at),
+            )
             .await
     } else {
         judge(
@@ -239,6 +251,7 @@ pub(super) async fn run_call<F: Frontend, S: Spotter>(
             turn,
             call,
             bound.as_ref(),
+            restored,
         )
         .await?
     };
@@ -252,6 +265,14 @@ pub(super) async fn run_call<F: Frontend, S: Spotter>(
         }
         other => other,
     };
+    // The resume hold (docs/resumption.md): an approved call of a resumed session's
+    // pending batch does not run until a person acts. An interrupt that ends the wait
+    // ends the turn as the interrupt's *before* juncture does, with the latch left set
+    // for the junctures after it — the triage of what the batch captured among them.
+    if approval == Approval::Approve && shared.await_resume_release().await == HoldWait::Interrupted
+    {
+        return Ok(Decision::Abort(aborted(call)));
+    }
 
     match approval {
         // `consolidate` acts on the log, not the world (docs/consolidate.md): record the

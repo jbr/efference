@@ -514,7 +514,9 @@ the cost of the context uncached; docs/control-api.md), **blocked** (a held pace
 human must repair), and **ended** or **failed** once the runtime has returned. The
 status is read off the loop phase. `running` is observed to detect the transitions and
 never posted; the boot idle is not posted either, nor the return to idle of an idle
-triage that pinned nothing — an idle is posted when a trajectory ended into it. The
+triage that pinned nothing — an idle is posted when a trajectory ended into it. Nor is a
+condition a resume restored (docs/resumption.md): a question or a gate a resumed session
+opens again, posted before the host stopped, and the resume hold the session waits at. The
 status is the current condition; of the child's prose it carries only the closing
 message of a completed turn, since prose on every child turn would grow the parent's
 cached prefix.

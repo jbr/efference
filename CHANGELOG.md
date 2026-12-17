@@ -18,6 +18,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 - Encrypted reasoning from Chat Completions providers (such as subq's `rt1.` traces) is shown as redacted thinking in the web client and the TUI, instead of as a block of base64 text, and is no longer streamed as thinking.
 
+- After a host restart, a session that stopped at an unanswered question or a held gate has it open again at once, and one reply answers it; before, the first message was set aside and reached the agent after the answer. Anything else it stopped in the middle of waits for a continue or a message.
+
 ## [2026.12.0] - 2026-12-08
 
 This release spans four areas: multi-agent and MCP coordination, richer reading in

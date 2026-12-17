@@ -53,8 +53,18 @@ async fn the_spotter_waits_for_a_login_and_asks_once_one_is_stored() {
     let mut frontend = RecordingFrontend::answering(Approval::Abort);
     let call = gated();
     let toolbox = Toolbox::bash_only();
+    let live = Restored::default();
 
-    let judging = judge(&mut frontend, &shared, &spotter, &toolbox, 1, &call, None);
+    let judging = judge(
+        &mut frontend,
+        &shared,
+        &spotter,
+        &toolbox,
+        1,
+        &call,
+        None,
+        &live,
+    );
     let logging_in = async {
         shared
             .wait_until("the spotter waits for a login", || {
@@ -103,8 +113,18 @@ async fn an_interrupt_ends_the_spotters_wait() {
     let mut frontend = RecordingFrontend::answering(Approval::Approve);
     let call = gated();
     let toolbox = Toolbox::bash_only();
+    let live = Restored::default();
 
-    let judging = judge(&mut frontend, &shared, &spotter, &toolbox, 1, &call, None);
+    let judging = judge(
+        &mut frontend,
+        &shared,
+        &spotter,
+        &toolbox,
+        1,
+        &call,
+        None,
+        &live,
+    );
     let interrupting = async {
         shared
             .wait_until("the spotter waits for a login", || {

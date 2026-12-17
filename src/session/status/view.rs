@@ -81,6 +81,11 @@ impl Session {
                     connection: self.login_wait().map(|waiting| waiting.connection),
                 },
             },
+            SessionStatus::Blocked {
+                reason: BlockedReason::ResumeHeld,
+            } => Condition::Blocked {
+                block: Block::ResumeHeld,
+            },
             // `Session::status` reads a held triage as the stall it publishes; this arm
             // is a status built by hand.
             SessionStatus::Blocked { .. } => Condition::Stalled {

@@ -319,6 +319,19 @@ fn waiting_for_a_login() {
     );
 }
 
+/// A resumed session waiting at its pending batch says so in one line
+/// (docs/resumption.md).
+#[test]
+fn held_after_a_resume() {
+    let held = view(Condition::Blocked {
+        block: Block::ResumeHeld,
+    });
+    assert_eq!(
+        rendered(&held, &driver()),
+        "child: resumed after a restart; nothing runs until it is continued or sent a message"
+    );
+}
+
 /// The MCP mount's table names the same moves by their bare verbs.
 #[test]
 fn the_mcp_table_names_the_bare_verbs() {

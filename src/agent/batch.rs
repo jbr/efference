@@ -2,7 +2,47 @@
 //! cascade and the tool run in call order, and the outcomes are held for the gate.
 
 use super::*;
+use crate::curation::spotter::Read;
 use crate::record::log::Telemetry;
+
+/// One call a batch runs, with where it stands in its completion.
+pub(super) struct BatchCall<'a> {
+    pub call: &'a ToolCall,
+    /// Its place among the asks of the completion it came from, numbered against all of
+    /// that completion's calls.
+    pub ask_at: AskPosition,
+    /// What the log records for it from before a restart; empty for a live call.
+    pub restored: Restored,
+}
+
+impl<'a> BatchCall<'a> {
+    /// Every call of a live completion, in call order.
+    pub(super) fn live(calls: &'a [ToolCall]) -> Vec<Self> {
+        calls
+            .iter()
+            .enumerate()
+            .map(|(index, call)| Self {
+                call,
+                ask_at: AskPosition::of_call(calls, index),
+                restored: Restored::default(),
+            })
+            .collect()
+    }
+}
+
+/// What the log records for a call of a resumed session's pending batch
+/// (docs/resumption.md). Empty for every live call, so judging a live call is unchanged.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Restored {
+    /// The spotter's read on the call, from its `Spot` entry: used as recorded, with no
+    /// second spotter request and no second `Spot`.
+    pub spot: Option<Read>,
+    /// The call the loop stopped at: the first of the batch that never started, since
+    /// calls run in call order. When it is an `ask`, or the loop holds it at a gate with
+    /// no new spotter request, that question or gate was open when the host stopped and
+    /// was announced then.
+    pub stopped_at: bool,
+}
 
 /// A redirect's message, to land as the next user turn under its decider's `source`
 /// (docs/permissions.md).
@@ -39,7 +79,7 @@ pub(super) async fn run_batch<'a, F: Frontend, S: Spotter>(
     spotter: &S,
     toolbox: &Toolbox,
     turn: Turn,
-    calls: &[ToolCall],
+    calls: &[BatchCall<'_>],
     primer: Option<TriagePrimerInput<'a>>,
 ) -> Result<Batch, Error> {
     // The calls run from here until the batch lands; a gate or an `ask` inside it is
@@ -95,7 +135,7 @@ async fn run_calls<F: Frontend, S: Spotter>(
     spotter: &S,
     toolbox: &Toolbox,
     turn: Turn,
-    calls: &[ToolCall],
+    calls: &[BatchCall<'_>],
     primer_go: Option<&tokio::sync::watch::Sender<bool>>,
 ) -> Result<Batch, Error> {
     let mut abort_turn = false;
@@ -104,7 +144,13 @@ async fn run_calls<F: Frontend, S: Spotter>(
     // Every result captured so far, so a call that fails leaves none of them waiting
     // for a verdict that will never come (`undecided` below).
     let mut captured: Vec<crate::record::log::Seq> = Vec::new();
-    for (index, call) in calls.iter().enumerate() {
+    for BatchCall {
+        call,
+        ask_at,
+        restored,
+    } in calls
+    {
+        let call: &ToolCall = call;
         // Once we've decided to stop running calls (abort or redirect),
         // every remaining `tool_use` still needs a paired result or the
         // wire orphans it and the API rejects the request (docs/README.md).
@@ -141,9 +187,8 @@ async fn run_calls<F: Frontend, S: Spotter>(
                 continue;
             }
         };
-        let at = AskPosition::of_call(calls, index);
         let decision = match run_call(
-            frontend, shared, spotter, toolbox, turn, running, at, primer_go,
+            frontend, shared, spotter, toolbox, turn, running, *ask_at, restored, primer_go,
         )
         .await
         {

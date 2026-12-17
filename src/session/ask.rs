@@ -17,6 +17,9 @@ pub(super) struct AskState {
     /// Turns that were queued when the ask started, withdrawn the way
     /// `DELETE /turns/:submission_id` withdraws them.
     recalled: Vec<SubmittedTurn>,
+    /// The question was put before a restart and is open again (docs/resumption.md): it
+    /// was announced then, so it is not announced again.
+    reopened: bool,
     reply: oneshot::Sender<SubmittedTurn>,
 }
 
@@ -71,6 +74,31 @@ impl Session {
         n: usize,
         of: usize,
     ) -> AskWait<'_> {
+        self.open_ask(call_id, question, n, of, false)
+    }
+
+    /// [`begin_ask`](Self::begin_ask) for a question a resumed session puts again: it
+    /// was open when the host stopped, and was announced then (docs/resumption.md), so
+    /// it makes no moment — no push, and no record for a supervisor — and the status
+    /// watcher does not post it (`subscriptions.rs`).
+    pub(crate) fn reopen_ask(
+        &self,
+        call_id: &str,
+        question: String,
+        n: usize,
+        of: usize,
+    ) -> AskWait<'_> {
+        self.open_ask(call_id, question, n, of, true)
+    }
+
+    fn open_ask(
+        &self,
+        call_id: &str,
+        question: String,
+        n: usize,
+        of: usize,
+        reopened: bool,
+    ) -> AskWait<'_> {
         let (tx, rx) = oneshot::channel();
         let question_for_push = question.clone();
         {
@@ -82,6 +110,7 @@ impl Session {
                 n,
                 of,
                 recalled,
+                reopened,
                 reply: tx,
             });
         }
@@ -90,11 +119,13 @@ impl Session {
         // The session is waiting on someone, as it is when a turn ends: its supervisor
         // when it has one, else the operator, who is pushed (docs/web-push.md); the
         // message is the question.
-        self.moment(
-            crate::record::log::MomentKind::Ask,
-            self.supervisor(),
-            push::ask_body(&question_for_push),
-        );
+        if !reopened {
+            self.moment(
+                crate::record::log::MomentKind::Ask,
+                self.supervisor(),
+                push::ask_body(&question_for_push),
+            );
+        }
         AskWait {
             session: self,
             call_id: call_id.to_string(),
@@ -116,6 +147,15 @@ impl Session {
                 })
                 .collect()
         })
+    }
+
+    /// Whether the pending ask is one a resumed session put again (docs/resumption.md).
+    pub(super) fn ask_reopened(&self) -> bool {
+        self.ask
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|ask| ask.reopened)
     }
 
     /// The pending ask, if any.

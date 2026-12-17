@@ -659,6 +659,12 @@ fn the_phase_and_review_topics_keep_their_bytes() {
             },
             r#"{"phase":"blocked","reason":"needs_login"}"#,
         ),
+        (
+            LoopPhase::Blocked {
+                reason: BlockedReason::ResumeHeld,
+            },
+            r#"{"phase":"blocked","reason":"resume_held"}"#,
+        ),
     ] {
         shared.set_phase(phase);
         assert_eq!(bytes(&shared, Topic::LoopPhase), expected);

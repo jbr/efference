@@ -44,6 +44,7 @@ async fn judged(role: &str, command: &str) -> (RuleReader, usize) {
         1,
         &bash_call(command),
         None,
+        &Restored::default(),
     )
     .await
     .unwrap();
@@ -92,6 +93,7 @@ async fn a_grant_committed_mid_session_is_among_the_rules_the_spotter_reads() {
         1,
         &call,
         None,
+        &Restored::default(),
     )
     .await
     .unwrap();
@@ -105,6 +107,7 @@ async fn a_grant_committed_mid_session_is_among_the_rules_the_spotter_reads() {
         2,
         &bash_call("cargo doc && git push"),
         None,
+        &Restored::default(),
     )
     .await
     .unwrap();

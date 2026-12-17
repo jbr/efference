@@ -1,6 +1,7 @@
 //! A person acted on a session's turn (docs/control-api.md): the one entry point
-//! the routes call, which feeds both mechanisms waiting on a person — the cold
-//! check's park ([`Session::release_cold`]) and a held push
+//! the routes call, which feeds the mechanisms waiting on a person — the cold
+//! check's park ([`Session::release_cold`]), the resume hold
+//! ([`Session::release_resume_hold`], docs/resumption.md) and a held push
 //! ([`Session::cancel_delayed_push`], docs/web-push.md). A new kind of action is
 //! taught here what it releases and what it cancels.
 
@@ -31,8 +32,8 @@ impl Session {
         self.submit_turn(turn);
     }
 
-    /// Note a person's action: release the cold check where the action lets the turn
-    /// go on, and cancel the push for the moment it answers.
+    /// Note a person's action: release the cold check where the action lets the turn go
+    /// on, release the resume hold, and cancel the push for the moment it answers.
     pub(crate) fn person_acted(&self, action: PersonAction) {
         let (released_by, cancel) = match action {
             PersonAction::Turn => (
@@ -55,6 +56,10 @@ impl Session {
         if let Some(by) = released_by {
             self.release_cold(by);
         }
+        // Every action here releases the resume hold, an abort at the gate included
+        // (docs/resumption.md): the abort ends the turn, and the results the batch
+        // captured before the stop are triaged then, as a live abort leaves them.
+        self.release_resume_hold();
         if let Some(cause) = cancel {
             self.cancel_delayed_push(cause);
         }

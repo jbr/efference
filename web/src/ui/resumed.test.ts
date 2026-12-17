@@ -26,7 +26,9 @@ describe("the resumed notice", () => {
       44,
     );
     expect(line).toContain("p#1, p#2");
-    expect(line).toContain("2 tool calls pending");
+    expect(line).toContain(
+      "2 tool calls pending; nothing runs until the operator acts.",
+    );
     expect(line).toContain("3 entries after seq 40 were not restored");
   });
 

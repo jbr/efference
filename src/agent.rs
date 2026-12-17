@@ -115,7 +115,7 @@ pub async fn run<F: Frontend, S: Spotter>(
     loop {
         match agent.idle().await? {
             Idle::Shutdown => return Ok(()),
-            Idle::Trajectory { replay } => agent.trajectory(replay).await?,
+            Idle::Trajectory { pending_batch } => agent.trajectory(pending_batch).await?,
         }
     }
 }
@@ -132,7 +132,7 @@ mod config_edit;
 mod consolidation;
 mod images;
 mod landing;
-mod replay;
+mod pending_batch;
 mod request;
 mod results;
 mod step;
@@ -148,7 +148,7 @@ use batch::*;
 use config_edit::*;
 use images::*;
 use landing::*;
-use replay::*;
+use pending_batch::*;
 use request::*;
 use results::*;
 use step::*;

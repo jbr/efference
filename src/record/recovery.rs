@@ -1,9 +1,9 @@
 //! What a log's last completion left undone (docs/resumption.md).
 //!
 //! One reading of the log, shared by the loader (`boot::resume`, which decides where a
-//! reopened session continues from) and the agent loop (which decides whether the
-//! operator's first action replays a pending batch). Both derive the answer from the
-//! entries each time rather than from a flag that could drift.
+//! reopened session continues from) and the agent loop (which enters a pending batch as
+//! a resumed session starts). Both derive the answer from the entries each time rather
+//! than from a flag that could drift.
 //!
 //! Each call of the last live completion is in one state ([`CallState`]). A call
 //! that **started and has no result** may have touched the world, so the session rolls
@@ -87,6 +87,7 @@ fn last_completion(live: &[LogEntry], is_live: &impl Fn(&LogEntry) -> bool) -> O
 /// after it. With `markers` (the log has `CallStarted` entries), a resultless call is
 /// started iff it has one. Without, a resultless call is never started iff a `Spot` for it
 /// stances `gate` (or `watch`, which resolves to the same human gate), and started otherwise.
+/// A resultless `ask` is never started under either reading.
 fn classify(
     live: &[LogEntry],
     index: usize,
@@ -123,7 +124,12 @@ fn classify(
                     }
                 }
                 None => {
-                    let never_started = if markers {
+                    // An `ask` waits on a person and acts on nothing, so it has no
+                    // marker in any log: without this, a log whose only calls so far
+                    // were questions would read its unanswered one as started.
+                    let never_started = if call.name == crate::record::names::tools::ASK {
+                        true
+                    } else if markers {
                         !after().any(|entry| {
                             matches!(&entry.payload, Payload::Telemetry(Telemetry::CallStarted { call_id }) if *call_id == call.id)
                         })
@@ -199,8 +205,8 @@ pub fn last_live_completion(entries: &[LogEntry]) -> Result<Option<Completion>, 
 }
 
 /// The last live completion when it is a pending batch: it has calls still to come back
-/// and none that started without a result. What the agent loop replays on the operator's
-/// first action, and what keeps a continue from declining on an unanswered `tool_use`.
+/// and none that started without a result. What the agent loop enters as a resumed
+/// session starts, and what keeps a continue from declining on an unanswered `tool_use`.
 /// `None` for a log that ends cleanly, or for a started call (which a resume rolls back
 /// and a live session never leaves behind).
 pub fn pending_batch(entries: &[LogEntry]) -> Option<Completion> {

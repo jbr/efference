@@ -174,6 +174,7 @@ async fn a_granted_decide_clears_blind() {
         1,
         &approve_call(),
         Some(&bound_leaf("rm -rf /")),
+        &Restored::default(),
     )
     .await
     .unwrap();
@@ -206,6 +207,7 @@ async fn an_ungranted_approve_clears_on_the_leafs_fast_path() {
         1,
         &approve_call(),
         Some(&bound_leaf("cargo test")),
+        &Restored::default(),
     )
     .await
     .unwrap();
@@ -242,6 +244,7 @@ async fn a_leaf_outside_the_grants_gates_with_the_bound_action() {
         1,
         &approve_call(),
         Some(&bound),
+        &Restored::default(),
     )
     .await
     .unwrap();
@@ -291,6 +294,7 @@ async fn the_spotter_judges_the_leaf_with_the_chain() {
         1,
         &approve_call(),
         Some(&bound),
+        &Restored::default(),
     )
     .await
     .unwrap();
@@ -320,6 +324,7 @@ async fn a_call_naming_no_tool_is_answered_ahead_of_the_cascade() {
         1,
         &call,
         AskPosition { n: 1, of: 1 },
+        &Restored::default(),
         None,
     )
     .await
@@ -368,6 +373,7 @@ async fn an_archive_without_a_succession_goes_to_the_spotter() {
         1,
         &call,
         None,
+        &Restored::default(),
     )
     .await
     .unwrap();
@@ -417,6 +423,7 @@ async fn a_deny_or_an_escalate_clears_on_the_fast_path() {
             1,
             &call,
             None,
+            &Restored::default(),
         )
         .await
         .unwrap();
@@ -449,6 +456,7 @@ async fn only_an_allow_is_bound() {
             1,
             call,
             AskPosition { n: 1, of: 1 },
+            &Restored::default(),
             None,
         )
         .await

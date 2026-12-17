@@ -2,25 +2,24 @@
 //! then running a trajectory — model request, calls, triage, landing — until the model
 //! stops calling tools.
 
-use std::collections::VecDeque;
-
 use super::*;
 use crate::inference::api::Completion;
 use crate::record::recovery;
+use crate::session::resume_hold::HoldWait;
 
 /// What waiting for work came to.
 pub(super) enum Idle {
     /// The daemon is tearing down.
     Shutdown,
-    /// A trajectory starts; `replay` is a resumed session's pending batch, which its
-    /// first step brings back.
+    /// A trajectory starts; `pending_batch` is a resumed session's pending batch, which
+    /// its first step enters (docs/resumption.md).
     Trajectory {
-        replay: Option<recovery::Completion>,
+        pending_batch: Option<recovery::Completion>,
     },
 }
 
-/// One session's loop: the collaborators every step borrows, and the numbering and the
-/// queue that carry from one trajectory to the next.
+/// One session's loop: the collaborators every step borrows, and the numbering that
+/// carries from one trajectory to the next.
 pub(super) struct AgentLoop<'a, F, S> {
     client: &'a Client,
     frontend: &'a mut F,
@@ -40,11 +39,6 @@ pub(super) struct AgentLoop<'a, F, S> {
     /// Continues the log's numbering: `0` for a new session, the last entry's turn for a
     /// resumed one, so a resumed session's new turns do not reuse a recorded number.
     turn: Turn,
-    /// Turns submitted while a resumed session's pending batch waited for the operator's
-    /// first action (docs/resumption.md). Delivered after the batch, the way a
-    /// turn submitted during a live gate is; one still held when the trajectory ends
-    /// before that delivery starts the next.
-    held: VecDeque<SubmittedTurn>,
 }
 
 impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
@@ -71,7 +65,6 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
             title_ask,
             consolidation,
             turn,
-            held: VecDeque::new(),
         }
     }
 
@@ -80,14 +73,22 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
     /// turn drives a normal trajectory; an event wakes a standalone triage that starts a
     /// trajectory only if it pins something. The first turn arrives here too.
     pub(super) async fn idle(&mut self) -> Result<Idle, Error> {
+        // A resumed session's pending batch, derived from the log rather than from a flag
+        // (docs/resumption.md). Its wire ends in unanswered `tool_use` blocks, so the loop
+        // enters the batch at once, without a wake, and stops inside it wherever a person
+        // is needed (the resume hold, `session/resume_hold.rs`). A turn submitted
+        // meanwhile waits in the queue and is delivered after the batch's results. A
+        // continue a person sent before the loop first ran is consumed here: entering
+        // the batch is what that person asked for.
+        if let Some(pending) = self.shared.pending_batch() {
+            self.shared.take_continue();
+            return Ok(Idle::Trajectory {
+                pending_batch: Some(pending),
+            });
+        }
         loop {
             log::debug!("idle — awaiting a user turn or an event on the control socket");
-            // A resumed session's unfinished batch, derived from the log each time
-            // (docs/resumption.md). While it waits, the wire ends in unanswered `tool_use`
-            // blocks, so no triage may project it: an event stays in the inbox and rides the
-            // batch's own triage.
-            let replay = self.shared.pending_batch();
-            match self.next_wake(replay.is_some()).await {
+            match self.next_wake().await {
                 IdleWake::Shutdown => return Ok(Idle::Shutdown), // daemon tearing down.
                 IdleWake::Blank => continue,                     // blank turn: keep idling.
                 IdleWake::Event => {
@@ -118,9 +119,6 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
                     // Consuming the signal here is what keeps one gesture to one extra turn.
                     self.shared.take_continue();
                 }
-                // The batch comes first: a `User` entry after unanswered `tool_use` blocks
-                // breaks the wire, so the turn waits until after the results.
-                IdleWake::Turn(submitted) if replay.is_some() => self.held.push_back(submitted),
                 IdleWake::Turn(submitted) => {
                     self.turn += 1;
                     self.shared.append_submission(
@@ -131,19 +129,17 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
                     )?;
                 }
             }
-            return Ok(Idle::Trajectory { replay });
+            return Ok(Idle::Trajectory {
+                pending_batch: None,
+            });
         }
     }
 
-    /// What wakes the idle loop. Turns held for a pending batch come first once the batch
-    /// is gone; while a batch waits, no event wakes a triage.
-    async fn next_wake(&mut self, replaying: bool) -> IdleWake {
-        if !replaying && let Some(submitted) = self.held.pop_front() {
-            return IdleWake::Turn(submitted);
-        }
+    /// What wakes the idle loop.
+    async fn next_wake(&mut self) -> IdleWake {
         tokio::select! {
             line = self.frontend.read_user_turn() => IdleWake::from_turn(line),
-            _ = self.shared.inbox_wake_while_warm(), if !replaying => IdleWake::Event,
+            _ = self.shared.inbox_wake_while_warm() => IdleWake::Event,
             _ = self.shared.continue_wake() => IdleWake::Continue,
         }
     }
@@ -152,7 +148,23 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
     /// [`idle`](Self::idle) took in.
     pub(super) async fn trajectory(
         &mut self,
-        mut replay: Option<recovery::Completion>,
+        pending_batch: Option<recovery::Completion>,
+    ) -> Result<(), Error> {
+        let resumed = pending_batch.is_some();
+        let ended = self.round_trips(pending_batch).await;
+        // The resume hold covers the trajectory that entered the pending batch and no
+        // other (docs/resumption.md): one that ended without a person letting it go on
+        // (an interrupt, an abort at the gate) leaves no hold over the idle loop.
+        if resumed {
+            self.shared.release_resume_hold();
+        }
+        ended
+    }
+
+    /// The trajectory's steps, from its first to the one that ends it.
+    async fn round_trips(
+        &mut self,
+        mut pending_batch: Option<recovery::Completion>,
     ) -> Result<(), Error> {
         // A trajectory is starting: the upstream's turn-routing token, if the
         // provider issues one, belongs to the previous trajectory and must not be
@@ -182,7 +194,7 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
             // step, not only at the trajectory's start, because an approved config write
             // can land the condition mid-trajectory.
             self.shared.await_config_repair().await;
-            let ended = match replay.take() {
+            let ended = match pending_batch.take() {
                 Some(pending) => self.resume_batch(&pending).await?,
                 None => self.step(first_step).await?,
             };
@@ -193,10 +205,10 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
         }
     }
 
-    /// A resumed session's first action brings its pending batch back
-    /// (docs/resumption.md): the calls that never ran go through the permission
-    /// cascade, and everything captured is triaged with them at one triage, with no
-    /// model request first. Returns whether the trajectory ends.
+    /// A resumed session's first step is its pending batch (docs/resumption.md): the
+    /// calls that never started go through the permission cascade, and everything
+    /// captured is triaged with them at one triage, with no model request first. Returns
+    /// whether the trajectory ends.
     async fn resume_batch(&mut self, pending: &recovery::Completion) -> Result<bool, Error> {
         let Batch {
             steps,
@@ -204,7 +216,7 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
             redirect,
             primer,
             ..
-        } = replay_batch(
+        } = run_pending_batch(
             self.frontend,
             &self.shared,
             &self.spotter,
@@ -239,6 +251,16 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
         // so the drain below picks up anything that arrived during the wait.
         if !first_step {
             self.shared.pace_at_juncture().await;
+        }
+        // The resume hold (docs/resumption.md): a resumed session's next model request
+        // waits for a person, as a step reached with no person involved would otherwise
+        // send it (an autonomous session's review redirect). Before the drain, so a turn
+        // that releases it is delivered at this juncture; an interrupt ends the trajectory
+        // here, its latch consumed, as a login wait's does.
+        if self.shared.await_resume_release().await == HoldWait::Interrupted {
+            log::debug!("resume hold ended by the operator");
+            self.shared.take_interrupt();
+            return Ok(true);
         }
         // The cold check (docs/transport.md): no request reads a cache
         // believed expired until a person has acted. Parks here, a decision
@@ -283,9 +305,8 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
     /// the fast path ([`idle`](Self::idle)'s `select!`); this only catches mid-trajectory
     /// ones. Returns how many landed.
     fn deliver_queued_turns(&mut self) -> std::io::Result<usize> {
-        let injected = self.frontend.drain_queued_turns();
         let mut landed = 0;
-        for submitted in self.held.drain(..).chain(injected) {
+        for submitted in self.frontend.drain_queued_turns() {
             landed += 1;
             self.turn += 1;
             // A user turn lands mid-trajectory: to the upstream that is a new
@@ -358,7 +379,7 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
             &self.spotter,
             &self.toolbox,
             self.turn,
-            calls,
+            &BatchCall::live(calls),
             primer,
         )
         .await?;

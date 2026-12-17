@@ -918,13 +918,14 @@ idling** — a blank submit never lands a `User` entry and never starts a turn.
   sends nothing, while the connection still needs login ([transport.md](transport.md),
   *A trajectory waits for the login*).
 
-  On a resumed session stopped at a pending batch, whose wire ends in a `tool_use`,
-  the continue is accepted and the loop replays the batch instead of sending a request
-  ([resumption.md](resumption.md)).
+  While a resumed session's hold is set (`blocked` with reason `resume_held`, or the
+  moment before its loop first runs), the continue is accepted at any phase but a gate or
+  a question, and it releases the hold: the pending batch goes on, and the continue starts
+  nothing more ([resumption.md](resumption.md)).
 - `409 not_continuable` — the moment has no continue in it. `message` names
   which case (the same answer the `verbs` topic publishes, below):
-  - the loop is in any other phase than idle, a cold park, a wait on the
-    upstream, or a wait for a login, or a turn is queued
+  - the loop is in a phase other than idle, a cold park, a wait on the upstream,
+    a wait for a login or the resume hold, or a turn is queued
   - an approval gate is pending — resolve it instead
   - a question is pending — answer it with a turn
   - the session has no turns yet (nothing projects)
@@ -1256,7 +1257,7 @@ not a topic — it is the log's cursor rather than control state, and sits outsi
   },                               //   | "delayed" (+ "until": absolute millis) | "gated" | "asking"
                                    //   | "cold_parked" | "blocked" (+ "reason": "triage_unavailable"
                                    //   | "triage_defect" | "config_repair" | "pace_held"
-                                   //   | "needs_login"),
+                                   //   | "needs_login" | "resume_held"),
   "newer_version": {               // null unless the host's update check found a release newer
                                    //   than the host (update-check.md); the same on every session
     "version": "0.2.0",            // from the signed latest.json
@@ -1453,18 +1454,18 @@ reassembling the other topics (`src/session/phase.rs`):
 | `gated` | waiting on a decision from outside the loop at an approval gate (`gate`) |
 | `asking` | waiting on the operator's answer to an `ask` (`ask`) |
 | `cold_parked` | stopped at its cold check before an uncached read (`cold`, below) |
-| `blocked` | stopped until someone outside acts, for `reason`: `triage_unavailable` or `triage_defect` (a triage held without a verdict, `stall`), `config_repair` (`config_repair`), `pace_held` (`pace`), or `needs_login` (a request waits for a login on a connection, `needs_login`; [transport.md](transport.md)) |
+| `blocked` | stopped until someone outside acts, for `reason`: `triage_unavailable` or `triage_defect` (a triage held without a verdict, `stall`), `config_repair` (`config_repair`), `pace_held` (`pace`), `needs_login` (a request waits for a login on a connection, `needs_login`; [transport.md](transport.md)), or `resume_held` (a resumed session waits at its pending batch for a continue or a turn before it sends a request or runs a call; [resumption.md](resumption.md)) |
 
 An autonomous decline is decided inside the loop and never enters `gated`. A decision
 that ends a wait from outside — an approval, an answer, a release of the hold, a person
-acting at the cold park, a repaired config, a continue at a held triage — moves the phase
-at the moment it is taken, before the loop wakes, so a `settle` racing that wake does not
-read the wait that just ended. A login ends its wait when the loop reads the cleared
-state, so the phase moves as the loop wakes. `cold_parked` with `cold` null is a park a compaction
-ended the belief behind: the next turn or continue resumes it. The pause between upstream
-attempts is marked by the retry cell itself (`src/inference/api/diagnostics.rs`), because a
-triage's attempts run where no session is held; its `until` is the retry's
-`next_attempt_at`.
+acting at the cold park or at the resume hold, a repaired config, a continue at a held
+triage — moves the phase at the moment it is taken, before the loop wakes, so a `settle`
+racing that wake does not read the wait that just ended. A login ends its wait when the
+loop reads the cleared state, so the phase moves as the loop wakes. `cold_parked` with
+`cold` null is a park a compaction ended the belief behind: the next turn or continue
+resumes it. The pause between upstream attempts is marked by the retry cell itself
+(`src/inference/api/diagnostics.rs`), because a triage's attempts run where no session is
+held; its `until` is the retry's `next_attempt_at`.
 
 **`verbs` is what each loop route would answer now.** Each route that can refuse runs
 its precondition through one function — `Session::continue_verdict` for
@@ -1555,7 +1556,7 @@ the inbox show the same information. Per condition it carries:
 | `idle` | `closing`: the last turn's closing prose (`seq`, `text` up to 4096 bytes, cut on a char boundary, and the whole message's `bytes` and `lines`), absent when the turn ended without prose |
 | `stalled` | `message`, and `held_triage` when a triage holds the results (`POST /loop/continue` retries it) |
 | `parked` | `park`: `{kind: "expired", context_tokens}` or `{kind: "compacted"}` |
-| `blocked` | `block`: `{kind: "pace_held"}`, `{kind: "config_repair", path, parse_error}`, or `{kind: "needs_login", connection}`; a read of the status prints the parse error, and a notification names the read; a login wait reads "waiting for login on `<connection>`" |
+| `blocked` | `block`: `{kind: "pace_held"}`, `{kind: "config_repair", path, parse_error}`, `{kind: "needs_login", connection}`, or `{kind: "resume_held"}`; a read of the status prints the parse error, and a notification names the read; a login wait reads "waiting for login on `<connection>`" |
 | `starting` | `stage`, `authorizing`, `since`, as the `starting` topic |
 | `failed_to_start` | `reason` |
 | `ended`, `failed` | `failed` carries `error`; both are posted to subscribers once the runtime returns, and a running session never publishes them |

@@ -121,6 +121,22 @@ impl Session {
         })
     }
 
+    /// Whether `status` is one a resume restored rather than one the session moved to
+    /// (docs/resumption.md), which the status watcher does not post (`subscriptions.rs`):
+    /// a question or a gate reopened after a restart, announced before the stop, and the
+    /// resume hold, which waits on the operator as the restart left it. A post would wake a
+    /// subscriber's idle triage over a condition nothing in the session changed.
+    pub(crate) fn restored_by_resume(&self, status: &SessionStatus) -> bool {
+        match status {
+            SessionStatus::Blocked {
+                reason: BlockedReason::ResumeHeld,
+            } => true,
+            SessionStatus::Asking { .. } => self.ask_reopened(),
+            SessionStatus::Gated { .. } => self.gate_reopened(),
+            _ => false,
+        }
+    }
+
     /// How many trajectories have ended into idle — what tells a status watcher that an
     /// idle followed a turn (`subscriptions.rs`).
     pub(crate) fn turns_ended(&self) -> u64 {

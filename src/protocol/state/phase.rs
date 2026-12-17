@@ -48,6 +48,9 @@ pub enum BlockedReason {
     /// A request needs a connection whose login was refused, or which has none stored;
     /// the loop continues once a login is stored (docs/transport.md).
     NeedsLogin,
+    /// A session resumed at a pending batch stopped before a model request or a call's
+    /// run, until a person continues or sends a turn (docs/resumption.md).
+    ResumeHeld,
 }
 
 impl LoopPhase {

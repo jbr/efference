@@ -780,6 +780,19 @@
             "kind"
           ],
           "type": "object"
+        },
+        {
+          "description": "A resumed session stopped at its pending batch, waiting for a continue or a turn\nbefore it sends a request or runs a call (docs/resumption.md).",
+          "properties": {
+            "kind": {
+              "const": "resume_held",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -809,6 +822,11 @@
         {
           "const": "needs_login",
           "description": "A request needs a connection whose login was refused, or which has none stored;\nthe loop continues once a login is stored (docs/transport.md).",
+          "type": "string"
+        },
+        {
+          "const": "resume_held",
+          "description": "A session resumed at a pending batch stopped before a model request or a call's\nrun, until a person continues or sends a turn (docs/resumption.md).",
           "type": "string"
         }
       ]

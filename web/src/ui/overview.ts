@@ -133,9 +133,11 @@ export function statusPhrase(card: CardModel): string | null {
   if (card.status === "blocked") {
     return card.blocked === "pace_held"
       ? "is held"
-      : card.blocked === "config_repair"
-        ? "is stopped: its config file needs repair"
-        : "is stopped until someone acts";
+      : card.blocked === "resume_held"
+        ? "is waiting to go on after a restart"
+        : card.blocked === "config_repair"
+          ? "is stopped: its config file needs repair"
+          : "is stopped until someone acts";
   }
   if (card.attention === "your_turn") return "is waiting for you";
   return null;

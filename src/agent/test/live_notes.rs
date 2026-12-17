@@ -58,6 +58,7 @@ async fn judged(shared: &Arc<Session>, spotter: &NoteReader) {
         1,
         &bash_call("cargo test"),
         None,
+        &Restored::default(),
     )
     .await
     .unwrap();

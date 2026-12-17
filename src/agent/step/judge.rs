@@ -11,6 +11,13 @@ use crate::session::needs_login::LoginWait;
 /// `agents__decide` clears blind, and otherwise the leaf, not the handle, is what the
 /// fast-path, the spotter, and the human gate judge. Returns the decision; the caller
 /// commits any `ConfigEdit` it carries.
+///
+/// `restored` is what the log records for a call of a resumed session's pending batch
+/// (docs/resumption.md): the deterministic rungs judge it against current policy as any
+/// call, and the spotter's recorded read is used in place of a second spotter request.
+// One production caller, `run_call`, which passes the loop's collaborators and the call's
+// inputs as separate borrows, each once.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::agent) async fn judge<F: Frontend, S: Spotter>(
     frontend: &mut F,
     shared: &Arc<Session>,
@@ -19,6 +26,7 @@ pub(in crate::agent) async fn judge<F: Frontend, S: Spotter>(
     turn: Turn,
     call: &ToolCall,
     bound: Option<&crate::protocol::agents::BoundAction>,
+    restored: &Restored,
 ) -> Result<Approval, Error> {
     // Classify against the *effective* policy — base role plus the fold of every
     // grant so far: a prior amendment can promote this very call into the
@@ -66,7 +74,12 @@ pub(in crate::agent) async fn judge<F: Frontend, S: Spotter>(
                 Ok(shared.review_redirect(&call.id, denied_gate_message(shared.config_path())))
             } else {
                 Ok(frontend
-                    .approve(call, GateOptions::default().with_bound(bound))
+                    .approve(
+                        call,
+                        GateOptions::default()
+                            .with_bound(bound)
+                            .reopened(restored.stopped_at),
+                    )
                     .await)
             }
         }
@@ -79,29 +92,32 @@ pub(in crate::agent) async fn judge<F: Frontend, S: Spotter>(
             Ok(frontend
                 .approve(
                     call,
-                    GateOptions::default().with_bound(bound).with_grant(grant),
+                    GateOptions::default()
+                        .with_bound(bound)
+                        .with_grant(grant)
+                        .reopened(restored.stopped_at),
                 )
                 .await)
         }
         Verdict::Gate => {
-            let probe = promotion_probe(shared, &role, judged, bound);
-            let Some(spotting) = spot_after_login(
-                shared,
-                spotter,
-                toolbox,
-                &role,
-                judged,
-                bound,
-                probe.as_deref(),
-            )
-            .await
-            else {
-                // An interrupt ended the wait for a login: this call does not run, and
-                // the latch stays set for the junctures that end the turn.
-                return Ok(Approval::Abort);
+            // A call judged before a restart keeps that judgement (docs/resumption.md): its
+            // recorded read, with no second spotter request and no second `Spot`. A gate
+            // held on that read is the one that was open at the stop; one held after a new
+            // spotter request was never opened.
+            let (Read { stance, reason }, reopened) = match &restored.spot {
+                Some(read) => (read.clone(), restored.stopped_at),
+                None => {
+                    let Some(read) =
+                        ask_spotter(shared, spotter, toolbox, turn, call, &role, judged, bound)
+                            .await?
+                    else {
+                        // An interrupt ended a wait before the request: this call does not
+                        // run, and the latch stays set for the junctures that end the turn.
+                        return Ok(Approval::Abort);
+                    };
+                    (read, false)
+                }
             };
-            let Read { stance, reason } =
-                record_spot(shared, turn, call, &role, spotting, probe.as_deref())?;
             match stance {
                 // Clear (and its promotion refinement) auto-approve the move, no human.
                 Stance::Clear | Stance::ClearAlways => Ok(Approval::Approve),
@@ -129,7 +145,10 @@ pub(in crate::agent) async fn judge<F: Frontend, S: Spotter>(
                         Ok(frontend
                             .approve(
                                 call,
-                                GateOptions::default().with_bound(bound).with_grant(grant),
+                                GateOptions::default()
+                                    .with_bound(bound)
+                                    .with_grant(grant)
+                                    .reopened(reopened),
                             )
                             .await)
                     }
@@ -137,6 +156,42 @@ pub(in crate::agent) async fn judge<F: Frontend, S: Spotter>(
             }
         }
     }
+}
+
+/// Ask the spotter about `judged` and record its answer (the `Spot` entry, the probe's
+/// vote), returning the read the move is decided on. A resumed session's spotter request
+/// waits at the resume hold first (docs/resumption.md). `None` when the operator's
+/// interrupt ended that wait or the wait for a login.
+// One caller, `judge`, which holds each input as a separate borrow.
+#[allow(clippy::too_many_arguments)]
+async fn ask_spotter<S: Spotter>(
+    shared: &Session,
+    spotter: &S,
+    toolbox: &Toolbox,
+    turn: Turn,
+    call: &ToolCall,
+    role: &crate::config::Config,
+    judged: &ToolCall,
+    bound: Option<&crate::protocol::agents::BoundAction>,
+) -> std::io::Result<Option<Read>> {
+    if shared.await_resume_release().await == HoldWait::Interrupted {
+        return Ok(None);
+    }
+    let probe = promotion_probe(shared, role, judged, bound);
+    let Some(spotting) = spot_after_login(
+        shared,
+        spotter,
+        toolbox,
+        role,
+        judged,
+        bound,
+        probe.as_deref(),
+    )
+    .await
+    else {
+        return Ok(None);
+    };
+    record_spot(shared, turn, call, role, spotting, probe.as_deref()).map(Some)
 }
 
 /// Whether `call` is an `agents__archive` of a session this one supervises, by the

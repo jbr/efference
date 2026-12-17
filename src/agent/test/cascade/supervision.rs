@@ -78,6 +78,7 @@ async fn archiving_a_session_it_supervises_clears_without_the_spotter() {
         1,
         &archive("kid"),
         None,
+        &Restored::default(),
     )
     .await
     .unwrap();
@@ -107,6 +108,7 @@ async fn archiving_a_session_it_does_not_supervise_goes_to_the_spotter() {
             1,
             &archive(target),
             None,
+            &Restored::default(),
         )
         .await
         .unwrap();
@@ -160,6 +162,7 @@ async fn seen_for(
             1,
             &call,
             bound.as_ref(),
+            &Restored::default(),
         )
         .await
         .unwrap();

@@ -3,8 +3,9 @@
 A persisted session can be reopened under its existing id, directory and sequence space.
 A resumed session is the same session, not a successor: its `config.toml`, attachments,
 title and log addresses carry over, and new entries continue the old `seq` and turn
-numbering. Opening it does not advance the trajectory: no model request, tool call or
-`[context]` command runs until the operator acts.
+numbering. Opening it sends no model request and runs no tool call or `[context]`
+command until the operator acts; a session the host stopped in the middle of a batch is
+back where it stopped, with a question or a gate open again (below).
 
 ## What a log must record
 
@@ -65,7 +66,8 @@ Each call of the log's last live completion is in one of four states:
   result; the call does not run again.
 - **Never started**: no result and no `CallStarted` (a call held at an approval gate, or
   an `ask` with no reply). It goes through the permission cascade again, judged against
-  current policy rather than the approval context the log recorded.
+  current policy rather than the approval context the log recorded, and a recorded
+  spotter read is used in place of a second spotter request (below).
 - **Started, no result**: `CallStarted` and no result. The call may have touched the
   world and its outcome is unknown.
 
@@ -73,7 +75,9 @@ A log with no `CallStarted` entry anywhere predates the marker. There a resultle
 counts as never started when a `Spot` for that call id has stance `gate` (or `watch`,
 which resolves to the same human gate), and as started otherwise. A call approved at the
 gate and then lost looks the same as one still held, so this errs toward rerunning it
-through the cascade.
+through the cascade. A resultless `ask` is never started in either kind of log: it has no
+marker and no `Spot`, so a log whose only calls so far were questions would otherwise roll
+back its unanswered one.
 
 **The resume point.** A log ends cleanly when its last completion has no calls or every
 call is decided; it resumes after its last entry. A completion with undecided calls and no
@@ -93,7 +97,7 @@ the loader set aside: how long the session sat, which background processes are n
 monitored (handles with a `Spawned` event and no `Exited`, over the whole log, skipped
 entries included), when the tools differ from the recorded ones (by name, as `added`,
 `removed`, `changed`), when it resumed at a pending batch, that it stopped with N tool
-calls pending and the operator's next action brings them back, and, when entries were
+calls pending and nothing runs until the operator acts, and, when entries were
 skipped, that the session did not end cleanly and N entries after seq S were not
 restored. The entry itself projects nothing to the wire: a restart alone does not imply
 the workspace changed, so no reopen notice reaches the model, and nothing narrower takes
@@ -116,17 +120,18 @@ the operator transcripts only.
 
 **A pending batch after a resume.** When a session resumed mid-batch, its completion's
 `tool_use` blocks project with their results absent, exactly as at a live gate, until the
-remaining results land. Recovery replays the unfinished calls under the loop's
-continuation path; the `Resumed` entry contributes nothing to the wire before, during or
-after that replay.
+remaining results land. The loop enters the batch as the session starts (below); the
+`Resumed` entry contributes nothing to the wire before, during or after it.
 
 ## Nothing runs before the operator's first action
 
-A resumed session starts no trajectory on its own and sends no model request of its own,
-whether the cache is believed warm or cold, and whether the resume was by hand or at host
-start. The only thing that runs is the keepalive for a cache believed warm
-([transport.md](transport.md)). The idle loop in `agent::run` waits on a user turn, an
-inbox wake or a continue. A notification that arrived without a slot is a log entry, so
+A resumed session sends no model request of its own and runs no call until the operator
+acts, whether the cache is believed warm or cold, and whether the resume was by hand or at
+host start. The only thing that runs is the keepalive for a cache believed warm
+([transport.md](transport.md)). A session whose log ends cleanly waits at idle: the idle
+loop in `agent::run` waits on a user turn, an inbox wake or a continue. One whose log ends
+at a pending batch enters the batch at once and waits inside it (below). A notification
+that arrived without a slot is a log entry, so
 the loader restores the unshown ones with the rest of the log (`inbox::unshown`,
 [inbox.md](inbox.md)): nothing is dropped as stale, and the next triage offers them all,
 whatever their age. The idle wake does not count them: it looks only at a notification
@@ -143,21 +148,55 @@ clocks only a real request sets. The kickoff fires only on a log with no `User` 
 which a resume reaches only if the host stopped between submitting the kickoff and
 appending it.
 
-**The first action replays a pending batch.** At each idle wake the loop derives the
-pending batch from the log (`recovery::pending_batch`), with no flag to drift. A
-continue or a submitted turn then enters the trajectory without a model request: the
-batch's never-started calls go through the permission cascade in call order under the
-completion's turn (a gate reappears, held for the operator and judged against current
-policy), the captured-undecided results are rebuilt as steps from the log's masked bytes,
-and one triage covers them all, as at the end of any batch. The next pass then projects and
-requests as usual. The spotter and triage are model requests, so the gate
-reappears on this first action, not when the session opens. `POST /loop/continue` accepts
-a pending batch even though the wire ends in a `tool_use`, since the replay supplies its results.
-A turn submitted first is held and delivered after the batch, as one submitted
-during a live gate is; a `User` entry ahead of the unanswered `tool_use` blocks would
-break the wire. While the batch is pending, an inbox wake does not run the idle triage
-(its triage would project the unanswered wire): the notification waits and rides the batch's
-triage.
+**A pending batch is entered at once.** When the loop starts, it derives the pending batch
+from the log (`recovery::pending_batch`), with no flag to drift, and enters it without
+waiting for a wake (`src/agent/pending_batch.rs`). The batch's never-started calls go
+through the permission cascade in call order under the completion's turn, the
+captured-undecided results are rebuilt as steps from the log's masked bytes, and one
+triage covers them all, as at the end of any batch. A call judged before the stop keeps
+that judgement: the stance and reason of its `Spot` entry are used in place of the
+spotter, so no second spotter request is sent and no second `Spot` is written. The deterministic rungs
+before the spotter still classify it against current policy, and a gate's grant offer is
+computed again. An `ask` is numbered against the completion's whole call list, so a
+question keeps the number it had before the stop. The next pass then projects and
+requests as usual.
+
+**The resume hold.** A question or a gate is a wait on a person, so the loop reaches it at
+once: a question that was unanswered is open again, and a call held at the gate is held
+again. Anything else that would send a request or run a call waits for a person first, at
+the resume hold (`src/session/resume_hold.rs`): a spotter request, an approved call's run,
+the triage of what the batch captured, and the model request after the batch, which an
+autonomous session reaches with no person involved when its permission review redirects a
+call. While it waits, the loop is `blocked` with reason `resume_held`, a decision point.
+The hold is one flag, set when the session is built over a log that ends at a pending
+batch. A person's first action clears it for good: a turn (an answer included), a
+continue, or a decision at the gate. An abort at the gate clears it too: the abort ends
+the turn, and the results the batch captured before the stop are triaged then, as after a
+live abort. `POST /loop/continue` is
+accepted while the hold is set at any phase but a gate or a question, so a continue sent
+before the loop first runs releases the hold and starts nothing more; a second continue
+in that moment is the one the loop takes as it enters the batch. The hold also clears when
+the trajectory that entered the batch ends, so it never stands over the idle loop. An
+interrupt while the loop waits at the hold ends the turn: a call that has not run gets the
+stand-in an interrupt before a call leaves, and captured results are withheld as an
+interrupted triage withholds them, with no request sent.
+
+A turn submitted while the batch is in progress waits in the queue and is delivered after
+the batch's results, as any turn submitted mid-trajectory is; a `User` entry ahead of the
+unanswered `tool_use` blocks would break the wire. While the batch is in progress the loop
+is not idle, so an inbox wake runs no idle triage: the notification waits, and the
+batch's triage or a later one offers it.
+
+**No second announcement.** The question or gate the loop was at when the host stopped —
+the first call of the batch that never started, since calls run in order — was announced
+then. Opened again, it makes no push moment ([web-push.md](web-push.md)), and the status
+watcher does not post it to subscribers (`Session::restored_by_resume`,
+[tools.md](tools.md)), so a supervisor's idle triage is not woken over a condition nothing
+in the session changed; the resume hold is not posted either. A gate counts as reopened
+only when the loop reaches it without a new spotter request: a call the spotter had not
+judged was not at its gate when the host stopped. A question or gate later in the batch
+was never put, and is announced as any is. The `ask` and `gate` topics and the loop phase
+show a reopened one as they show any other, so every client shows it.
 
 ## Archived and interrupted
 

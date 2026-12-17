@@ -14,6 +14,9 @@ pub(super) struct Pending {
     /// `None` for the operator (docs/web-push.md). A routing change that moves the
     /// gate's reviewer away from this is a moment of its own (`Session::gate_rerouted`).
     pub(super) moment_to: Option<String>,
+    /// The gate was open before a restart and is open again (docs/resumption.md): it was
+    /// announced then, so its opening is not announced again.
+    pub(super) reopened: bool,
 }
 
 impl Pending {
@@ -73,6 +76,9 @@ pub struct GateOptions<'a> {
     /// The one config change the gate offers as "always allow", decided by the rung that
     /// held the call.
     pub grant: Option<crate::config::policy::GateGrant>,
+    /// The gate was open when the host stopped, and a resumed session opens it again
+    /// (docs/resumption.md): announced then, so it makes no moment now.
+    pub reopened: bool,
 }
 
 impl<'a> GateOptions<'a> {
@@ -85,6 +91,12 @@ impl<'a> GateOptions<'a> {
     /// This gate, offering `grant`.
     pub fn with_grant(mut self, grant: Option<crate::config::policy::GateGrant>) -> Self {
         self.grant = grant;
+        self
+    }
+
+    /// This gate, opened again after a restart when `reopened` is set.
+    pub fn reopened(mut self, reopened: bool) -> Self {
+        self.reopened = reopened;
         self
     }
 }
@@ -118,8 +130,9 @@ impl Session {
     }
 
     /// The most recent `Spot` entry on `call_id`: the verdict whose reason the gate
-    /// shows, and whose recorded answers the status phrases (`status/view.rs`).
-    pub(super) fn latest_spot(&self, call_id: &CallId) -> Option<crate::record::log::Spot> {
+    /// shows, whose recorded answers the status phrases (`status/view.rs`), and which a
+    /// resumed session's pending batch reuses (docs/resumption.md).
+    pub(crate) fn latest_spot(&self, call_id: &CallId) -> Option<crate::record::log::Spot> {
         self.log
             .lock()
             .unwrap()
@@ -130,6 +143,15 @@ impl Session {
                 Payload::Spot(s) if &s.call_id == call_id => Some(s.clone()),
                 _ => None,
             })
+    }
+
+    /// Whether the pending gate is one a resumed session opened again (docs/resumption.md).
+    pub(super) fn gate_reopened(&self) -> bool {
+        self.pending
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|pending| pending.reopened)
     }
 
     /// The held call, as a parent's `agents__decide` reads it (docs/permissions.md):
@@ -177,6 +199,7 @@ impl Session {
                 escalations: Vec::new(),
             },
             moment_to: reviewer.clone(),
+            reopened: gate.reopened,
         };
         let push_body = pending.push_body();
         *self.pending.lock().unwrap() = Some(pending);
@@ -184,8 +207,12 @@ impl Session {
         // `/turn` returns here). Moved after the gate is stored, so a waiter it wakes reads it.
         self.set_phase(LoopPhase::Gated);
         // …and a moment worth a push when the operator is its reviewer (docs/web-push.md).
-        // Spawned, so the loop reaches its `rx.await` without waiting on a push service.
-        self.moment(crate::record::log::MomentKind::Gate, reviewer, push_body);
+        // Spawned, so the loop reaches its `rx.await` without waiting on a push service. A
+        // gate reopened after a restart had its moment before the stop; `moment_to` still
+        // names its reviewer, so a later change of routing is a moment as for any gate.
+        if !gate.reopened {
+            self.moment(crate::record::log::MomentKind::Gate, reviewer, push_body);
+        }
         rx
     }
 

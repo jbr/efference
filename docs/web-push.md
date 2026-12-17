@@ -80,6 +80,10 @@ loop never waits on a push service.
   last moment went to (`Pending::moment_to`), set under the same lock as an escalation, so
   an escalation is never announced twice.
 - **Ask** — `begin_ask` (`src/session/ask.rs`). Body: the question, truncated.
+- **Not on a resume.** A question or a gate a resumed session opens again
+  (`reopen_ask`, a gate registered as reopened) was a moment before the host stopped, so
+  it makes none ([resumption.md](resumption.md)). A reopened gate still records its
+  reviewer, so a later change of routing is a rerouted gate's moment as for any gate.
 - **Settle** — `going_idle()` (`src/session/pace.rs`), where the loop phase it leaves
   distinguishes a turn that just ended from boot idle, or from an idle triage that pinned
   nothing (which returns to idle itself); only the former fires. Body: the

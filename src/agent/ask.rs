@@ -5,7 +5,9 @@
 use super::*;
 
 /// Where one `ask` falls among the asks of a completion: they are put to the operator
-/// one at a time, each announced as question `n` of `of`.
+/// one at a time, each announced as question `n` of `of`. A resumed session's pending
+/// batch numbers its asks against the completion's whole call list too
+/// (docs/resumption.md), so a question keeps its number across a restart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct AskPosition {
     pub n: usize,
@@ -33,11 +35,13 @@ pub(super) struct Reply {
 
 /// Run one `ask`: register the question, wait for a submitted turn or an interrupt, and
 /// return the result. A reply is `Some`; an interrupt or a malformed call is an error
-/// result with none.
+/// result with none. A `reopened` question is one a resumed session puts again
+/// (docs/resumption.md): it was announced before the stop, so it is not announced again.
 pub(super) async fn ask_result(
     shared: &Arc<Session>,
     call: &ToolCall,
     at: AskPosition,
+    reopened: bool,
 ) -> (RawResult, Option<Box<Reply>>) {
     let Some(question) = call
         .input
@@ -55,7 +59,11 @@ pub(super) async fn ask_result(
     if interrupted.as_mut().enable() || shared.interrupt_pending() {
         return (RawResult::error("ask interrupted by user"), None);
     }
-    let mut wait = shared.begin_ask(&call.id.0, question.to_string(), at.n, at.of);
+    let mut wait = if reopened {
+        shared.reopen_ask(&call.id.0, question.to_string(), at.n, at.of)
+    } else {
+        shared.begin_ask(&call.id.0, question.to_string(), at.n, at.of)
+    };
     tokio::select! {
         reply = wait.reply() => match reply {
             Some(turn) => {

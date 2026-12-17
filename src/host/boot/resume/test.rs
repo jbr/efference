@@ -390,7 +390,7 @@ async fn a_gate_held_log_resumes_at_the_gate() {
     let notice = crate::record::project::render_resumed(resumed, entries.last().unwrap().seq);
     assert!(
         notice.contains("stopped with 1 tool call pending")
-            && notice.contains("operator's next action brings it back"),
+            && notice.contains("nothing runs until the operator acts"),
         "{notice}"
     );
     // Nothing happens at load: the pending call is still without a result.
@@ -547,6 +547,41 @@ fn a_pre_marker_log_reads_a_gate_spot_as_never_started() {
         states(&marked),
         vec![CallState::Decided, CallState::NeverStarted]
     );
+}
+
+/// A resultless `ask` is never started, in a log with no `CallStarted` anywhere too: a
+/// session whose only calls so far were questions resumes at its unanswered one.
+#[test]
+fn an_unanswered_ask_is_never_started_in_a_log_without_markers() {
+    let ask = |id: &str| {
+        ToolCall::new(
+            crate::record::names::tools::ASK,
+            id,
+            serde_json::json!({"question": "which?"}),
+        )
+    };
+    let asking = |ids: &[&str]| {
+        Payload::assistant(AssistantOutput::from_legacy_messages(
+            vec![],
+            vec![],
+            ids.iter().map(|id| ask(id)).collect(),
+        ))
+    };
+    let log = vec![
+        user(0),
+        at(1, asking(&["q1"])),
+        at(2, result("q1", WireState::Raw)),
+        at(3, asking(&["q2"])),
+    ];
+    assert_eq!(states(&log), vec![CallState::NeverStarted]);
+    assert_eq!(
+        resume_point(&log),
+        Ok(Resumption {
+            resumes_after: None,
+            pending: vec![CallId("q2".into())],
+        })
+    );
+    assert!(pending_batch(&log).is_some());
 }
 
 /// The rollback walk alone: an earlier unclean completion keeps the walk going, and a

@@ -236,6 +236,9 @@ impl Session {
             ConfigSource::Default => None,
         };
         let restored_len = log.entries().len();
+        // Only a resume builds a session over a log that ends at a pending batch: a new
+        // session's log has no completion yet (docs/resumption.md).
+        let resume_hold = crate::record::recovery::pending_batch(log.entries()).is_some();
         let shared = Arc::new_cyclic(|me| Self {
             pushes: push::PushState::new(me.clone()),
             directories,
@@ -305,6 +308,9 @@ impl Session {
             config_repaired: Notify::new(),
             login_wait: Mutex::new(None),
             login_recheck: Notify::new(),
+            resume_hold: AtomicBool::new(resume_hold),
+            resume_released: Notify::new(),
+            resume_parked_from: Mutex::new(LoopPhase::Idle),
             inbox: Mutex::new(Inbox::default()),
 
             proposals: Mutex::new(Vec::new()),
