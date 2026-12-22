@@ -651,7 +651,7 @@ fn a_resumed_notice_carries_one_glyph() {
     );
     assert_eq!(
         collect_text(&doc.nodes).trim(),
-        "⟢ session resumed after 45s."
+        "⟢ Session resumed after 45s."
     );
 }
 

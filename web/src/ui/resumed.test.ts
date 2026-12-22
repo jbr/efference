@@ -12,7 +12,7 @@ describe("the resumed notice", () => {
 
   it("states a clean restart plainly", () => {
     expect(resumedLine({ gap_ms: 300_000 }, 50)).toBe(
-      "session resumed after 5m.",
+      "Session resumed after 5m.",
     );
   });
 
@@ -20,29 +20,29 @@ describe("the resumed notice", () => {
     const line = (stopped_at: StoppedAt) =>
       resumedLine({ gap_ms: 480_000, pending_calls: ["a"], stopped_at }, 50);
     expect(line({ kind: "question", call_id: "a" })).toBe(
-      "session resumed after 8m. Its question is open again.",
+      "Session resumed after 8m. Its question is open again.",
     );
     expect(
       line({ kind: "gate", call_id: "a", call: "bash `rm -r build`" }),
     ).toBe(
-      "session resumed after 8m. The held call is waiting for a decision again.",
+      "Session resumed after 8m. The held call is waiting for a decision again.",
     );
     expect(
       line({ kind: "call", call_id: "a", call: "bash `echo hello`" }),
     ).toBe(
-      "session resumed after 8m. It stopped before running bash `echo hello`; nothing runs until it is continued or sent a message.",
+      "Session resumed after 8m. It stopped before running bash `echo hello`; send an empty message to continue.",
     );
     expect(line({ kind: "results", count: 1 })).toBe(
-      "session resumed after 8m. It stopped with 1 result awaiting triage; nothing runs until it is continued or sent a message.",
+      "Session resumed after 8m. It stopped with 1 result awaiting triage; send an empty message to continue.",
     );
     expect(line({ kind: "results", count: 2 })).toBe(
-      "session resumed after 8m. It stopped with 2 results awaiting triage; nothing runs until it is continued or sent a message.",
+      "Session resumed after 8m. It stopped with 2 results awaiting triage; send an empty message to continue.",
     );
   });
 
   it("keeps the generic sentence for an entry with no stop point", () => {
     expect(resumedLine({ gap_ms: 480_000, pending_calls: ["a"] }, 50)).toBe(
-      "session resumed after 8m. The session stopped with 1 tool call pending; nothing runs until the operator acts.",
+      "Session resumed after 8m. The session stopped with 1 tool call pending; send an empty message to continue.",
     );
   });
 
@@ -58,7 +58,7 @@ describe("the resumed notice", () => {
     );
     expect(line).toContain("p#1, p#2");
     expect(line).toContain(
-      "2 tool calls pending; nothing runs until the operator acts.",
+      "2 tool calls pending; send an empty message to continue.",
     );
     expect(line).toContain("3 entries after seq 40 were not restored");
   });

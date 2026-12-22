@@ -12,6 +12,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 - Outbound TCP connections (providers, MCP servers over HTTP) and the web bind's TCP listener use TCP keepalive, so a connection whose peer disappeared without closing it is closed instead of left open indefinitely.
 
+- In the web client, notes about the session itself (title changes, resumes, archives, worktree events, refused images) are small unlabelled sentences, and the resume notice says that an empty message continues the session.
+
 ### Fixed
 
 - You can enable notifications from App settings on the home page, even with no sessions open.

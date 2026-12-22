@@ -275,7 +275,7 @@ fn held_by_pace_and_config_repair() {
     });
     assert_eq!(
         rendered(&paced, &driver()),
-        "child: held by its operator; nothing runs until the operator releases the hold"
+        "child: held by its operator; messages wait until the operator releases the hold"
     );
     let repair = view(Condition::Blocked {
         block: Block::ConfigRepair {
@@ -330,7 +330,7 @@ fn held_after_a_resume() {
     };
     assert_eq!(
         rendered(&held(None), &driver()),
-        "child: resumed; nothing runs until it is continued or sent a message"
+        "child: resumed; send an empty message to continue"
     );
     let call = StoppedAt::Call {
         call_id: CallId("toolu_1".into()),
@@ -338,15 +338,15 @@ fn held_after_a_resume() {
     };
     assert_eq!(
         rendered(&held(Some(call)), &driver()),
-        "child: resumed, stopped before running bash `echo hello`; a continue or a message runs it"
+        "child: resumed, stopped before running bash `echo hello`; send an empty message to run it"
     );
     assert_eq!(
         rendered(&held(Some(StoppedAt::Results { count: 1 })), &driver()),
-        "child: resumed with 1 result awaiting triage; a continue or a message goes on"
+        "child: resumed with 1 result awaiting triage; send an empty message to continue"
     );
     assert_eq!(
         rendered(&held(Some(StoppedAt::Results { count: 3 })), &driver()),
-        "child: resumed with 3 results awaiting triage; a continue or a message goes on"
+        "child: resumed with 3 results awaiting triage; send an empty message to continue"
     );
 }
 

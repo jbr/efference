@@ -569,7 +569,7 @@ test("with no topic an open question is only asked", () => {
 
 test("a restart is a notice, not an unknown entry", () => {
   const html = render([entry(7, { Resumed: { gap_ms: 303_060 } })]);
-  expect(html).toContain("session resumed after 5m.");
+  expect(html).toContain("Session resumed after 5m.");
   expect(html).not.toContain("unknown entry");
 });
 
@@ -589,9 +589,9 @@ test("a worktree event is a notice with its setup output disclosed", () => {
       },
     }),
   ]);
-  expect(html).toContain("worktree added on");
+  expect(html).toContain("Worktree added on");
   expect(html).toContain(
-    '<code class="worktree-branch">efference/quiet-fox</code>',
+    '<code class="notice-code">efference/quiet-fox</code>',
   );
   expect(html).not.toContain("`efference/quiet-fox`");
   expect(html).toContain("Show setup output");
@@ -617,7 +617,7 @@ test("a worktree add with a failed setup states it on the line", () => {
     }),
   ]);
   expect(html).toContain(
-    '<code class="worktree-branch">efference/quiet-fox</code>',
+    '<code class="notice-code">efference/quiet-fox</code>',
   );
   expect(html).toContain("(setup failed: exit 1)");
   expect(html).toContain("hook failed");
@@ -634,7 +634,7 @@ test("a worktree removal without setup output is a single line", () => {
       },
     }),
   ]);
-  expect(html).toContain("worktree removed (branch kept)");
+  expect(html).toContain("Worktree removed (branch kept)");
   expect(html).not.toContain("Show setup output");
   expect(html).not.toContain("unknown entry");
 });
@@ -644,8 +644,8 @@ test("an archive is a notice, naming its source when recorded", () => {
     entry(7, { Archived: {} }),
     entry(8, { Archived: { source: "web" } }),
   ]);
-  expect(html).toContain("archived on purpose");
-  expect(html).toContain("archived on purpose · web");
+  expect(html).toContain("Archived on purpose");
+  expect(html).toContain("Archived on purpose · web");
   expect(html).not.toContain('"source"');
 });
 
@@ -658,7 +658,7 @@ test("refused images are a notice with the provider's explanation", () => {
     }),
   ]);
   expect(html).toContain(
-    "withheld from here on: the endpoint refused them " +
+    "Images withheld from here on: the endpoint refused them " +
       "(No endpoints found that support image input)",
   );
   expect(html).not.toContain('"refusal"');

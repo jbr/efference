@@ -273,7 +273,7 @@ pub(crate) fn render(view: &StatusView, reader: &Reader, now: u64) -> String {
         },
         Condition::Blocked { block } => match block {
             Block::PaceHeld => out.push(format!(
-                "{id}: held by its operator; nothing runs until the operator releases the hold"
+                "{id}: held by its operator; messages wait until the operator releases the hold"
             )),
             Block::ConfigRepair { path, parse_error } => {
                 out.push(format!("{id}: blocked: its config file needs the operator"));
@@ -298,16 +298,15 @@ pub(crate) fn render(view: &StatusView, reader: &Reader, now: u64) -> String {
             }),
             Block::ResumeHeld { stopped_at } => out.push(match stopped_at {
                 Some(StoppedAt::Call { call, .. }) => format!(
-                    "{id}: resumed, stopped before running {call}; a continue or a message runs it"
+                    "{id}: resumed, stopped before running {call}; send an empty message to run it"
                 ),
                 Some(StoppedAt::Results { count }) => {
                     let noun = if *count == 1 { "result" } else { "results" };
                     format!(
-                        "{id}: resumed with {count} {noun} awaiting triage; a continue or a \
-                         message goes on"
+                        "{id}: resumed with {count} {noun} awaiting triage; send an empty message to continue"
                     )
                 }
-                _ => format!("{id}: resumed; nothing runs until it is continued or sent a message"),
+                _ => format!("{id}: resumed; send an empty message to continue"),
             }),
         },
         Condition::Ended => out.push(format!("{id}: ended; its log stays on disk")),

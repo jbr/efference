@@ -24,17 +24,17 @@ function stopSentence(stopped: StoppedAt): string {
     case "gate":
       return " The held call is waiting for a decision again.";
     case "call":
-      return ` It stopped before running ${stopped.call}; nothing runs until it is continued or sent a message.`;
+      return ` It stopped before running ${stopped.call}; send an empty message to continue.`;
     case "results": {
       const noun = stopped.count === 1 ? "result" : "results";
-      return ` It stopped with ${stopped.count} ${noun} awaiting triage; nothing runs until it is continued or sent a message.`;
+      return ` It stopped with ${stopped.count} ${noun} awaiting triage; send an empty message to continue.`;
     }
   }
 }
 
 /** The notice for a `Resumed` entry at `at`. */
 export function resumedLine(resumed: Resumed, at: Seq): string {
-  let out = `session resumed after ${gapText(resumed.gap_ms)}.`;
+  let out = `Session resumed after ${gapText(resumed.gap_ms)}.`;
   const lost = resumed.lost_processes ?? [];
   if (lost.length > 0) {
     out +=
@@ -48,8 +48,8 @@ export function resumedLine(resumed: Resumed, at: Seq): string {
     // An entry written before the stop point was recorded.
     const noun = pending === 1 ? "call" : "calls";
     out +=
-      ` The session stopped with ${pending} tool ${noun} pending; nothing ` +
-      `runs until the operator acts.`;
+      ` The session stopped with ${pending} tool ${noun} pending; send an ` +
+      `empty message to continue.`;
   }
   const after = resumed.resumes_after;
   if (after != null && after + 1 < at) {

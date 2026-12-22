@@ -13,7 +13,7 @@ fn pending(resumed: Resumed) -> Resumed {
 fn a_plain_resume_says_only_how_long_it_sat() {
     assert_eq!(
         render_resumed(&Resumed::new(480_000), 9),
-        "⟢ session resumed after 8m."
+        "⟢ Session resumed after 8m."
     );
 }
 
@@ -30,32 +30,29 @@ fn the_notice_says_where_the_session_stopped() {
         said(StoppedAt::Question {
             call_id: CallId("a".into())
         }),
-        "⟢ session resumed after 8m. Its question is open again."
+        "⟢ Session resumed after 8m. Its question is open again."
     );
     assert_eq!(
         said(StoppedAt::Gate {
             call_id: CallId("a".into()),
             call: "bash `rm -r build`".into()
         }),
-        "⟢ session resumed after 8m. The held call is waiting for a decision again."
+        "⟢ Session resumed after 8m. The held call is waiting for a decision again."
     );
     assert_eq!(
         said(StoppedAt::Call {
             call_id: CallId("a".into()),
             call: "bash `echo hello`".into()
         }),
-        "⟢ session resumed after 8m. It stopped before running bash `echo hello`; nothing \
-         runs until it is continued or sent a message."
+        "⟢ Session resumed after 8m. It stopped before running bash `echo hello`; send an empty message to continue."
     );
     assert_eq!(
         said(StoppedAt::Results { count: 1 }),
-        "⟢ session resumed after 8m. It stopped with 1 result awaiting triage; nothing runs \
-         until it is continued or sent a message."
+        "⟢ Session resumed after 8m. It stopped with 1 result awaiting triage; send an empty message to continue."
     );
     assert_eq!(
         said(StoppedAt::Results { count: 2 }),
-        "⟢ session resumed after 8m. It stopped with 2 results awaiting triage; nothing runs \
-         until it is continued or sent a message."
+        "⟢ Session resumed after 8m. It stopped with 2 results awaiting triage; send an empty message to continue."
     );
 }
 
@@ -68,8 +65,7 @@ fn an_entry_without_a_stop_point_keeps_the_generic_sentence() {
     assert_eq!(resumed.stopped_at, None);
     assert_eq!(
         render_resumed(&resumed, 9),
-        "⟢ session resumed after 8m. The session stopped with 2 tool calls pending; nothing \
-         runs until the operator acts."
+        "⟢ Session resumed after 8m. The session stopped with 2 tool calls pending; send an empty message to continue."
     );
     assert_eq!(
         serde_json::to_string(&resumed).unwrap(),

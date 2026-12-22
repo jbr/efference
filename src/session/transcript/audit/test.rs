@@ -405,7 +405,7 @@ fn each_mechanism_entry_has_its_line() {
          \x20     6 process   p#2 exited Code(1) after 1200 ms\n\
          \x20     7 preamble  20 B of system prompt\n\
          \x20     8 result_verdict triage resolved result #5\n\
-         \x20     9 resumed   ⟢ session resumed after 1m.\n\
+         \x20     9 resumed   ⟢ Session resumed after 1m.\n\
          \x20    10 archived  archived on purpose\n"
     );
 }

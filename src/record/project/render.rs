@@ -245,7 +245,7 @@ pub fn render_resumed(resumed: &crate::record::log::Resumed, at: Seq) -> String 
         3600..=86399 => format!("{}h {}m", secs / 3600, secs % 3600 / 60),
         _ => format!("{}d {}h", secs / 86400, secs % 86400 / 3600),
     };
-    let mut out = format!("⟢ session resumed after {gap}.");
+    let mut out = format!("⟢ Session resumed after {gap}.");
     if !resumed.lost_processes.is_empty() {
         out.push_str(&format!(
             " Background processes no longer monitored, output no longer captured, \
@@ -260,14 +260,12 @@ pub fn render_resumed(resumed: &crate::record::log::Resumed, at: Seq) -> String 
             out.push_str(" The held call is waiting for a decision again.");
         }
         Some(StoppedAt::Call { call, .. }) => out.push_str(&format!(
-            " It stopped before running {call}; nothing runs until it is continued or sent a \
-             message."
+            " It stopped before running {call}; send an empty message to continue."
         )),
         Some(StoppedAt::Results { count }) => {
             let noun = if *count == 1 { "result" } else { "results" };
             out.push_str(&format!(
-                " It stopped with {count} {noun} awaiting triage; nothing runs until it is \
-                 continued or sent a message."
+                " It stopped with {count} {noun} awaiting triage; send an empty message to continue."
             ));
         }
         // An entry written before the stop point was recorded.
@@ -275,8 +273,7 @@ pub fn render_resumed(resumed: &crate::record::log::Resumed, at: Seq) -> String 
             let count = resumed.pending_calls.len();
             let noun = if count == 1 { "call" } else { "calls" };
             out.push_str(&format!(
-                " The session stopped with {count} tool {noun} pending; nothing runs until the \
-                 operator acts."
+                " The session stopped with {count} tool {noun} pending; send an empty message to continue."
             ));
         }
         None => {}

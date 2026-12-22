@@ -86,6 +86,23 @@ function Entry({
   );
 }
 
+/** A notice's text with each backtick-quoted run as a code chip: the notice
+ * lines name a call the way a status line does, and these entries have no
+ * markdown pass. An unpaired backtick stays as written. */
+function withCodeSpans(text: string): React.ReactNode {
+  const parts = text.split("`");
+  if (parts.length < 3 || parts.length % 2 === 0) return text;
+  return parts.map((part, i) =>
+    i % 2 === 1 ? (
+      <code key={i} className="notice-code">
+        {part}
+      </code>
+    ) : (
+      part
+    ),
+  );
+}
+
 /** A user turn, or an `ask` reply, under its sender: `you` for the operator, the
  * agent's id or the client's name for a turn another agent sent, with the
  * whole `source` as the label's tooltip (docs/web-client.md). */
@@ -118,8 +135,10 @@ function WorktreeNotice({ event }: { event: WorktreeEvent }) {
       ? cleanWorktreeOutput(event.kind.output)
       : "";
   return (
-    <Entry label="worktree" as="ambient">
-      <WorktreeLine event={event} />
+    <Entry label={null} as="aside">
+      <p className="harness-note">
+        <WorktreeLine event={event} />
+      </p>
       {setup !== "" && (
         <Disclosure className="worktree-setup" label="Show setup output">
           <pre>{setup}</pre>
@@ -134,27 +153,26 @@ function WorktreeLine({ event }: { event: WorktreeEvent }) {
     case "added":
       return (
         <>
-          worktree added on{" "}
-          <code className="worktree-branch">{event.branch}</code>
+          Worktree added on <code className="notice-code">{event.branch}</code>
           {setupNote(event.kind.exit_code)}
         </>
       );
     case "restored":
       return (
         <>
-          worktree restored from{" "}
-          <code className="worktree-branch">{event.branch}</code>
+          Worktree restored from{" "}
+          <code className="notice-code">{event.branch}</code>
           {setupNote(event.kind.exit_code)}
         </>
       );
     case "removed":
       return event.kind.branch_deleted
-        ? "worktree removed (branch deleted)"
-        : "worktree removed (branch kept)";
+        ? "Worktree removed (branch deleted)"
+        : "Worktree removed (branch kept)";
     case "kept":
-      return `worktree kept: ${event.kind.reason}`;
+      return `Worktree kept: ${event.kind.reason}`;
     case "remove_failed":
-      return `worktree removal failed: ${event.kind.error}`;
+      return `Worktree removal failed: ${event.kind.error}`;
   }
 }
 
@@ -396,8 +414,8 @@ function Leaf({
   }
   if ("Title" in p) {
     return (
-      <Entry label={null}>
-        <p className="title-change">
+      <Entry label={null} as="aside">
+        <p className="harness-note">
           Title updated to{" "}
           <span className="title-change-text">{p.Title.text}</span>
         </p>
@@ -406,8 +424,10 @@ function Leaf({
   }
   if ("Resumed" in p) {
     return (
-      <Entry label="resumed" as="ambient">
-        {resumedLine(p.Resumed, node.entry.seq)}
+      <Entry label={null} as="aside">
+        <p className="harness-note">
+          {withCodeSpans(resumedLine(p.Resumed, node.entry.seq))}
+        </p>
       </Entry>
     );
   }
@@ -419,10 +439,12 @@ function Leaf({
   if ("Archived" in p) {
     const source = p.Archived.source;
     return (
-      <Entry label="archived" as="ambient">
-        {source === null || source === undefined || source === ""
-          ? "archived on purpose"
-          : `archived on purpose · ${source}`}
+      <Entry label={null} as="aside">
+        <p className="harness-note">
+          {source === null || source === undefined || source === ""
+            ? "Archived on purpose"
+            : `Archived on purpose · ${source}`}
+        </p>
       </Entry>
     );
   }
@@ -430,8 +452,10 @@ function Leaf({
   // the useful part, so it stays the explanation (docs/transport.md).
   if ("ImagesRefused" in p) {
     return (
-      <Entry label="images" as="ambient">
-        {`withheld from here on: the endpoint refused them (${p.ImagesRefused.refusal})`}
+      <Entry label={null} as="aside">
+        <p className="harness-note">
+          {`Images withheld from here on: the endpoint refused them (${p.ImagesRefused.refusal})`}
+        </p>
       </Entry>
     );
   }

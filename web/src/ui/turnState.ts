@@ -106,8 +106,9 @@ export function turnState(
   if (current.phase === "blocked") {
     if (current.reason === "pace_held") {
       return {
-        text: "held · resume or send to continue",
-        title: "the pace is held; nothing runs until it is resumed",
+        text: "held · resume or send a message",
+        title:
+          "you are holding this session; the resume control or a message from you releases it",
         kind: "parked",
       };
     }
@@ -117,8 +118,7 @@ export function turnState(
           stoppedAt?.kind === "call"
             ? `resumed · send to run ${stoppedAt.call}`
             : "resumed · send to continue",
-        title:
-          "the session was reopened mid-turn; nothing runs until a send or an empty send",
+        title: "the session was reopened mid-turn; an empty send continues it",
         kind: "parked",
       };
     }

@@ -113,12 +113,11 @@ command or arguments). When no call is left that never started, it is `results`,
 count of captured results that have no verdict. A log that ends cleanly has none, and an
 entry written before the field existed reads as having none.
 
-The transcript line says "session resumed after 8m." and then one sentence for the stop
+The transcript line says "Session resumed after 8m." and then one sentence for the stop
 point: "Its question is open again.", "The held call is waiting for a decision again.",
-"It stopped before running <call>; nothing runs until it is continued or sent a message."
-or "It stopped with N results awaiting triage; nothing runs until it is continued or sent
-a message." An entry with pending calls and no `stopped_at` reads "The session stopped with
-N tool calls pending; nothing runs until the operator acts."
+"It stopped before running <call>; send an empty message to continue."
+or "It stopped with N results awaiting triage; send an empty message to continue." An entry with pending calls and no `stopped_at` reads "The session stopped with
+N tool calls pending; send an empty message to continue."
 
 **Skipped entries.** `Resumed.resumes_after` is present only when entries were skipped;
 projection (`project_semantic`, which both wire dialects, the triage and title asks and
@@ -199,9 +198,9 @@ interrupted triage withholds them, with no request sent.
 
 Clients state the stop point from the session's latest `Resumed` entry. The status line
 for the hold (`Block::ResumeHeld`, which carries `stopped_at`) reads "<id>: resumed,
-stopped before running <call>; a continue or a message runs it" for a `call`, "<id>:
-resumed with N results awaiting triage; a continue or a message goes on" for `results`,
-and "<id>: resumed; nothing runs until it is continued or sent a message" otherwise. The
+stopped before running <call>; send an empty message to run it" for a `call`, "<id>:
+resumed with N results awaiting triage; send an empty message to continue" for `results`,
+and "<id>: resumed; send an empty message to continue" otherwise. The
 web client's turn-state readout reads "resumed · send to run <call>" for a `call` and
 "resumed · send to continue" otherwise, and its overview card says "is waiting to
 continue" ([web-client.md](web-client.md)).

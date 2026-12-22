@@ -1507,7 +1507,13 @@ as modification under the OFL's reserved-name clause. The serif is the voice of
 prose — assistant text, thinking, user turns (the mock drew user turns mono;
 reversed on use, 2026-08-19), the intent line — while everything tool-shaped
 stays in the mono. The user turn's accent gutter has no glow, dropped on
-use the same day.
+use the same day. A note the harness writes about the session itself (a title change, a
+resume, an archive, a worktree event, refused images) is neither voice and is not tool
+output: it is a sentence with an initial capital, set small in the interface face with no
+gutter label, and a command or branch it quotes is a mono chip (`.entry.aside`,
+`.harness-note`, `.notice-code`). Consecutive notes have no margin between them, so a run
+of them reads as the lines of one paragraph. A hand-off keeps its gutter label, since
+what follows its header line is the predecessor's brief, a document.
 
 Vite inlines small `src/` assets as `data:` URIs, and the CSP has no `data:`
 source. CSS image assets must therefore avoid that inlining (for example, by
@@ -1580,7 +1586,7 @@ a keep has the reason and a failed removal the error. Git's setup output
 sits collapsed behind a disclosure, with old progress redraws cleaned to their
 last segment per line.
 
-**An archive** (`Archived`) is marked `archived on purpose`, with its source
+**An archive** (`Archived`) is marked `Archived on purpose`, with its source
 when one was recorded. **Refused images** (`ImagesRefused`) have a notice that
 images will be withheld, including the provider's explanation.
 
@@ -1977,7 +1983,7 @@ at 48 characters with an ellipsis, and its `intent` is the hover title, while ot
 tools are labelled by the intent), `waiting for your approval` or `waiting for
 your answer` in muted, upright UI text in the `gated` and `asking` phases (it outranks
 the operation text, since the operator is what the loop waits on; a stall and a
-park still come first), `held · resume or send to continue` for a held pace and
+park still come first), `held · resume or send a message` for a held pace and
 `stopped: the config file needs repair` for a config-repair park (the `blocked`
 phase), `resumed · send to continue` at the resume hold (`resumed · send to run
 <call>` when the session's latest `Resumed` entry says it stopped before running a call,

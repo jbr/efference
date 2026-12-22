@@ -341,15 +341,6 @@
   cursor: pointer;
 }
 
-/* The branch on a worktree notice: the chip identifiers wear elsewhere in the
-   UI (`.prose code`), since ambient entries have no markdown pass turning
-   backticks into one. */
-.entry .worktree-branch {
-  background: var(--bg-chip);
-  padding: 0 0.25em;
-  border-radius: 3px;
-}
-
 /* Ambient notices are display annotations, not assistant prose
    (docs/web-client.md). */
 .ambient-notice {

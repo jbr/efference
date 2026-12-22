@@ -103,7 +103,7 @@ describe("the turn-state readout", () => {
   it("names a block and what moves it", () => {
     const held = turnState({ phase: "blocked", reason: "pace_held" });
     expect(held.kind).toBe("parked");
-    expect(held.text).toBe("held · resume or send to continue");
+    expect(held.text).toBe("held · resume or send a message");
     const repair = turnState({ phase: "blocked", reason: "config_repair" });
     expect(repair.kind).toBe("stalled");
     expect(repair.text).toBe("stopped: the config file needs repair");
