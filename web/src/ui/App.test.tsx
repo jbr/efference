@@ -10,11 +10,12 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { bearer } from "../api/bearer.ts";
+import { bearer, BEARER_KEY, LOAD_WAIT_MS } from "../api/bearer.ts";
+import { indexedDbStandIn } from "../api/indexedDbStandIn.ts";
 import { HEARTBEAT_MS, startAttention, TICK_MS } from "../attention.ts";
 import { acquireStore, forgetStore } from "../session/registry.ts";
 import { App } from "./App.tsx";
-import { installLinkNavigation, subscribe } from "./route.ts";
+import { installLinkNavigation, navigate, subscribe } from "./route.ts";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -492,4 +493,90 @@ test("a session the restarted host still does not have returns to the overview o
     expect(location.pathname).toBe("/");
     expect(sessionView()).toBeNull();
   }
+});
+
+/** Signed in on `path`, with the browser's storage in the test's hands. */
+async function signedInTab(path: string) {
+  const stored = new Map<string, unknown>();
+  vi.stubGlobal("indexedDB", indexedDbStandIn(stored));
+  host.valid.add("old");
+  await bearer.store("old");
+  await mount(path);
+  await until(() => host.open() > 0);
+  return stored;
+}
+
+/** The device is revoked, and another tab has signed in again since. */
+function signedInElsewhere(stored: Map<string, unknown>) {
+  host.valid.delete("old");
+  host.valid.add("new");
+  stored.set(BEARER_KEY, "new");
+}
+
+const askedToPair = () => host.seen.some((request) => request.path === "/pair");
+
+test("the overview, opened with a bearer another tab has replaced, shows the list and not the sign-in view", async () => {
+  const stored = await signedInTab("/sessions/work/");
+  signedInElsewhere(stored);
+  act(() => navigate("/"));
+  await until(() => listView() !== null);
+  await settle(1_000);
+
+  expect(listView()).not.toBeNull();
+  expect(signInView()).toBeNull();
+  expect(askedToPair()).toBe(false);
+  expect(stored.get(BEARER_KEY)).toBe("new");
+});
+
+test("a first visit whose tail read is refused reads the tail again with the bearer another tab stored", async () => {
+  const stored = await signedInTab("/");
+  signedInElsewhere(stored);
+  act(() => navigate("/sessions/work/"));
+  await until(
+    () => acquireStore("/sessions/work").snapshot().connection === "live",
+  );
+
+  const paths = sentWith("new").map((request) => request.path);
+  const tail = paths.findIndex((path) => path.includes("/v1/log?tail="));
+  expect(tail).toBeGreaterThanOrEqual(0);
+  expect(tail).toBeLessThan(
+    paths.findIndex((path) => path.includes("/v1/events")),
+  );
+  expect(askedToPair()).toBe(false);
+});
+
+test("a refused bearer whose storage never answers ends at the sign-in view", async () => {
+  await signedInTab("/sessions/work/");
+  const opening: { error: Error; onerror?: () => void } = {
+    error: new Error("closed by the test"),
+  };
+  vi.stubGlobal("indexedDB", { open: () => opening });
+  host.valid.delete("old");
+  host.drop();
+  await settle(1_500);
+  expect(signInView()).toBeNull();
+  await settle(LOAD_WAIT_MS);
+  expect(signInView()).not.toBeNull();
+  expect(bearer.held()).toBeNull();
+  // The page's writes run in order; let the ones behind this open run.
+  opening.onerror?.();
+});
+
+test("a bearer refused after another tab signed in again is replaced by that tab's, with the session still on screen", async () => {
+  const stored = await signedInTab("/sessions/work/");
+  const connection = () => acquireStore("/sessions/work").snapshot().connection;
+  await until(() => connection() === "live");
+  const shown = sessionView();
+
+  signedInElsewhere(stored);
+  host.drop();
+  await settle(10);
+  await until(() => connection() === "live");
+
+  expect(stored.get(BEARER_KEY)).toBe("new");
+  expect(bearer.held()).toBe("new");
+  // The page never went through the sign-in view, which would have asked the
+  // host for a second device's code.
+  expect(sessionView()).toBe(shown);
+  expect(askedToPair()).toBe(false);
 });

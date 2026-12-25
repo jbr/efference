@@ -26,6 +26,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 - In the web client, a running session's transcript stays where it is while you are scrolled up reading: older items fold when you return to the end instead of as new ones arrive.
 
+- In the web client, signing in again after a device is revoked is no longer undone by another open tab, which erased the new sign-in and left the browser listed as two devices. The other tab continues with the new sign-in, unless it is already showing the sign-in page, in which case reload it.
+
 - You can enable notifications from App settings on the home page, even with no sessions open.
 
 - Encrypted reasoning from Chat Completions providers (such as subq's `rt1.` traces) is shown as redacted thinking in the web client and the TUI, instead of as a block of base64 text, and is no longer streamed as thinking.

@@ -70,7 +70,7 @@ it.each([401, 403, 500])(
   },
 );
 
-it("retries after a 401 for a bearer since replaced, carrying the new one", async () => {
+it("reads the tail again after a 401 for a bearer since replaced, carrying the new one", async () => {
   vi.stubGlobal("location", new URL("http://localhost:7777/"));
   await bearer.store("old");
   let refuse!: (response: Response) => void;
@@ -81,6 +81,7 @@ it("retries after a 401 for a bearer since replaced, carrying the new one", asyn
         refuse = resolve;
       }),
     )
+    .mockResolvedValueOnce(Response.json([]))
     .mockResolvedValueOnce(new Response(new ReadableStream()));
   vi.stubGlobal("fetch", fetch);
   const store = new Store((flush) => flush());
@@ -98,6 +99,7 @@ it("retries after a 401 for a bearer since replaced, carrying the new one", asyn
     );
   expect(sent(0)).toBe("Bearer old");
   expect(sent(1)).toBe("Bearer new");
+  expect(fetch.mock.calls[1][0]).toBe(fetch.mock.calls[0][0]);
 });
 
 it("keeps network failure recoverable", async () => {

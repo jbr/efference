@@ -64,11 +64,17 @@ export class ApiError extends Error {
  * the arguments pass through as given.
  *
  * A `401` to a request that carried the held bearer is the host refusing it,
- * and this is the one place that takes it so: the bearer is cleared, the app
- * shows the sign-in view (ui/App.tsx), and the streams its views held close.
- * Only the bearer the request carried is cleared. One stored since the request
- * left is a newer sign-in, and a request that brought its own `Authorization`
- * says nothing about the held one (docs/web-client.md). */
+ * and this is the one place that takes it so: the bearer is cleared, and the
+ * answer waits for that. Where another tab has signed in since, its bearer is
+ * held instead, and the request is sent once more with it; otherwise none is
+ * held, the caller gets the `401`, the app shows the sign-in view
+ * (ui/App.tsx), and the streams its views held close. Only the bearer the
+ * request carried is cleared. One stored since the request left is a newer
+ * sign-in, with which the request is sent again too, and a request that brought
+ * its own `Authorization` says nothing about the held one (docs/web-client.md).
+ *
+ * Sending again repeats nothing: the host's gate answers the `401` before any
+ * route runs (src/listeners/tcp/gate.rs). */
 export async function apiFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
@@ -80,13 +86,47 @@ export async function apiFetch(
   const headers = new Headers(
     init?.headers ?? (input instanceof Request ? input.headers : undefined),
   );
-  const carriesHeld = !headers.has("authorization");
-  if (carriesHeld) headers.set("authorization", `Bearer ${token}`);
-  const response = await fetch(input, { ...init, headers });
-  if (carriesHeld && response.status === 401 && bearer.held() === token) {
-    void bearer.clear();
-  }
-  return response;
+  if (headers.has("authorization")) return fetch(input, { ...init, headers });
+  const signal =
+    init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  const send = async (value: string) => {
+    const sent = new Headers(headers);
+    sent.set("authorization", `Bearer ${value}`);
+    const response = await fetch(input, { ...init, headers: sent });
+    if (response.status === 401 && bearer.held() === value) {
+      await unlessAborted(bearer.clear(), signal);
+    }
+    return response;
+  };
+  const response = await send(token);
+  if (response.status !== 401 || !sendableAgain(input, init)) return response;
+  const newer = bearer.held();
+  if (newer === null || newer === token) return response;
+  void response.body?.cancel().catch(() => undefined);
+  return send(newer);
+}
+
+/** Whether the request's body, if it has one, is still there after a send: a
+ * stream is read once, and a `Request` holds its body as one. */
+function sendableAgain(input: RequestInfo | URL, init?: RequestInit): boolean {
+  if (init?.body != null) return !(init.body instanceof ReadableStream);
+  return !(input instanceof Request) || input.body === null;
+}
+
+/** `work`, or a rejection with the signal's reason as soon as it aborts. */
+function unlessAborted(
+  work: Promise<void>,
+  signal: AbortSignal | null | undefined,
+): Promise<void> {
+  if (!signal) return work;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason as Error);
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    void work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", abort));
+  });
 }
 
 /** Whether a request addresses the page's own origin, the only one its bearer

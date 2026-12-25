@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { bearer } from "./bearer.ts";
+import { bearer, BEARER_KEY, LOAD_WAIT_MS } from "./bearer.ts";
+import { indexedDbStandIn } from "./indexedDbStandIn.ts";
 import {
   ApiError,
   apiFetch,
@@ -244,7 +245,7 @@ test("a 401 to a request sent with no bearer has nothing to clear", async () => 
 });
 
 test("a late 401 for an older bearer leaves the fresh one held", async () => {
-  const { fetchMock } = await signedIn("old");
+  const { fetchMock, sent } = await signedIn("old");
   let answer!: (response: Response) => void;
   fetchMock.mockReturnValueOnce(
     new Promise<Response>((resolve) => {
@@ -258,7 +259,9 @@ test("a late 401 for an older bearer leaves the fresh one held", async () => {
   answer(refused());
   const response = await late;
 
-  expect(response.status).toBe(401);
+  // Sent again under the newer sign-in, which nothing has refused.
+  expect(response.status).toBe(200);
+  expect(sent(1).get("authorization")).toBe("Bearer fresh");
   expect(bearer.held()).toBe("fresh");
 });
 
@@ -273,4 +276,96 @@ test("several requests refused together clear the bearer once", async () => {
   expect(bearer.held()).toBeNull();
   expect(announced).toHaveBeenCalledOnce();
   stop();
+});
+
+/** Signed in with `old`, which the host refuses from now on, in a browser where
+ * another tab has stored `new`. */
+async function replacedElsewhere(accepted: string[] = ["new"]) {
+  const stored = new Map<string, unknown>();
+  vi.stubGlobal("indexedDB", indexedDbStandIn(stored));
+  const page = await signedIn("old");
+  stored.set(BEARER_KEY, "new");
+  page.fetchMock.mockImplementation((_input: unknown, init: RequestInit) => {
+    const token = new Headers(init.headers).get("authorization")!;
+    return Promise.resolve(
+      accepted.includes(token.replace("Bearer ", ""))
+        ? json(200, {})
+        : refused(),
+    );
+  });
+  return { ...page, stored };
+}
+
+test("a refused request is sent once more with the bearer another tab stored, body and all", async () => {
+  const { fetchMock, sent } = await replacedElsewhere();
+  const response = await apiFetch("/v1/turns", { method: "POST", body: "{}" });
+
+  expect(response.status).toBe(200);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(sent(1).get("authorization")).toBe("Bearer new");
+  expect(fetchMock.mock.calls[1][1]).toMatchObject({
+    method: "POST",
+    body: "{}",
+  });
+});
+
+test("the other tab's bearer refused in its turn is cleared, and the request is not sent a third time", async () => {
+  const { fetchMock, stored } = await replacedElsewhere([]);
+  const response = await apiFetch("/v1/state");
+
+  expect(response.status).toBe(401);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(bearer.held()).toBeNull();
+  expect(stored.has(BEARER_KEY)).toBe(false);
+});
+
+test("a body that can be read only once is not sent again, and the new bearer is held for the next request", async () => {
+  for (const request of [
+    () =>
+      apiFetch("/v1/attachments", {
+        method: "POST",
+        body: new ReadableStream(),
+      }),
+    () =>
+      apiFetch(
+        new Request("http://localhost:7777/v1/turns", {
+          method: "POST",
+          body: "{}",
+        }),
+      ),
+  ]) {
+    const { fetchMock } = await replacedElsewhere();
+    expect((await request()).status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(bearer.held()).toBe("new");
+  }
+});
+
+test("a caller that aborts while storage is out is rejected at once, and storage that never answers ends signed out", async () => {
+  const { fetchMock } = await signedIn("old");
+  fetchMock.mockImplementation(() => Promise.resolve(refused()));
+  const opening: { error: Error; onerror?: () => void } = {
+    error: new Error("closed by the test"),
+  };
+  vi.stubGlobal("indexedDB", { open: () => opening });
+  vi.useFakeTimers();
+  try {
+    const caller = new AbortController();
+    const outcome = apiFetch("/a", { signal: caller.signal }).catch(
+      (error: unknown) => error,
+    );
+    const waiting = apiFetch("/b");
+    await vi.advanceTimersByTimeAsync(0);
+    caller.abort();
+    expect(await outcome).toBe(caller.signal.reason);
+    expect(bearer.held()).toBe("old");
+
+    await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS);
+    expect((await waiting).status).toBe(401);
+    expect(bearer.held()).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+    opening.onerror?.();
+  }
 });

@@ -4,7 +4,14 @@
 // that subscribers hear every change of what is held.
 
 import { expect, test, vi } from "vitest";
-import { bearerStore, indexedDbBackend, type BearerBackend } from "./bearer.ts";
+import {
+  BEARER_KEY,
+  bearerStore,
+  indexedDbBackend,
+  LOAD_WAIT_MS,
+  type BearerBackend,
+} from "./bearer.ts";
+import { indexedDbStandIn } from "./indexedDbStandIn.ts";
 
 /** A backend over one in-memory slot — what IndexedDB is to the page. */
 function slot(initial: string | null = null) {
@@ -14,8 +21,10 @@ function slot(initial: string | null = null) {
     write: async (value) => {
       state.value = value;
     },
-    erase: async () => {
-      state.value = null;
+    eraseIf: async (value) => {
+      const found = state.value;
+      if (found === value) state.value = null;
+      return found === value ? null : found;
     },
   };
   return { state, backend };
@@ -26,7 +35,7 @@ function slot(initial: string | null = null) {
 const broken: BearerBackend = {
   read: () => Promise.reject(new Error("unavailable")),
   write: () => Promise.reject(new Error("unavailable")),
-  erase: () => Promise.reject(new Error("unavailable")),
+  eraseIf: () => Promise.reject(new Error("unavailable")),
 };
 
 test("a load holds what storage holds, and a store persists for the next load", async () => {
@@ -78,14 +87,15 @@ test("writes reach storage in call order, so a slow clear cannot erase a later s
   let finishErase = () => {};
   const page = bearerStore({
     ...backend,
-    erase: () =>
-      new Promise<void>((resolve) => {
+    eraseIf: () =>
+      new Promise((resolve) => {
         finishErase = () => {
           state.value = null;
-          resolve();
+          resolve(null);
         };
       }),
   });
+  await page.load();
   const cleared = page.clear();
   const stored = page.store("fresh");
   // The erase is still out, and the write waits behind it.
@@ -200,11 +210,89 @@ test("an IndexedDB that is missing or throws on access fails the call, and the s
     const backend = indexedDbBackend(factory);
     await expect(backend.read()).rejects.toThrow();
     await expect(backend.write("t")).rejects.toThrow();
-    await expect(backend.erase()).rejects.toThrow();
+    await expect(backend.eraseIf("t")).rejects.toThrow();
 
     const page = bearerStore(backend);
     await page.load();
     await page.store("memory-only");
     expect(page.held()).toBe("memory-only");
+  }
+});
+
+/** Two tabs over one storage, both signed in with `old`. */
+async function twoTabs(backend: BearerBackend) {
+  const first = bearerStore(backend);
+  const second = bearerStore(backend);
+  await first.store("old");
+  await second.load();
+  expect(second.held()).toBe("old");
+  return { first, second };
+}
+
+test("a tab whose bearer is refused takes the one another tab has stored since, and leaves it stored", async () => {
+  const { state, backend } = slot();
+  const { first, second } = await twoTabs(backend);
+  await first.clear();
+  expect(state.value).toBeNull();
+  await first.store("new");
+
+  const heard: (string | null)[] = [];
+  second.subscribe(() => heard.push(second.held()));
+  await second.clear();
+  expect(state.value).toBe("new");
+  // Straight from one to the other: the page never reads as signed out.
+  expect(heard).toEqual(["new"]);
+
+  // Refused in its turn, the adopted bearer is cleared like any other.
+  await second.clear();
+  expect(heard).toEqual(["new", null]);
+  expect(state.value).toBeNull();
+});
+
+test("the IndexedDB backend erases only the refused bearer, in one transaction with the comparison", async () => {
+  const values = new Map<string, unknown>();
+  const idb = indexedDbStandIn(values);
+  const { first, second } = await twoTabs(indexedDbBackend(() => idb));
+
+  // The other tab's sign-in is asked for before this tab's clear has run.
+  await Promise.all([first.store("new"), second.clear()]);
+  expect(values.get(BEARER_KEY)).toBe("new");
+  expect(second.held()).toBe("new");
+
+  await second.clear();
+  expect(values.has(BEARER_KEY)).toBe(false);
+  expect(second.held()).toBeNull();
+});
+
+test("a sign-in during a clear is the bearer held, whatever the clear finds", async () => {
+  let answer: (found: string | null) => void = () => {};
+  const page = bearerStore({
+    ...slot("old").backend,
+    eraseIf: () => new Promise((resolve) => (answer = resolve)),
+  });
+  await page.load();
+  const cleared = page.clear();
+  await Promise.resolve();
+  const stored = page.store("own");
+  answer("another tab's");
+  await Promise.all([cleared, stored]);
+  expect(page.held()).toBe("own");
+});
+
+test("requests refused together clear once, and storage that never answers signs the page out", async () => {
+  vi.useFakeTimers();
+  try {
+    const eraseIf = vi.fn(() => new Promise<never>(() => {}));
+    const page = bearerStore({ ...slot("old").backend, eraseIf });
+    await page.load();
+    const cleared = [page.clear(), page.clear()];
+    await vi.advanceTimersByTimeAsync(LOAD_WAIT_MS - 1);
+    expect(page.held()).toBe("old");
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.all(cleared);
+    expect(page.held()).toBeNull();
+    expect(eraseIf).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
   }
 });

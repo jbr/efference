@@ -208,8 +208,9 @@ attaches to every request (`web/src/api/bearer.ts`, [web-client.md](web-client.m
 IndexedDB is scoped by origin, and an origin includes its port, so no other service on
 `localhost` reads it. The service worker can read it, and its push-subscription repair
 authenticates with it ([web-push.md](web-push.md)). A `401` to any request that carried
-the held token clears the stored copy (`apiFetch`) and brings up the sign-in view, which
-starts from none; the `500` the gate answers when it cannot read the device table does
+the held token erases that token from storage (`apiFetch`). If another tab has stored a
+different one by then, the page keeps it and continues with it; otherwise the page holds
+none and shows the sign-in view. The `500` the gate answers when it cannot read the device table does
 not clear it.
 A browser stays signed in until its device is revoked, the root rotates, or the
 browser drops the site's storage. Safari deletes script-writable storage for a site not

@@ -3,11 +3,12 @@
 // `GET /log?tail=N`, then `GET /events?since=last_seq+1`. Reconnect inside the
 // stream reader replays by cursor. A 404 marks the session missing and stops
 // retries, and so does a stream that ended on a failed start. A 401 is not the
-// connection's to settle: `apiFetch` clears the bearer it refused (api/http.ts)
-// and the app replaces the session's view with the sign-in view, which closes
-// this connection (ui/App.tsx). Until then it retries like any failed request,
-// so a refusal of a bearer that has since been replaced is followed by an
-// attempt that carries the new one. The stream stays open while the tab is
+// connection's to settle: `apiFetch` (api/http.ts) clears the refused bearer
+// and, where a newer one is held or another tab has stored one, sends the
+// request again with it. A 401 that comes back here is one with no bearer left
+// to try: the app replaces the session's view with the sign-in view, which
+// closes this connection (ui/App.tsx), and until then it retries like any
+// failed request. The stream stays open while the tab is
 // hidden: whether a person is attending is reported separately (attention.ts),
 // not inferred from the connection.
 

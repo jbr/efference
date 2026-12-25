@@ -14,7 +14,7 @@
 //
 // The copy is observable (`subscribe`): the app shows the sign-in view whenever
 // none is held (ui/App.tsx), and the attention reporter sends nothing then
-// (attention.ts). `apiFetch` is what empties it, when the host refuses the
+// (attention.ts). `apiFetch` is what clears it, when the host refuses the
 // bearer a request carried.
 
 /** The database, object store, and key the bearer is kept under. The worker
@@ -23,17 +23,20 @@ export const BEARER_DB = "efference-auth";
 export const BEARER_STORE = "credentials";
 export const BEARER_KEY = "bearer";
 
-/** How long boot waits for storage before going on without it. IndexedDB
- * answers in milliseconds, but an open that never answers would otherwise
- * leave the page unrendered; past this the page boots signed out, which the
- * sign-in view repairs. */
+/** How long boot, and a refused bearer's `clear`, wait for storage before going
+ * on without it. IndexedDB answers in milliseconds, but an open that never
+ * answers would otherwise leave the page unrendered; past this the page is
+ * signed out, which the sign-in view repairs. */
 export const LOAD_WAIT_MS = 3000;
 
 /** Where the bearer persists: IndexedDB in the page, a stand-in in tests. */
 export interface BearerBackend {
   read(): Promise<string | null>;
   write(value: string): Promise<void>;
-  erase(): Promise<void>;
+  /** Delete the stored bearer if it is `value`, and answer with a different one
+   * found in its place, or `null`. The comparison and the delete are one step:
+   * another tab's write lands before both or after both. */
+  eraseIf(value: string): Promise<string | null>;
 }
 
 export interface BearerStore {
@@ -44,7 +47,12 @@ export interface BearerStore {
   load(ms?: number): Promise<void>;
   /** Hold `value` and persist it. */
   store(value: string): Promise<void>;
-  /** Forget the held bearer and erase the stored one. */
+  /** Give up the held bearer, which the host refused. The tabs of one browser
+   * share storage, so another may have signed in since this one read it: a
+   * different bearer found there is held in its place, and storage is erased
+   * only of the refused one. Until storage answers, fails, or `LOAD_WAIT_MS`
+   * passes, the refused bearer stays held, so that a page about to take another
+   * tab's sign-in does not show its own sign-in view first. */
   clear(): Promise<void>;
   /** Call `listener` whenever the held bearer changes — from `store`, `clear`,
    * or a `load` that finds a different one — after `held()` reads the new
@@ -55,15 +63,29 @@ export interface BearerStore {
 /** A store over `backend`. Writes reach the backend in call order, so a clear
  * still in flight when a fresh sign-in stores its bearer cannot land after it;
  * and a load that answers after either leaves memory alone, since memory is
- * then the newer of the two. */
+ * then the newer of the two, as a clear's answer does after a sign-in. */
 export function bearerStore(backend: BearerBackend): BearerStore {
   let held: string | null = null;
   let changed = false;
   let writes: Promise<void> = Promise.resolve();
+  /** The refused bearer a clear is out for, and that clear. */
+  let clearing: { refused: string; done: Promise<void> } | null = null;
   const listeners = new Set<() => void>();
   const persist = (write: () => Promise<void>) => {
     writes = writes.then(write).catch(() => undefined);
     return writes;
+  };
+  /** What `answer` resolves to; `null` if it fails or takes longer than `ms`. */
+  const within = async (answer: Promise<string | null>, ms: number) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const value = await Promise.race([
+      answer.catch(() => null),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ms);
+      }),
+    ]);
+    clearTimeout(timer);
+    return value;
   };
   /** Move the memory copy, and tell the listeners when it moved. */
   const hold = (next: string | null) => {
@@ -74,14 +96,7 @@ export function bearerStore(backend: BearerBackend): BearerStore {
   return {
     held: () => held,
     async load(ms = LOAD_WAIT_MS) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const value = await Promise.race([
-        backend.read().catch(() => null),
-        new Promise<null>((resolve) => {
-          timer = setTimeout(() => resolve(null), ms);
-        }),
-      ]);
-      clearTimeout(timer);
+      const value = await within(backend.read(), ms);
       if (!changed) hold(value);
     },
     // The write is queued before the listeners run, so a listener that stores or
@@ -93,10 +108,26 @@ export function bearerStore(backend: BearerBackend): BearerStore {
       return stored;
     },
     clear() {
+      const refused = held;
+      if (refused === null) return Promise.resolve();
+      // Requests refused together ask once.
+      if (clearing?.refused === refused) return clearing.done;
       changed = true;
-      const erased = persist(() => backend.erase());
-      hold(null);
-      return erased;
+      const stored = new Promise<string | null>((resolve) => {
+        void persist(async () => {
+          try {
+            resolve(await backend.eraseIf(refused));
+          } catch {
+            resolve(null);
+          }
+        });
+      });
+      const done = within(stored, LOAD_WAIT_MS).then((found) => {
+        if (clearing?.done === done) clearing = null;
+        if (held === refused) hold(found);
+      });
+      clearing = { refused, done };
+      return done;
     },
     subscribe(listener) {
       // Wrapped, so one function subscribed twice is two subscriptions.
@@ -143,8 +174,17 @@ export function indexedDbBackend(
     async write(value) {
       await run("readwrite", (store) => store.put(value, BEARER_KEY));
     },
-    async erase() {
-      await run("readwrite", (store) => store.delete(BEARER_KEY));
+    async eraseIf(value) {
+      const found = await run<unknown>("readwrite", (store) => {
+        const request = store.get(BEARER_KEY);
+        // Made while the read's success is handled, so it is part of the same
+        // transaction.
+        request.onsuccess = () => {
+          if (request.result === value) store.delete(BEARER_KEY);
+        };
+        return request;
+      });
+      return typeof found === "string" && found !== value ? found : null;
     },
   };
 }

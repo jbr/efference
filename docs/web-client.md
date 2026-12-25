@@ -188,7 +188,18 @@ runs. The service worker (`public/sw.js`) sits outside `src` and calls its own
 **A refused bearer is decided in `apiFetch`.** A `401` to a request that carried the
 held bearer clears it, and only that one: a bearer stored since the request left is a
 newer sign-in, and a request that brought its own `Authorization` reveals nothing about the
-held one, so a late `401` leaves a fresh sign-in alone. The bearer store announces each
+held one, so a late `401` leaves a fresh sign-in alone. The tabs of one browser share
+storage and each holds its own copy, so another tab may have signed in since this one read
+it: `clear` compares and deletes in one IndexedDB transaction, erases only the refused
+bearer, and holds a different one it finds there. `apiFetch` waits for that before it
+returns the `401`, and when a newer bearer is held by then it sends the request once more
+with it, so a caller — the binding probe, a tail read, an image — is not given the refusal.
+Sending again repeats nothing, since the gate answers a `401` before any route runs; a
+body that can be read only once is not sent again. The refused bearer stays held until
+storage answers (at most `LOAD_WAIT_MS`), so the sign-in view is not shown in between; it
+would ask the host for a code at once. A tab
+already on the sign-in view when another signs in takes that bearer only on reload. The
+bearer store announces each
 change (`subscribe`), and the top of the app follows it: while none is held `useEntry`
 returns `unauthenticated` and `App` renders the sign-in view in place of whichever view
 was showing — the list, a session, the archived-sessions page, the file sidebar — so a

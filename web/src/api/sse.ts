@@ -61,8 +61,10 @@ export interface EventStreamOptions {
  * or a back/forward cache restore) with a stream last read more than
  * `VISIBLE_STALE_MS` ago. The wait before a retry doubles from 1 s to a 15 s cap
  * and resets once a request succeeds; a retry for a wake does not wait. A `401`
- * is the page's bearer being refused, handled in `apiFetch`, which clears it and
- * closes the views that held streams (docs/web-client.md).
+ * is the page's bearer being refused, handled in `apiFetch`: it sends the attempt
+ * again if another tab has stored a newer bearer, and otherwise clears the
+ * refused one, on which the app closes the views that held streams
+ * (docs/web-client.md).
  */
 export function readEventStream(options: EventStreamOptions): StreamHandle {
   let closed = false;
