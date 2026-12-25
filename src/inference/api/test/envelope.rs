@@ -4,6 +4,32 @@
 
 use super::*;
 
+/// The request the pins vary: an `auto` turn that sets no optional field. A pin writes the
+/// fields it is about over this with struct update syntax, so a new [`Request`] field is
+/// added here and in the two production builders.
+///
+/// Only the input is shared. Each pin has its whole expected body as a literal, and this
+/// function is not one the production code calls: a pin built by
+/// `Client::messages_request` would not fail when that builder sets a field wrongly.
+fn envelope<'a>(messages: &'a [ApiMessage], tools: &'a [Value]) -> Request<'a> {
+    Request {
+        model: "m",
+        max_tokens: 1,
+        system: "",
+        tools,
+        tool_choice: ToolChoice::auto(),
+        thinking: Thinking::Omit,
+        reasoning: None,
+        output_config: None,
+        temperature: None,
+        upstream: None,
+        prompt_cache_key: None,
+        messages,
+        cache_diagnostics: None,
+        stream: true,
+    }
+}
+
 /// The session-level 0–100 integer temperature maps to the provider's
 /// native float range. 50 is mid-scale and lands at 1.0 on both providers
 /// (matching both defaults), 0 is the floor, and 100 is the ceiling.
@@ -28,22 +54,7 @@ fn map_temperature_maps_the_integer_to_provider_native_range() {
 /// is the cache-safe path for sessions that record no temperature.
 #[test]
 fn request_omits_temperature_when_none() {
-    let request = Request {
-        model: "test",
-        max_tokens: 1024,
-        system: "",
-        tools: &[],
-        tool_choice: ToolChoice::auto(),
-        thinking: Thinking::Disabled,
-        reasoning: None,
-        output_config: None,
-        temperature: None,
-        upstream: None,
-        prompt_cache_key: None,
-        messages: &[],
-        cache_diagnostics: None,
-        stream: false,
-    };
+    let request = envelope(&[], &[]);
     let json = serde_json::to_string(&request).unwrap();
     assert!(
         !json.contains("temperature"),
@@ -57,20 +68,8 @@ fn request_omits_temperature_when_none() {
 #[test]
 fn request_includes_temperature_when_set() {
     let request = Request {
-        model: "test",
-        max_tokens: 1024,
-        system: "",
-        tools: &[],
-        tool_choice: ToolChoice::auto(),
-        thinking: Thinking::Disabled,
-        reasoning: None,
-        output_config: None,
         temperature: Some(0.7),
-        upstream: None,
-        prompt_cache_key: None,
-        messages: &[],
-        cache_diagnostics: None,
-        stream: false,
+        ..envelope(&[], &[])
     };
     let json = serde_json::to_string(&request).unwrap();
     assert!(
@@ -114,17 +113,9 @@ fn request_envelope_matches_expected_wire_bytes() {
         model: "claude-opus-5",
         max_tokens: 4096,
         system: "you are a harness",
-        tools: &tools,
-        tool_choice: ToolChoice::auto(),
         thinking: Thinking::Disabled,
-        reasoning: None,
-        output_config: None,
         temperature: Some(0.7),
-        upstream: None,
-        prompt_cache_key: None,
-        messages: &messages,
-        cache_diagnostics: None,
-        stream: true,
+        ..envelope(&messages, &tools)
     };
     let expected = concat!(
         r#"{"model":"claude-opus-5","max_tokens":4096,"system":"you are a harness","#,
@@ -167,19 +158,12 @@ fn with_effort_envelope_matches_expected_wire_bytes() {
         model: "claude-opus-5",
         max_tokens: 4096,
         system: "you are a harness",
-        tools: &tools,
-        tool_choice: ToolChoice::auto(),
         thinking: THINKING_ADAPTIVE,
-        reasoning: None,
         output_config: Some(OutputConfig {
             effort: "xhigh".to_string(),
         }),
         temperature: Some(0.7),
-        upstream: None,
-        prompt_cache_key: None,
-        messages: &messages,
-        cache_diagnostics: None,
-        stream: true,
+        ..envelope(&messages, &tools)
     };
     let expected = concat!(
         r#"{"model":"claude-opus-5","max_tokens":4096,"system":"you are a harness","#,
@@ -205,19 +189,9 @@ fn openrouter_envelope_carries_the_prompt_cache_key() {
     let pin = Upstream::pinned(vec!["google-ai-studio".into()]).expect("a non-empty order");
     let request = Request {
         model: "google/gemini-3.7-flash",
-        max_tokens: 1,
-        system: "",
-        tools: &[],
-        tool_choice: ToolChoice::auto(),
-        thinking: Thinking::Omit,
-        reasoning: None,
-        output_config: None,
-        temperature: None,
         upstream: Some(&pin),
         prompt_cache_key: Some("work-0123456789abcdef"),
-        messages: &[],
-        cache_diagnostics: None,
-        stream: true,
+        ..envelope(&[], &[])
     };
     let expected = concat!(
         r#"{"model":"google/gemini-3.7-flash","max_tokens":1,"tools":[],"#,
@@ -253,22 +227,10 @@ fn the_cache_diagnostics_object_sits_after_messages() {
     }];
     let render = |previous_message_id| {
         serde_json::to_string(&Request {
-            model: "m",
-            max_tokens: 1,
-            system: "",
-            tools: &[],
-            tool_choice: ToolChoice::auto(),
-            thinking: Thinking::Omit,
-            reasoning: None,
-            output_config: None,
-            temperature: None,
-            upstream: None,
-            prompt_cache_key: None,
-            messages: &messages,
             cache_diagnostics: Some(CacheDiagnostics {
                 previous_message_id,
             }),
-            stream: true,
+            ..envelope(&messages, &[])
         })
         .expect("serializes")
     };
@@ -298,22 +260,7 @@ fn the_cache_diagnostics_object_sits_after_messages() {
 /// temperature nor a system prompt actually sends.
 #[test]
 fn request_envelope_omits_unset_fields_entirely() {
-    let request = Request {
-        model: "m",
-        max_tokens: 1,
-        system: "",
-        tools: &[],
-        tool_choice: ToolChoice::auto(),
-        thinking: Thinking::Omit,
-        reasoning: None,
-        output_config: None,
-        temperature: None,
-        upstream: None,
-        prompt_cache_key: None,
-        messages: &[],
-        cache_diagnostics: None,
-        stream: true,
-    };
+    let request = envelope(&[], &[]);
     let expected = concat!(
         r#"{"model":"m","max_tokens":1,"tools":[],"#,
         r#""tool_choice":{"type":"auto"},"#,
@@ -418,20 +365,8 @@ fn a_pinned_upstream_renders_as_the_provider_object() {
     }];
     let render = |upstream| {
         serde_json::to_string(&Request {
-            model: "m",
-            max_tokens: 1,
-            system: "",
-            tools: &tools,
-            tool_choice: ToolChoice::auto(),
-            thinking: Thinking::Omit,
-            reasoning: None,
-            output_config: None,
-            temperature: None,
             upstream,
-            prompt_cache_key: None,
-            messages: &messages,
-            cache_diagnostics: None,
-            stream: true,
+            ..envelope(&messages, &tools)
         })
         .expect("serializes")
     };
