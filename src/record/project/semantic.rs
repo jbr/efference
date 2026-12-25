@@ -10,6 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::kept_thinking::KeptThinking;
 use super::{Reader, extract_boundaries, render_triage_failure, render_triaged};
 use crate::record::log::context::Item;
 use crate::record::log::{
@@ -377,6 +378,7 @@ pub fn project_semantic_for(log: &[LogEntry], reader: Reader) -> Vec<WireTurn> {
     // Cursor into `boundaries` — advance past each one as we emit the first
     // non-elided entry after its `upto`.
     let mut boundary_cursor = 0;
+    let mut kept_thinking = KeptThinking::default();
 
     let mut turns = Vec::new();
     // The user turn currently being assembled. Tool results coalesce here (the
@@ -396,6 +398,9 @@ pub fn project_semantic_for(log: &[LogEntry], reader: Reader) -> Vec<WireTurn> {
     let elided: HashSet<Seq> = elided;
 
     for entry in log {
+        if !skipped.contains(&entry.seq) {
+            kept_thinking.pass(entry);
+        }
         // Inject the summary just before the first non-elided entry that follows
         // the summarized range (i.e., the first entry with seq > upto). This places the
         // summary at the head of the live conversation rather than at the entry's
@@ -425,8 +430,12 @@ pub fn project_semantic_for(log: &[LogEntry], reader: Reader) -> Vec<WireTurn> {
                 output,
                 excluded: None,
             } => {
-                flush(&mut pending, &mut turns);
-                turns.push(WireTurn::Assistant(output.clone()));
+                // A turn with nothing left to send is passed over without a flush, so
+                // the user parts on either side of it stay one turn.
+                if let Some(output) = kept_thinking.sendable(entry.seq, output, &boundaries) {
+                    flush(&mut pending, &mut turns);
+                    turns.push(WireTurn::Assistant(output.into_owned()));
+                }
             }
             Payload::ToolResult { call_id, raw, wire } => {
                 // A reply is the result a submission produced; an ask that ended

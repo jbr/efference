@@ -780,6 +780,7 @@ mod cache;
 mod coalesce;
 mod consolidate;
 mod dialect;
+mod kept_thinking;
 mod metadata;
 mod notifications;
 mod resumed;

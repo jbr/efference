@@ -40,6 +40,8 @@ impl Reader {
 
 /// A summary and where it lands, extracted in the pre-pass.
 struct Boundary {
+    /// The summary entry's own seq: when the replacement took effect.
+    seq: Seq,
     /// The last seq of the summary's inclusive replacement range.
     /// The text is injected just before the first non-elided entry with
     /// `seq > upto` (i.e., the start of the live conversation that follows).
@@ -92,6 +94,7 @@ fn extract_boundaries(
                 }
             }
             boundaries.push(Boundary {
+                seq: entry.seq,
                 upto,
                 summary: account(summary),
             });
@@ -197,6 +200,7 @@ pub const TRIAGE_LINE_CAP: usize = 2000;
 #[cfg(test)]
 mod test;
 
+mod kept_thinking;
 mod messages;
 mod render;
 mod retention;

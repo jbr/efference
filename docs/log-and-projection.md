@@ -508,6 +508,43 @@ ranges. There is no mutation of stored entries; the replacement is a projection
 concern, not a log mutation. See [summary.md](summary.md) and
 [consolidate.md](consolidate.md).
 
+#### Thinking in the turns a summary keeps
+
+Claude binds a signed thinking block to the text before it
+([transport.md](transport.md), *Earlier thinking the API refuses*), so a summary
+invalidates the blocks of the turns that follow its range. `project_semantic`
+(`src/record/project/kept_thinking.rs`) leaves those out: a Messages turn after the
+range, minted before the summary, projects without its `Thinking` and
+`RedactedThinking` blocks. Its prose and calls are unchanged, so calls and results stay
+paired. Blocks before the range and blocks minted since the summary stay.
+
+- **When a turn was minted** is taken from the last entry before it that the loop writes
+  only between its requests: a user turn, a tool result or its verdict, a triage, a settled
+  assistant turn, a boot's preamble or resume entry. A request is projected once, and the same turns are
+  sent on every attempt: up to 12 with backoffs between them, a wait for a login, a resend
+  at a lower output limit. A detached consolidation can be adopted anywhere in that window,
+  and the answer is recorded after the summary though it was minted before it. A `sent`
+  request stage does not show this, since each attempt has its own. A summary with no such
+  entry between it and the turn counts as adopted under the request. It may have been in
+  the request after all, when it was adopted while the loop waited before projecting: at a
+  cold park, a pace delay or hold, the resume hold, a config repair, or a stall. One case is
+  a compaction accepted at a cold park that a continue then releases. That one turn's
+  thinking is left out though it was valid. It has not been replayed by then, so nothing
+  later is bound to it.
+- **A session an older version summarized** replayed the kept turns' thinking, and what
+  it minted after the summary is bound to a prefix that contained those blocks. With them
+  left out, those later blocks can be refused once. The direct Anthropic connection
+  recovers from that; other connections do not.
+- **A turn left with no call and no text** is skipped, and the user parts on either side
+  of it form one turn.
+- **Claude only**: the model in the latest `Preamble` before the turn has `claude` in
+  its id. Gemini on the Messages dialect refuses a replayed call with no thought
+  signature, and a log with no recorded model is projected unchanged. Reasoning in the
+  Responses and Completions dialects is replayed as recorded.
+
+A summary rewrites the wire from its range's start, so the omission adds no cache miss of
+its own. A compaction keeps a tail, and the same rule applies to it.
+
 ### `project_semantic` and the encoders
 
 ```rust

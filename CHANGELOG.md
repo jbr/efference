@@ -20,6 +20,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 - A direct Anthropic session no longer stops for good when Claude refuses its earlier thinking (after part of its history was summarized, an upgrade changed its tools, or it moved to a newer Claude model). The turn is sent again without the thinking that no longer matches, and the transcript has a notice about it.
 
+- After a consolidation or compaction, a Claude session no longer sends the thinking of the turns it kept, which Claude refuses or ignores once the text before it is summarized.
+
 - You can enable notifications from App settings on the home page, even with no sessions open.
 
 - Encrypted reasoning from Chat Completions providers (such as subq's `rt1.` traces) is shown as redacted thinking in the web client and the TUI, instead of as a block of base64 text, and is no longer streamed as thinking.

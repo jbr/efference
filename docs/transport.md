@@ -245,8 +245,10 @@ Claude models with preserved thinking bind each signed thinking block to `system
 `tools` and every message before it. When any of that has changed, Opus 5.6, Sonnet 5.6,
 Fable 5.2 and Mythos 5.1 and 5.2 answer 400, and the 5.5 models and Fable 5.1 can
 (platform.claude.com `/docs/en/build-with-claude/preserved-thinking/prefix-checks`). A
-summary that keeps later turns changes it, as do a resume with a different `tools[]`, a
-switch between Claude models and a release that rewords projected text. Sending the same
+resume with a different `tools[]` changes it, as do a switch between Claude models and a
+release that rewords projected text. A summary changes it too, and the projection leaves out
+the thinking it invalidates ([log-and-projection.md](log-and-projection.md), *Thinking in
+the turns a summary keeps*), so a refusal after one is the exception. Sending the same
 request again meets the same 400.
 
 `api/client/refused_thinking.rs` recovers on the direct Anthropic connection. A 400 whose
@@ -272,8 +274,8 @@ the setting unlearned and goes to the recovery that reason belongs to, whose own
 meet the thinking refusal again: with images the endpoint also refuses, a request is four
 sends. The recovery is innermost, below the image, thinking-off and
 forced-choice ones, because each of their attempts can meet it. The Messages keepalive has
-its own send path and the same recovery, so a ping after an adopted consolidation does not
-turn the keepalive off.
+its own send path and the same recovery, so a ping that meets the
+refusal first does not turn the keepalive off.
 
 The loop appends `Payload::ThinkingRefused` with the provider's error after the next
 main-loop request, whichever clone met the refusal, and a resumed session reads it back
@@ -294,9 +296,10 @@ keeps the tools+system cache tier valid (see
 [log-and-projection.md](log-and-projection.md)), and it's set once per
 call-type and never flipped turn-to-turn, so it stays out of the cached
 prefix's way. The wire encoding is pinned by
-`project::tests::thinking_turn_matches_expected_wire_bytes`. Thinking blocks are
-never elided today — that's a deferred generalization of the triage model
-(the log holds them all verbatim).
+`project::tests::thinking_turn_matches_expected_wire_bytes`. Thinking blocks
+are replayed whole, except in the turns a summary keeps on a Claude model
+([log-and-projection.md](log-and-projection.md), *Thinking in the turns a summary
+keeps*); the log holds them all verbatim.
 
 ### Effort: the level axis
 

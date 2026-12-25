@@ -147,7 +147,10 @@ at the range end. A consolidation's text is introduced by a
 `⟢ consolidation: entries #from–#upto were replaced…` line, the harness-note form
 the session prompt describes, so it does not read as an operator turn; a
 compaction's text projects as written, since its header carries the explanation.
-Rolled-back summaries and summaries for another reader are ignored. Projection is
+Rolled-back summaries and summaries for another reader are ignored. On a Claude
+model, a turn after the range that was minted before the summary is sent without its
+thinking ([log-and-projection.md](log-and-projection.md), *Thinking in the turns a
+summary keeps*); its prose and calls are unchanged. Projection is
 deterministic; the bytes before a range's start remain stable, and the
 replacement deliberately invalidates cache reuse from that start onward.
 
