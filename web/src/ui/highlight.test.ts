@@ -3,11 +3,10 @@
 // about it — grammar state at line boundaries, the open line redone per call —
 // is implementation; this equality is the contract.
 
-import { createHighlighterCore } from "shiki/core";
-import { createJavaScriptRawEngine } from "@shikijs/engine-javascript/raw";
+import type { HighlighterCore } from "shiki/core";
 import { beforeAll, describe, expect, it } from "vitest";
-import { createShellCore, StreamingTokenizer } from "./highlight.ts";
-import { CSS_VARIABLES_THEME, cssVariablesTheme } from "./shikiTheme.ts";
+import { createCodeCore, StreamingTokenizer } from "./highlight.ts";
+import { CSS_VARIABLES_THEME } from "./shikiTheme.ts";
 
 const THEME = CSS_VARIABLES_THEME;
 
@@ -23,7 +22,7 @@ string over lines"#;
 }
 `;
 
-let core: Awaited<ReturnType<typeof createHighlighterCore>>;
+let core: HighlighterCore;
 
 /** What the renderer consumes — content and color. `offset` is relative to
  * the string each pass tokenized, so it legitimately differs between an
@@ -32,14 +31,15 @@ const drawn = (lines: { content: string; color?: string }[][]) =>
   lines.map((line) => line.map(({ content, color }) => ({ content, color })));
 
 beforeAll(async () => {
-  core = await createHighlighterCore({
-    langs: [import("@shikijs/langs-precompiled/rust")],
-    themes: [cssVariablesTheme],
-    engine: createJavaScriptRawEngine(),
-  });
-});
+  core = await createCodeCore();
+}, 60_000);
 
-const whole = () => core.codeToTokensBase(CODE, { lang: "rust", theme: THEME });
+/** One pass over the whole of `code`, with no time limit on a line, so that
+ * neither side of a comparison depends on how fast the machine is. */
+const oneShot = (code: string, lang: string) =>
+  core.codeToTokensBase(code, { lang, theme: THEME, tokenizeTimeLimit: 0 });
+
+const whole = () => oneShot(CODE, "rust");
 
 describe("the css-variables theme", () => {
   // Shiki v4 has no createCssVariablesTheme; ui/shikiTheme.ts hand-authors
@@ -66,7 +66,7 @@ describe("StreamingTokenizer", () => {
     for (let end = 1; end <= CODE.length; end++) {
       const prefix = CODE.slice(0, end);
       expect(drawn(tokenizer.tokens(prefix))).toEqual(
-        drawn(core.codeToTokensBase(prefix, { lang: "rust", theme: THEME })),
+        drawn(oneShot(prefix, "rust")),
       );
     }
   });
@@ -94,20 +94,50 @@ describe("StreamingTokenizer", () => {
     tokenizer.tokens(CODE);
     const other = 'fn other() { println!("changed"); }\n';
     expect(drawn(tokenizer.tokens(other))).toEqual(
-      drawn(core.codeToTokensBase(other, { lang: "rust", theme: THEME })),
+      drawn(oneShot(other, "rust")),
     );
   });
 });
 
-it("a shell command is colored past its first word", async () => {
-  // The precompiled grammar gave `cd` one color and the rest of the line
-  // another: its argument rules anchor on `\G`, which the raw engine cannot
-  // express. The bash core runs the full grammar on the regex engine.
-  const core = await createShellCore();
-  const [line] = core.codeToTokens('cd /tmp && rg -n "a|b" src | head -20', {
-    lang: "bash",
-    theme: CSS_VARIABLES_THEME,
-  }).tokens;
+// The other languages, each with constructs that span lines or close late: a
+// state lost at a line boundary colours what follows wrong.
+describe.each([
+  [
+    "python",
+    'p = Path("docs/a-b.md")\ndef f():\n    """Two\n    lines."""\n    return \'x\'\n',
+  ],
+  [
+    "yaml",
+    "on: [push]\nsteps:\n  - run: |\n      cargo test\n      echo done\n  - name: 'Lint'\n    if: true\n",
+  ],
+  [
+    "markdown",
+    '# T\n\nan *em* and **strong** word\n\n```rust\nfn main() { let s = "a"; }\n```\n\n- [a](b.md) `c`\n',
+  ],
+  ["toml", '[profile.dev]\ns = """a\nb"""\n[x."*"]\nn = [1,\n  2]\n'],
+  [
+    "css",
+    "@media (max-width: 4rem) {\n  a:hover {\n    top: 0;\n  }\n}\n/* two\n lines */\n.b { color: red; }\n",
+  ],
+  [
+    "html",
+    '<style>\na { top: 0; }\n</style>\n<script>\nconst a = `x\ny`;\n</script>\n<p class="b">t</p>\n',
+  ],
+  ["bash", "cat <<'E' | head -3\na $b\nE\necho \"two\nlines\" && ls -la\n"],
+])("streaming %s", (lang, code) => {
+  it("matches the one-shot tokens at every prefix", () => {
+    const tokenizer = new StreamingTokenizer(core, lang, THEME);
+    for (let end = 1; end <= code.length; end++) {
+      const prefix = code.slice(0, end);
+      expect(drawn(tokenizer.tokens(prefix))).toEqual(
+        drawn(oneShot(prefix, lang)),
+      );
+    }
+  });
+});
+
+it("a shell command is colored past its first word", () => {
+  const [line] = oneShot('cd /tmp && rg -n "a|b" src | head -20', "bash");
   const colored = line.filter((t) => t.content.trim() !== "");
   expect(colored.map((t) => t.content)).toContain('"a|b"');
   expect(new Set(colored.map((t) => t.color)).size).toBeGreaterThan(2);

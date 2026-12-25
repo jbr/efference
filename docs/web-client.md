@@ -1319,37 +1319,33 @@ scrolls inside its own box (`ui/Math.css`).
 ## Syntax highlighting
 
 `ui/highlight.ts` owns one Shiki highlighter; `ui/Code.tsx` renders through it.
-Three decisions:
+Five decisions:
 
 - **The fine-grained bundle**, over a preset. The app embeds into the binary at
   compile time, so the full grammar set is not affordable; the languages are
   exactly the ones `render/parse.ts`'s `langForPath` can identify, loaded as dynamic
   imports so the grammars are their own chunks rather than main-bundle weight.
-- **The JavaScript engine over precompiled grammars**, not the Oniguruma WASM
+- **The full grammars on the JavaScript regex engine**, not the Oniguruma WASM
   one — no `.wasm` to ship, and no `wasm-unsafe-eval` needed in the CSP the
-  bind serves. Of the two JavaScript engines it is the *raw* one:
-  `createJavaScriptRegexEngine` includes a transpiler that converts each
-  grammar's Oniguruma patterns to JavaScript `RegExp` at load time, and it sits
-  in the main chunk. `@shikijs/langs-precompiled` ships grammars whose patterns
-  are already JavaScript regex literals, so `createJavaScriptRawEngine` runs
-  them with no transpiler: the main chunk loses 56 kB (19 kB gzip, back under
-  Vite's 500 kB warning) and startup does no transpiling. The precompiled
-  grammar chunks are larger than their source-pattern equivalents, but less so
-  than the transpiler weighs — every chunk gzipped, the whole app is ~11 kB
-  smaller. The literals have the `v` (unicodeSets) flag, an ES2024 floor
-  (Chrome 112, Safari 17, Firefox 116) the desktop browsers this targets
-  clear.
-- **Except bash, which runs the full grammar on the regex engine.** The precompiled
-  bash grammar (shiki 4.4.3) anchors its argument rules on `\G` — "where the previous
-  match ended" — which the raw engine cannot express, so the precompile drops the
-  anchor and a command colors its first word and nothing after it. bash gets a second
-  core of its own, `@shikijs/langs/bash` on `createJavaScriptRegexEngine`, loaded
-  lazily: the transpiler lands in its own chunk (56 kB, 20 kB gzip), not the main one,
-  which imports only the `@shikijs/engine-javascript/raw` entry. That core is warmed
-  with one representative line before it is handed out: the regex engine compiles
-  each pattern on first use, and a line that outlasts shiki's per-line time limit comes
-  back with its tail as one uncolored token — memoized, so the first command rendered
-  would have stayed that way.
+  bind serves. `createJavaScriptRegexEngine` converts each grammar's Oniguruma patterns to
+  JavaScript `RegExp` as they are first used. Its transpiler (56 kB, 20 kB gzip) is a chunk
+  of its own, fetched with the grammars when something is first highlighted. Shiki also
+  publishes the grammars precompiled (`@shikijs/langs-precompiled`), for an engine with no
+  transpiler. Several of those tokenize differently from the grammars they are made from
+  (shiki 4.5.0): Python's never matches a closing quote, YAML's does not end a block scalar, CSS's stays
+  in an at-rule after its block, Markdown's runs emphasis to the end of the line,
+  TOML's loses a table header under a comment, and bash's colors a command's first word and
+  nothing after it. Rust, JSON, JavaScript and TypeScript showed no difference on this
+  repository's files.
+- **One core for every language.** A grammar colors a language embedded in it — a fence in
+  Markdown, a `<style>` in HTML — only when its own core has that language, so Markdown on a
+  core apart from Rust's would leave a Rust fence plain.
+- **No time limit on an ordinary line.** Shiki gives up on a line after 500 ms and returns
+  its tail as one uncolored token, which the callers' memos would keep. The engine compiles
+  each pattern when tokenizing first reaches it, so on a slow device a language's first
+  line can take that long at any length. The limit therefore applies only to text
+  with a line over 5,000 characters, such as a minified bundle, whose cost comes from its
+  length (`lineTimeLimit`).
 - **Tokens, not HTML.** `codeToTokens` returns `{ content, color }[]` grouped by
   line, which the components render as spans. `codeToHtml` would return a markup
   string, and nothing on this page turns untrusted text into markup. The line

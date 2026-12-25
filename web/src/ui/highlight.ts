@@ -5,29 +5,22 @@
 //
 // Two choices worth keeping:
 //
-// - **The JavaScript raw engine over precompiled grammars, not the Oniguruma
+// - **The full grammars on the JavaScript regex engine, not the Oniguruma
 //   WASM one.** No `.wasm` to ship or fetch, and no `wasm-unsafe-eval` needed
-//   in the CSP the bind serves (docs/web-client.md). *Raw*, not *regex*: the
-//   regex engine carries a transpiler that converts each grammar's Oniguruma
-//   patterns to JavaScript `RegExp` at load time — 147 kB of main chunk.
-//   `@shikijs/langs-precompiled` ships grammars whose patterns are already
-//   JavaScript regex literals, so the raw engine runs them with no
-//   transpiler. The literals carry the `v` (unicodeSets) flag: an ES2024
-//   floor — Chrome 112, Safari 17, Firefox 116 — which the desktop browsers
-//   this targets clear.
+//   in the CSP the bind serves (docs/web-client.md). The engine converts each
+//   grammar's Oniguruma patterns to JavaScript `RegExp` as they are first used.
+//   Its transpiler and the grammars are chunks of their own, fetched when
+//   something is first highlighted. Shiki also publishes the grammars
+//   precompiled, for an engine with no transpiler; those miscolour bash, Python,
+//   YAML, Markdown, TOML and CSS (docs/web-client.md), so none is used here.
 // - **Tokens, not HTML.** `codeToTokens` returns plain
 //   `{ content, color }[]` grouped by line, which the callers render as
 //   spans. `codeToHtml` would hand back a markup string, and nothing on
 //   this page turns untrusted text into markup. The line grouping is also
 //   exactly the shape the numbered-gutter and diff views already use.
 //
-// - **bash is the exception, on the regex engine.** The precompiled bash
-//   grammar is broken (shiki 4.4.3): its rules anchor on `\G` — "where the
-//   previous match ended" — which the raw engine cannot express, so the
-//   precompile drops the anchor and every command colors its first word and
-//   nothing after it. The full grammar on the regex engine is correct, so bash
-//   gets a second core of its own, loaded lazily: the transpiler the raw
-//   engine avoids lands in that chunk, not the main one.
+// One core holds every language, since a grammar colours a language embedded in
+// it — a fence in Markdown, a `<style>` in HTML — only from its own core.
 //
 // Highlighting is best-effort: until the grammars finish loading, and
 // forever if they fail to, callers render the same plain text they did
@@ -38,26 +31,23 @@ import {
   type GrammarState,
   type HighlighterCore,
 } from "shiki/core";
-import { createJavaScriptRawEngine } from "@shikijs/engine-javascript/raw";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { CSS_VARIABLES_THEME, cssVariablesTheme } from "./shikiTheme.ts";
 
 /** One entry per language `langForPath` returns. Dynamic imports so the
- * grammars are their own chunks rather than main-bundle weight; precompiled,
- * so the engine needs no transpiler (see above). Every language named here is
- * published precompiled — a missing one would have to fall back to
- * `@shikijs/langs` *and* drag the regex engine back in for all of them. */
-const LANGS = [
-  import("@shikijs/langs-precompiled/rust"),
-  import("@shikijs/langs-precompiled/toml"),
-  import("@shikijs/langs-precompiled/markdown"),
-  import("@shikijs/langs-precompiled/json"),
-  import("@shikijs/langs-precompiled/javascript"),
-  import("@shikijs/langs-precompiled/typescript"),
-  import("@shikijs/langs-precompiled/python"),
-  import("@shikijs/langs-precompiled/yaml"),
-  import("@shikijs/langs-precompiled/html"),
-  import("@shikijs/langs-precompiled/css"),
+ * grammars are their own chunks rather than main-bundle weight. */
+const grammars = () => [
+  import("@shikijs/langs/rust"),
+  import("@shikijs/langs/toml"),
+  import("@shikijs/langs/markdown"),
+  import("@shikijs/langs/json"),
+  import("@shikijs/langs/javascript"),
+  import("@shikijs/langs/typescript"),
+  import("@shikijs/langs/python"),
+  import("@shikijs/langs/yaml"),
+  import("@shikijs/langs/html"),
+  import("@shikijs/langs/css"),
+  import("@shikijs/langs/bash"),
 ];
 
 export interface Token {
@@ -65,85 +55,68 @@ export interface Token {
   color?: string;
 }
 
-/** The two cores: `main` for every language in [`LANGS`], `shell` for bash
- * (see above). Replaced whole on each change, so it is one snapshot value
- * for `useSyncExternalStore`. */
-interface Cores {
-  main: HighlighterCore | null;
-  shell: HighlighterCore | null;
-}
+/** The loaded core, or `null` until then: one snapshot value for
+ * `useSyncExternalStore`. */
+let core: HighlighterCore | null = null;
+let loading: Promise<void> | null = null;
 
-let cores: Cores = { main: null, shell: null };
-let started = false;
-
-/** The core that tokenizes `lang`, if it is loaded there. */
-function coreFor(from: Cores, lang: string): HighlighterCore | null {
-  const core = lang === "bash" ? from.shell : from.main;
-  return core !== null && core.getLoadedLanguages().includes(lang)
-    ? core
-    : null;
-}
 const listeners = new Set<() => void>();
 
-function announce() {
-  for (const listener of listeners) listener();
+/** Load the core, once per page; resolves when it is there, or has failed to
+ * load and every caller falls back to plain text. */
+export function loadHighlighter(): Promise<void> {
+  loading ??= createCodeCore().then(
+    (loaded) => {
+      core = loaded;
+      for (const listener of listeners) listener();
+    },
+    () => undefined,
+  );
+  return loading;
 }
 
-function start() {
-  if (started) return;
-  started = true;
-  void createHighlighterCore({
-    langs: LANGS,
+const start = () => void loadHighlighter();
+
+/** The core every block is tokenized by. The grammars are requested together
+ * with the engine rather than once it has arrived, which would add a round trip
+ * before the first color. */
+export function createCodeCore(): Promise<HighlighterCore> {
+  return createHighlighterCore({
+    langs: grammars(),
     themes: [cssVariablesTheme],
-    engine: createJavaScriptRawEngine(),
-  })
-    .then((core) => {
-      cores = { ...cores, main: core };
-      announce();
-    })
-    .catch(() => {
-      // Stays null; every caller falls back to plain text.
-    });
-  void createShellCore()
-    .then((core) => {
-      cores = { ...cores, shell: core };
-      announce();
-    })
-    .catch(() => {
-      // Stays null; bash falls back to plain text.
-    });
+    engine: import("@shikijs/engine-javascript").then((module) =>
+      module.createJavaScriptRegexEngine(),
+    ),
+  });
 }
 
-/** A line exercising the grammar's common rules — a builtin, an operator, a
- * command, an option, quoted and unquoted arguments, a variable, a pipe, a
- * redirect — tokenized once before the core is handed out. */
-const WARM_UP = 'cd "$HOME/x" && rg -n "a|b" src 2>&1 | head -20; echo $?';
+/** Characters past which a line is tokenized under a time limit. */
+const LONG_LINE = 5_000;
+/** That limit, in ms: shiki's own default. */
+const LINE_TIME_LIMIT_MS = 500;
 
-/** The bash core: the full grammar on the regex engine (see above). Dynamic
- * imports, so the engine's transpiler and the grammar are a chunk of their
- * own.
+/**
+ * Shiki's per-line time limit for tokenizing `code`; `0` is none.
  *
- * The regex engine compiles each pattern on first use, and a line whose
- * tokenizing outlasts shiki's per-line time limit comes back with its tail as
- * one uncolored token — memoized, so the first command rendered would stay
- * that way. Tokenizing a representative line here, with no limit, pays the
- * compiling before any caller sees the core. */
-export async function createShellCore(): Promise<HighlighterCore> {
-  const [{ createJavaScriptRegexEngine }, bash] = await Promise.all([
-    import("@shikijs/engine-javascript"),
-    import("@shikijs/langs/bash"),
-  ]);
-  const core = await createHighlighterCore({
-    langs: [bash],
-    themes: [cssVariablesTheme],
-    engine: createJavaScriptRegexEngine(),
-  });
-  core.codeToTokensBase(WARM_UP, {
-    lang: "bash",
-    theme: CSS_VARIABLES_THEME,
-    tokenizeTimeLimit: 0,
-  });
-  return core;
+ * A line that outlasts the limit comes back with its tail as one uncolored
+ * token, and callers memoize their tokens, so it stays that way. The limit is
+ * for lines like a minified bundle's, whose cost grows with their length. An
+ * ordinary line can only outlast it by compiling: the regex engine converts a
+ * grammar's patterns when tokenizing first reaches them, which for one line of
+ * HTML with a style and a script takes about a quarter of a second in Node on a
+ * server, and several times that on a phone. So ordinary lines have no limit.
+ * Warming each grammar ahead would do the same work whether or not the
+ * language is ever shown.
+ */
+function lineTimeLimit(code: string): number {
+  for (let from = 0; ;) {
+    const end = code.indexOf("\n", from);
+    if ((end < 0 ? code.length : end) - from > LONG_LINE) {
+      return LINE_TIME_LIMIT_MS;
+    }
+    if (end < 0) return 0;
+    from = end + 1;
+  }
 }
 
 function subscribe(listener: () => void) {
@@ -168,18 +141,19 @@ export function useHighlight():
   useEffect(start, []);
   const loaded = useSyncExternalStore(
     subscribe,
-    () => cores,
+    () => core,
     () => null,
   );
   return useMemo(() => {
-    if (loaded === null || (loaded.main === null && loaded.shell === null))
-      return null;
+    if (loaded === null) return null;
     return (code: string, lang: string) => {
-      const core = coreFor(loaded, lang);
-      if (core === null) return null;
+      if (!loaded.getLoadedLanguages().includes(lang)) return null;
       try {
-        return core.codeToTokens(code, { lang, theme: CSS_VARIABLES_THEME })
-          .tokens;
+        return loaded.codeToTokens(code, {
+          lang,
+          theme: CSS_VARIABLES_THEME,
+          tokenizeTimeLimit: lineTimeLimit(code),
+        }).tokens;
       } catch {
         return null;
       }
@@ -223,20 +197,24 @@ export class StreamingTokenizer {
     const rest = text.slice(this.prefix.length);
     const cut = rest.lastIndexOf("\n");
     if (cut >= 0) {
-      const closed = this.core.codeToTokensBase(rest.slice(0, cut), {
+      const lines = rest.slice(0, cut);
+      const closed = this.core.codeToTokensBase(lines, {
         lang: this.lang,
         theme: this.theme,
         grammarState: this.state,
+        tokenizeTimeLimit: lineTimeLimit(lines),
       });
       this.done.push(...closed);
       this.state = this.core.getLastGrammarState(closed);
       this.prefix = text.slice(0, this.prefix.length + cut + 1);
     }
     // The line still open re-tokenizes every time — it is one line.
-    const open = this.core.codeToTokensBase(text.slice(this.prefix.length), {
+    const last = text.slice(this.prefix.length);
+    const open = this.core.codeToTokensBase(last, {
       lang: this.lang,
       theme: this.theme,
       grammarState: this.state,
+      tokenizeTimeLimit: lineTimeLimit(last),
     });
     return [...this.done, ...open];
   }
@@ -257,16 +235,17 @@ export function useStreamingTokens(
   useEffect(start, []);
   const loaded = useSyncExternalStore(
     subscribe,
-    () => cores,
+    () => core,
     () => null,
   );
-  const core = loaded === null || lang === null ? null : coreFor(loaded, lang);
   const tokenizer = useMemo(
     () =>
-      core !== null && lang !== null
-        ? new StreamingTokenizer(core, lang, CSS_VARIABLES_THEME)
+      loaded !== null &&
+      lang !== null &&
+      loaded.getLoadedLanguages().includes(lang)
+        ? new StreamingTokenizer(loaded, lang, CSS_VARIABLES_THEME)
         : null,
-    [core, lang],
+    [loaded, lang],
   );
   return useMemo(() => {
     if (tokenizer === null) return null;

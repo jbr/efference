@@ -24,7 +24,6 @@
     "@github/relative-time-element": "^5.3.1",
     "@shikijs/engine-javascript": "^4.5.0",
     "@shikijs/langs": "^4.5.0",
-    "@shikijs/langs-precompiled": "^4.5.0",
     "@shikijs/themes": "^4.5.0",
     "@tanstack/react-router": "^1.171.0",
     "@tiptap/core": "^3.34.0",

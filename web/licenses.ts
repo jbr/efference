@@ -7,11 +7,10 @@
 // `renderedLength` above zero) is attributed to the nearest `package.json` above
 // it, and the package's LICENSE and NOTICE files are read from there. Shiki's
 // grammars and themes are each a module inside one package
-// (`@shikijs/langs-precompiled`, `@shikijs/langs`, `@shikijs/themes`), whose own
-// licence is Shiki's; each grammar and theme has an upstream licence of its own,
-// which `tm-grammars` and `tm-themes`, the collections Shiki publishes them
-// from, record in their NOTICE files. Those entries are selected by the module
-// names in the bundle.
+// (`@shikijs/langs`, `@shikijs/themes`), whose own licence is Shiki's; each
+// grammar and theme has an upstream licence of its own, which `tm-grammars` and
+// `tm-themes`, the collections Shiki publishes them from, record in their NOTICE
+// files. Those entries are selected by the module names in the bundle.
 //
 // `scripts/licenses.py` copies this file into the checked-in document, and its
 // `--check` mode fails when the copy and a fresh build differ.
@@ -37,7 +36,6 @@ const BANNER = "=".repeat(80);
 /** The packages Shiki publishes grammars and themes in, by the directory
  * their modules sit in, and the collection each is generated from. */
 const COLLECTIONS = [
-  { marker: "/@shikijs/langs-precompiled/dist/", kind: "grammar" },
   { marker: "/@shikijs/langs/dist/", kind: "grammar" },
   { marker: "/@shikijs/themes/dist/", kind: "theme" },
 ] as const;

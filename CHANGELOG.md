@@ -28,6 +28,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 - In the web client, signing in again after a device is revoked is no longer undone by another open tab, which erased the new sign-in and left the browser listed as two devices. The other tab continues with the new sign-in, unless it is already showing the sign-in page, in which case reload it.
 
+- Python, YAML, Markdown, TOML and CSS are colored correctly in the web client. Text inside Python quotes was colored as code, and what followed a triple-quoted string, a YAML block or a CSS `@media` rule was colored wrongly.
+
 - You can enable notifications from App settings on the home page, even with no sessions open.
 
 - Encrypted reasoning from Chat Completions providers (such as subq's `rt1.` traces) is shown as redacted thinking in the web client and the TUI, instead of as a block of base64 text, and is no longer streamed as thinking.
