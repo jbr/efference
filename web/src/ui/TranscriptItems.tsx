@@ -18,7 +18,7 @@ import {
   flatten,
   isThinking,
   type Level,
-  levelFor,
+  levelsFor,
   THINKING_FLOOR,
   wordCount,
 } from "./transcriptLevels.ts";
@@ -304,6 +304,7 @@ function CallItem({
 export function TranscriptItems({
   nodes,
   thinking,
+  following,
   gatedCall,
   followLink,
   renderLeaf,
@@ -312,6 +313,9 @@ export function TranscriptItems({
   nodes: TranscriptNode[];
   /** The density switch: whether thinking shows at all. */
   thinking: boolean;
+  /** Whether the reader is at the tail. While they are not, each item keeps
+   * the level it has. */
+  following: boolean;
   /** The workspace links the transcript follows; absent in embedded
    * specimens (docs/web-client.md). */
   followLink?: FollowLink;
@@ -327,10 +331,22 @@ export function TranscriptItems({
       ),
     [nodes, thinking],
   );
+  // The levels of the last render are what a departing reader's page holds.
+  // Adjusted during render, so a page with the wrong levels is never drawn.
+  const [shown, setShown] = useState(() => ({
+    items,
+    following,
+    levels: levelsFor(items, null),
+  }));
+  let levels = shown.levels;
+  if (shown.items !== items || shown.following !== following) {
+    levels = levelsFor(items, following ? null : shown.levels);
+    setShown({ items, following, levels });
+  }
   return (
     <>
-      {items.map((item, i) => {
-        const level = levelFor(item, items.length - 1 - i);
+      {items.map((item) => {
+        const level = levels.get(item.node.key)!;
         if (item.kind === "call") {
           return (
             <CallItem

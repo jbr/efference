@@ -9,7 +9,13 @@ import { Disclosure } from "./Disclosure.tsx";
 // never drop (docs/web-client.md).
 
 import { handoffPredecessor, senderName } from "../api/source.ts";
-import { memo, useEffect, useMemo, type ComponentProps } from "react";
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useSyncExternalStore,
+  type ComponentProps,
+} from "react";
 import type {
   AskView,
   Arrival,
@@ -34,6 +40,7 @@ import { cleanWorktreeOutput, setupNote } from "./worktree.ts";
 import { SentAttachments } from "./Attachments.tsx";
 import { SentDocument, type OpenReference } from "./SentDocument.tsx";
 import { CallBlock, LiveCallBlock, ResultBlock } from "./ToolBlocks.tsx";
+import { subscribeTail, tailFollowing } from "./followTail.ts";
 import { useFollowTail } from "./useFollowTail.ts";
 import { useViewSettings } from "./viewSettings.ts";
 import { LiveResult, TranscriptItems } from "./TranscriptItems.tsx";
@@ -769,6 +776,7 @@ export function TranscriptContent({
   ask,
   gatedCall,
   artifactEnabled = false,
+  following = true,
   workspace,
   onOpenReference,
   onGateSlot,
@@ -783,6 +791,9 @@ export function TranscriptContent({
   gatedCall: CallId | null;
   /** Only the committed session transcript resolves opted-in HTML fences. */
   artifactEnabled?: boolean;
+  /** Whether the reader is at the window's tail; an embedded specimen, which
+   * does not follow the window, leaves it out. */
+  following?: boolean;
   workspace?: string;
   onOpenReference?: OpenReference;
   onGateSlot: (element: HTMLDivElement | null) => void;
@@ -823,6 +834,7 @@ export function TranscriptContent({
       <TranscriptItems
         nodes={shown}
         thinking={thinking}
+        following={following}
         gatedCall={gatedCall}
         followLink={followLink}
         renderLeaf={(node) => (
@@ -863,7 +875,10 @@ export function TranscriptContent({
 }
 
 /** The session view follows the window tail; embedded specimens only render content (docs/web-client.md). */
-export function Transcript(props: ComponentProps<typeof TranscriptContent>) {
+export function Transcript(
+  props: Omit<ComponentProps<typeof TranscriptContent>, "following">,
+) {
   useFollowTail();
-  return <TranscriptContent {...props} />;
+  const following = useSyncExternalStore(subscribeTail, tailFollowing);
+  return <TranscriptContent {...props} following={following} />;
 }

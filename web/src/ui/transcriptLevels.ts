@@ -22,7 +22,7 @@ export const RECENT = 6;
 /** Items this far from the tail and beyond render brief. */
 export const ANCIENT = 20;
 /** Thinking at or under this many words is never folded — about 8 wrapped
- * lines, the median block (backlog/inbox/web-thinking-autocollapse.md), where a
+ * lines, the median block (docs/web-client.md, "Detail by recency"), where a
  * fold costs a click and saves nothing. Words rather than newlines (thinking
  * is a few long paragraphs) or characters (markdown syntax inflates them). */
 export const THINKING_FLOOR = 120;
@@ -71,4 +71,23 @@ export function mustShow(node: CallNode): boolean {
 export function levelFor(item: Item, fromEnd: number): Level {
   if (item.kind === "call" && mustShow(item.node)) return "full";
   return fromEnd < RECENT ? "full" : fromEnd < ANCIENT ? "trimmed" : "brief";
+}
+
+/** Each item's level, by node key. `held` is the levels on the page while the
+ * reader is away from the tail, and `null` while they follow it: an item in it
+ * keeps its level, so nothing folds or unfolds around what is being read. An
+ * item new to the page gets the level of its distance from the tail, and one
+ * that must show does at once. */
+export function levelsFor(
+  items: Item[],
+  held: ReadonlyMap<string, Level> | null,
+): ReadonlyMap<string, Level> {
+  return new Map(
+    items.map((item, i) => {
+      const { key } = item.node;
+      const mustBeWhole = item.kind === "call" && mustShow(item.node);
+      const kept = mustBeWhole ? undefined : held?.get(key);
+      return [key, kept ?? levelFor(item, items.length - 1 - i)];
+    }),
+  );
 }

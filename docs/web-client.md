@@ -845,7 +845,7 @@ page's length and DOM weight stay bounded as a session grows.
 - **Thinking**: trimmed is a three-line preview under the same fade; brief is a
   "Thought · N words" pill. Thinking of 120 words or fewer is never folded —
   the median block is about that size, and folding it costs a click and saves
-  nothing (backlog/inbox/web-thinking-autocollapse.md).
+  nothing.
 - **Always whole, at any distance**: user turns and assistant prose; a call
   still running or held at a triage; a failed call; a result withheld by a triage
   failure; a call the spotter gated or watched. Errors, gates, and refusals
@@ -854,9 +854,17 @@ page's length and DOM weight stay bounded as a session grows.
 Every fold opens to the whole on a tap, so this is folding by position rather
 than dropping: every entry still renders, as the positions require, and a gate
 decides a call, never a result, so no pending decision rests on a folded body.
-Levels are not yet anchored against the scroll: folding an item above the
-viewport while the reader is scrolled up moves the page — harmless while
-following the tail, and the open item in backlog/inbox/web-thinking-autocollapse.md.
+
+**Levels hold while the reader is away from the tail.** Folding an item above the
+viewport moves everything under it, which is not visible while the page is pinned to its
+end and moves the text being read otherwise. So while follow intent is off (*Transcript
+ergonomics*, below) an item on the page keeps its level (`levelsFor`), and all of them are
+assigned again by distance when the reader returns. An item that is new to the page while
+levels are held — one that arrives at the tail, or an earlier page — gets the level of its
+distance at that moment and then keeps it. A call whose level is held still renders whole at
+once when it must, and one that was running stays whole when its result lands. The cost is that a session that
+runs on under a reader keeps more items open until they return. `Transcript` supplies the
+follow intent; `TranscriptContent` alone, in the gallery, always assigns by distance.
 
 **A call's parts, top to bottom**: the intent as its title (upright serif,
 inline markdown), the signature under it at a smaller size, then what came
