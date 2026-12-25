@@ -58,7 +58,7 @@ impl Thinking {
         support: ThinkingSupport,
         thinking_off: bool,
     ) -> Self {
-        if tool_choice.kind == "auto" && !thinking_off && support.adaptive {
+        if *tool_choice == ToolChoice::Auto && !thinking_off && support.adaptive {
             THINKING_ADAPTIVE
         } else {
             support.off.wire()
@@ -174,42 +174,31 @@ pub fn check_effort_thinking(
     }
 }
 
-/// The `tool_choice` field. `auto()` lets the model decide whether to call a
-/// tool, and how many to call at once (docs/README.md); `force(name)` makes it
-/// call exactly that one, which only the spotter's `spot` does
+/// Whether the model chooses its tool calls or has to make one. `Auto` lets it decide
+/// whether to call a tool, and how many to call at once (docs/README.md); `Forced` makes it
+/// call exactly the named one, once, as the spotter's `spot` does
 /// (docs/permissions.md) — forcing moves the prefix relative to the shared
-/// envelope every other call type sends. A forced choice also sets
-/// `disable_parallel_tool_use`, because its answer is one verdict; `auto` omits
-/// the field.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ToolChoice {
-    #[serde(rename = "type")]
-    kind: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    name: Option<&'static str>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    disable_parallel_tool_use: bool,
+/// envelope the turns send. Each dialect's encoder writes its own spelling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolChoice {
+    Auto,
+    Forced(&'static str),
 }
 
 impl ToolChoice {
     pub fn auto() -> Self {
-        Self {
-            kind: "auto",
-            name: None,
-            disable_parallel_tool_use: false,
-        }
+        Self::Auto
+    }
+
+    pub fn force(name: &'static str) -> Self {
+        Self::Forced(name)
     }
 
     /// The forced tool's name, when this choice forces one.
     pub fn forced(&self) -> Option<&'static str> {
-        self.name
-    }
-
-    pub fn force(name: &'static str) -> Self {
-        Self {
-            kind: "tool",
-            name: Some(name),
-            disable_parallel_tool_use: true,
+        match self {
+            Self::Auto => None,
+            Self::Forced(name) => Some(name),
         }
     }
 }

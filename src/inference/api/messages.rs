@@ -55,3 +55,32 @@ pub(super) struct UsageWithCost {
     #[serde(flatten)]
     pub(super) cost: UsageCost,
 }
+
+/// `tool_choice` in the Messages spelling. A forced choice also sets
+/// `disable_parallel_tool_use`, because its answer is one verdict; `auto` omits the field.
+#[derive(Serialize)]
+pub(super) struct WireToolChoice {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'static str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    disable_parallel_tool_use: bool,
+}
+
+impl From<ToolChoice> for WireToolChoice {
+    fn from(choice: ToolChoice) -> Self {
+        match choice {
+            ToolChoice::Auto => Self {
+                kind: "auto",
+                name: None,
+                disable_parallel_tool_use: false,
+            },
+            ToolChoice::Forced(name) => Self {
+                kind: "tool",
+                name: Some(name),
+                disable_parallel_tool_use: true,
+            },
+        }
+    }
+}

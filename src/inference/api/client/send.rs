@@ -262,7 +262,7 @@ impl Client {
             max_tokens,
             system: &self.system,
             tools,
-            tool_choice,
+            tool_choice: tool_choice.into(),
             thinking: self.with_block_binding(thinking, &tool_choice),
             reasoning: self.reasoning_off(thinking),
             output_config: effort.map(|effort| OutputConfig { effort }),

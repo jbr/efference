@@ -17,7 +17,7 @@ fn envelope<'a>(messages: &'a [ApiMessage], tools: &'a [Value]) -> Request<'a> {
         max_tokens: 1,
         system: "",
         tools,
-        tool_choice: ToolChoice::auto(),
+        tool_choice: ToolChoice::auto().into(),
         thinking: Thinking::Omit,
         reasoning: None,
         output_config: None,
@@ -264,6 +264,22 @@ fn request_envelope_omits_unset_fields_entirely() {
     let expected = concat!(
         r#"{"model":"m","max_tokens":1,"tools":[],"#,
         r#""tool_choice":{"type":"auto"},"#,
+        r#""messages":[],"stream":true}"#,
+    );
+    assert_eq!(serde_json::to_string(&request).unwrap(), expected);
+}
+
+/// The forced half of `tool_choice`, which only the spotter and the triage's own model
+/// send: the tool's name, and one call at most, since the answer is one verdict.
+#[test]
+fn a_forced_choice_matches_expected_wire_bytes() {
+    let request = Request {
+        tool_choice: ToolChoice::force("spot").into(),
+        ..envelope(&[], &[])
+    };
+    let expected = concat!(
+        r#"{"model":"m","max_tokens":1,"tools":[],"#,
+        r#""tool_choice":{"type":"tool","name":"spot","disable_parallel_tool_use":true},"#,
         r#""messages":[],"stream":true}"#,
     );
     assert_eq!(serde_json::to_string(&request).unwrap(), expected);

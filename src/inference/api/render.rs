@@ -39,7 +39,7 @@ fn offline_request<'a>(
         max_tokens: MAX_TOKENS,
         system,
         tools,
-        tool_choice,
+        tool_choice: tool_choice.into(),
         // The dev views render the shape a turn sends offline. The model's thinking
         // support and the session's effort come from the boot-time metadata lookup,
         // which these helpers do not make, so thinking renders as a source that

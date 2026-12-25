@@ -103,9 +103,9 @@ struct Request<'a> {
     /// byte-stable — `Bash::definition()` builds them from a [`Value`], whose
     /// keys serialize sorted, so it is.
     tools: &'a [Value],
-    tool_choice: ToolChoice,
+    tool_choice: messages::WireToolChoice,
     /// Extended thinking (docs/transport.md). Chosen by [`Thinking::for_request`]
-    /// from `tool_choice` and the model's metadata ([`ThinkingSupport`]); the
+    /// from the [`ToolChoice`] and the model's metadata ([`ThinkingSupport`]); the
     /// model-dependent spellings of off are why this is not a `bool`. Set once per
     /// call-type and never flipped turn-to-turn, so it stays out of the cached
     /// prefix's way.
