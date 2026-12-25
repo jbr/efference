@@ -1,6 +1,7 @@
 //! Round-trips against the model with bounded in-fork retries (docs/triage.md).
 
 use super::*;
+use crate::inference::api::ToolDefinition;
 
 use std::pin::Pin;
 use std::time::Duration;
@@ -137,7 +138,7 @@ pub(super) struct TriageRecord {
 /// are passed together through the retries and the keepalive's stored copy.
 pub(super) struct Envelope<'a> {
     pub(super) client: Client,
-    pub(super) tools: &'a [Value],
+    pub(super) tools: &'a [ToolDefinition],
     pub(super) choice: ToolChoice,
 }
 

@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
+use crate::inference::api::ToolDefinition;
 use crate::record::log::RawResult;
 use crate::record::names::tools::BASH;
 use crate::tools::Interrupt;
@@ -149,14 +150,14 @@ pub fn is_foreground_call(call: &crate::record::log::ToolCall) -> bool {
 }
 
 impl Bash {
-    /// The Anthropic `tools[]` entry — name, description, JSON-Schema input.
-    /// Built from a [`serde_json::Value`] so its keys serialize in sorted order
-    /// (cache determinism, docs/log-and-projection.md) when this lands in the request next slice.
-    pub fn definition() -> Value {
-        json!({
-            "name": BASH,
-            "description": DESCRIPTION,
-            "input_schema": {
+    /// The tool as it is advertised: its name, description and input schema. The schema
+    /// is a [`serde_json::Value`], so its keys serialize in sorted order (cache
+    /// determinism, docs/log-and-projection.md).
+    pub fn definition() -> ToolDefinition {
+        ToolDefinition::new(
+            BASH,
+            DESCRIPTION,
+            json!({
                 "type": "object",
                 "properties": {
                     "command": {
@@ -173,8 +174,8 @@ impl Bash {
                     }
                 },
                 "required": ["command"]
-            }
-        })
+            }),
+        )
     }
 
     /// Run one command. Resolves to [`Outcome::Done`] on every path but one: a

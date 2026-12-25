@@ -14,6 +14,7 @@
 //! clause must resolve as "now is when" rather than contradict the ask.
 
 use super::*;
+use crate::inference::api::ToolDefinition;
 
 /// The `inbox` triage schema field (seq-keyed pin/dismiss) — shared by `retain` and
 /// the standalone `triage` tool.
@@ -79,11 +80,11 @@ pub(super) fn surfaced_schema_field() -> Value {
 /// what makes the verdicts attributable.
 /// Neither is `required`: the schema can't know the triage size, so the triage's tail
 /// instruction ([`retain_instruction`]) names the shape.
-pub fn retain_tool() -> Value {
-    json!({
-        "name": RETAIN,
-        "description": "Choose what of the tool output to keep on the record going forward. The output is line-numbered. Whatever you drop is gone from the working context, so keep anything that might matter — but stay lean. Do not call this tool unless asked to do so by the harness.",
-        "input_schema": {
+pub fn retain_tool() -> ToolDefinition {
+    ToolDefinition::new(
+        RETAIN,
+        "Choose what of the tool output to keep on the record going forward. The output is line-numbered. Whatever you drop is gone from the working context, so keep anything that might matter — but stay lean. Do not call this tool unless asked to do so by the harness.",
+        json!({
             "type": "object",
             "properties": {
                 "keep": {
@@ -128,23 +129,23 @@ pub fn retain_tool() -> Value {
                 "background": background_schema_field(),
                 "surfaced": surfaced_schema_field()
             }
-        }
-    })
+        }),
+    )
 }
 
 /// The standalone idle triage's tool (docs/process-monitor.md, docs/inbox.md):
 /// inbox/background dispositions only, no `keep` (there's no tool output). Static —
 /// see the module doc.
-pub fn triage_tool() -> Value {
-    json!({
-        "name": TRIAGE,
-        "description": "Triage your pending notifications and running background processes. Pin what needs to enter your working context and be acted on now; dismiss noise; leave anything you're deferring unlisted (pinning nothing returns you to idle, unchanged). Do not call this tool unless asked to do so by the harness.",
-        "input_schema": {
+pub fn triage_tool() -> ToolDefinition {
+    ToolDefinition::new(
+        TRIAGE,
+        "Triage your pending notifications and running background processes. Pin what needs to enter your working context and be acted on now; dismiss noise; leave anything you're deferring unlisted (pinning nothing returns you to idle, unchanged). Do not call this tool unless asked to do so by the harness.",
+        json!({
             "type": "object",
             "properties": {
                 "inbox": inbox_schema_field(),
                 "background": background_schema_field()
             }
-        }
-    })
+        }),
+    )
 }

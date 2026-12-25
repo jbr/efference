@@ -6,7 +6,9 @@ use super::runtime::{started, workdir};
 use super::*;
 use crate::curation::triage::Triager;
 use crate::host::runtime::SessionRuntime;
-use crate::inference::api::{Client, Endpoint, PromptCachePolicy, RequestUsage, SentRequest};
+use crate::inference::api::{
+    Client, Endpoint, PromptCachePolicy, RequestUsage, SentRequest, ToolDefinition,
+};
 use crate::inference::testing::upstream::{Canned, Request, ScriptedUpstream, end_turn, tool_call};
 use crate::record::log::{Provider, Summary, Timestamp};
 use crate::record::project::WireTurn;
@@ -33,8 +35,8 @@ fn stored(turns: Vec<WireTurn>) -> SentRequest {
     SentRequest::new(
         turns,
         vec![
-            serde_json::json!({"name": "retain"}),
-            serde_json::json!({"name": "triage"}),
+            ToolDefinition::new("retain", "", serde_json::json!({})),
+            ToolDefinition::new("triage", "", serde_json::json!({})),
         ],
         ToolChoice::force("retain"),
     )

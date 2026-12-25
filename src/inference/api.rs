@@ -100,9 +100,9 @@ struct Request<'a> {
     system: &'a str,
     /// Tool definitions. Always sent, so the request never toggles the
     /// tools-cache tier (docs/log-and-projection.md). Their *content* must be
-    /// byte-stable — `Bash::definition()` builds them from a [`Value`], whose
-    /// keys serialize sorted, so it is.
-    tools: &'a [Value],
+    /// byte-stable: a schema is a [`Value`], whose keys serialize sorted, and the
+    /// entry's own keys are pinned.
+    tools: Vec<messages::WireTool<'a>>,
     tool_choice: messages::WireToolChoice,
     /// Extended thinking (docs/transport.md). Chosen by [`Thinking::for_request`]
     /// from the [`ToolChoice`] and the model's metadata ([`ThinkingSupport`]); the
@@ -663,6 +663,7 @@ mod stages;
 #[cfg(test)]
 mod testing;
 mod thinking;
+mod tool_definition;
 
 pub use auth_value::{
     AuthHeaders, AuthValue, NeedsLogin, Refusal, Reload, ReloadCause, ReloadError, Reloaded,
@@ -705,6 +706,7 @@ pub use reservation::{
 pub use responses::encode_responses;
 pub use stages::{StageRecorder, StageSink};
 pub use thinking::{ThinkingOff, ThinkingSupport, ToolChoice, check_effort_thinking};
+pub use tool_definition::{ToolDefinition, UnreadableTool};
 
 use assembler::Assembler;
 use thinking::{OutputConfig, Thinking};

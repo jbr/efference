@@ -15,8 +15,8 @@
 //!
 //! Cache discipline (docs/log-and-projection.md): the tool table is a
 //! **snapshot at mount** — discovered once, sorted by tool name (a server may
-//! reorder its list between sessions), folded through the same
-//! `anthropic_def` normalization as the embedded servers, and frozen for the
+//! reorder its list between sessions), converted to a
+//! [`ToolDefinition`] like an embedded server's, and frozen for the
 //! session. A server that changes its tools mid-session does not reach the
 //! wire; re-mount (a config change) is the boundary where a changed table may
 //! land.
@@ -45,16 +45,16 @@ use mcplease::client::{ClientProtocol, Negotiated, Negotiation, Reaction, Step};
 use mcplease::types::{
     BlobResourceContents, CallToolResult, ContentBlock, Implementation, InputRequiredResult,
     JsonRpcError, JsonRpcMessage, JsonRpcRequest, ListToolsResult, ResourceContents,
-    Tool as ToolDefinition, ToolCallOutcome,
+    Tool as McpTool, ToolCallOutcome,
 };
 use serde_json::Value;
 use tokio::sync::Mutex;
 
 use crate::config::McpTransport;
+use crate::inference::api::ToolDefinition;
 use crate::record::log::{Notification, RawResult, ToolCall};
 use crate::record::names::tools::NAMESPACE_SEPARATOR;
 use crate::tools::Interrupt;
-use crate::tools::anthropic_def;
 use crate::tools::bash::Outcome;
 
 pub mod auth;
@@ -122,13 +122,13 @@ pub struct ConnectedProvider {
     name: String,
     /// The server's tool table as discovered, with each `name` rewritten to its
     /// namespaced form — aligned with `definitions`. Held whole rather than as a
-    /// name list because `anthropic_def` keeps only what the Anthropic tool shape
-    /// has a slot for; the server's own `annotations` and `title` are dropped
+    /// name list because a [`ToolDefinition`] has only what a request
+    /// has a field for; the server's own `annotations` and `title` are dropped
     /// there and read here instead (`crate::tools::ToolBrief`,
     /// docs/permissions.md).
-    tools: Vec<ToolDefinition>,
-    /// Anthropic `tools[]` entries — namespaced, normalized, frozen at mount.
-    definitions: Vec<Value>,
+    tools: Vec<McpTool>,
+    /// The `tools[]` entries — namespaced, normalized, frozen at mount.
+    definitions: Vec<ToolDefinition>,
     /// The live connection. An async-aware mutex (not `RefCell`) because a
     /// `tools/call` holds it across awaits; the loop is single-threaded, so
     /// there is no contention to speak of.
@@ -203,7 +203,7 @@ impl ConnectedProvider {
         // Namespace in place, once: the snapshot and the wire definitions are then
         // two views of the same entries, and `handles` / `brief` / `tools[]` can
         // never disagree about a name.
-        let mut tools: Vec<ToolDefinition> = tools
+        let mut tools: Vec<McpTool> = tools
             .into_iter()
             .map(|mut tool| {
                 tool.name = format!("{name}{NAMESPACE_SEPARATOR}{}", tool.name);
@@ -215,7 +215,7 @@ impl ConnectedProvider {
         if offers_resources {
             tools.push(resources::definition(name));
         }
-        let definitions = tools.iter().map(anthropic_def).collect();
+        let definitions = tools.iter().map(ToolDefinition::from).collect();
 
         Ok(Self {
             name: name.to_string(),
@@ -230,7 +230,7 @@ impl ConnectedProvider {
     }
 
     /// This provider's wire tool definitions (`tools[]` entries).
-    pub fn definitions(&self) -> Vec<Value> {
+    pub fn definitions(&self) -> Vec<ToolDefinition> {
         self.definitions.clone()
     }
 
@@ -556,7 +556,7 @@ impl Session {
     }
 
     /// Drain the server's full `tools/list`, following pagination cursors.
-    async fn list_tools(&mut self) -> anyhow::Result<Vec<ToolDefinition>> {
+    async fn list_tools(&mut self) -> anyhow::Result<Vec<McpTool>> {
         let mut tools = Vec::new();
         let mut cursor: Option<String> = None;
         loop {

@@ -293,7 +293,11 @@ async fn codex_primer_replays_the_turn_envelope_capped() {
     )
     .with_prompt_cache(PromptCachePolicy::Implicit);
     let turns = vec![crate::record::project::WireTurn::text("hello")];
-    let tools = vec![serde_json::json!({"type": "function", "name": "x"})];
+    let tools = vec![ToolDefinition {
+        name: "x".into(),
+        description: None,
+        input_schema: Value::Null,
+    }];
     client
         .complete(&turns, &tools, ToolChoice::auto(), |_| {})
         .await

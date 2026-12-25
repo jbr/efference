@@ -84,3 +84,25 @@ impl From<ToolChoice> for WireToolChoice {
         }
     }
 }
+
+/// One `tools[]` entry in the Messages spelling. The fields are declared in the sorted
+/// order the array has always been sent in; it is part of the cached prefix
+/// (docs/log-and-projection.md).
+#[derive(Serialize)]
+pub(super) struct WireTool<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<&'a str>,
+    input_schema: &'a Value,
+    name: &'a str,
+}
+
+pub(super) fn tool_definitions(tools: &[ToolDefinition]) -> Vec<WireTool<'_>> {
+    tools
+        .iter()
+        .map(|tool| WireTool {
+            description: tool.description.as_deref(),
+            input_schema: &tool.input_schema,
+            name: &tool.name,
+        })
+        .collect()
+}

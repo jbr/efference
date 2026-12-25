@@ -2,6 +2,7 @@
 //! figures they add up to.
 
 use super::*;
+use efference::inference::api::ToolDefinition;
 use efference::record::log::LogEntry;
 
 /// What is replayed: the recorded session's entries, the triages chosen from them, and how
@@ -42,7 +43,7 @@ pub(super) struct Sweep<'a> {
     replay: Replay<'a>,
     triage: &'a Triager,
     client: &'a Client,
-    tools: &'a [serde_json::Value],
+    tools: &'a [ToolDefinition],
     sink: Option<std::io::BufWriter<std::fs::File>>,
     tally: Tally,
     compared: Vec<Compared>,
@@ -53,7 +54,7 @@ impl<'a> Sweep<'a> {
         replay: Replay<'a>,
         triage: &'a Triager,
         client: &'a Client,
-        tools: &'a [serde_json::Value],
+        tools: &'a [ToolDefinition],
         sink: Option<std::io::BufWriter<std::fs::File>>,
     ) -> Self {
         Self {

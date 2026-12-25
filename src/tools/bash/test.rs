@@ -315,10 +315,7 @@ fn definition_matches_expected_wire_bytes() {
         r#""command":{"description":"The bash command to run.","type":"string"}"#,
         r#"},"required":["command"],"type":"object"},"name":"bash"}"#,
     );
-    assert_eq!(
-        serde_json::to_string(&Bash::definition()).unwrap(),
-        expected
-    );
+    assert_eq!(Bash::definition().recorded().to_string(), expected);
 }
 
 /// A `Bash` whose deadline fires almost immediately, for the timer tests.

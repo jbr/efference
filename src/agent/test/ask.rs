@@ -516,15 +516,15 @@ fn ask_is_advertised_with_a_required_question() {
     let defs = tool_definitions(&toolbox);
     let ask = defs
         .iter()
-        .find(|d| d["name"] == crate::record::names::tools::ASK)
+        .find(|d| d.name == crate::record::names::tools::ASK)
         .expect("advertised");
     assert_eq!(
-        ask["input_schema"]["required"],
+        ask.input_schema["required"],
         serde_json::json!(["question"])
     );
     assert!(
-        ask["description"]
-            .as_str()
+        ask.description
+            .as_deref()
             .unwrap()
             .contains("one at a time"),
         "the parallel behaviour is stated to the model"

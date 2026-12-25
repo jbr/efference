@@ -9174,7 +9174,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The `tools[]` the session advertises, as sent: appended at boot, and at a resume\nwhen it differs from the last one recorded (docs/resumption.md). The array is\nkept as `Value`s, whose object keys serialize sorted, so equal tool sets are\nequal values. Offline readers (`dev wire`, the triage replay) rebuild the request\nfrom it instead of from current code.",
+          "description": "The `tools[]` the session advertises, in the Messages spelling whichever dialect\nthe session sends: appended at boot, and at a resume\nwhen it differs from the last one recorded (docs/resumption.md). The array is\nkept as `Value`s, whose object keys serialize sorted, so equal tool sets are\nequal values. Offline readers (`dev wire`, the triage replay) rebuild the request\nfrom it instead of from current code.",
           "properties": {
             "Tools": {
               "properties": {

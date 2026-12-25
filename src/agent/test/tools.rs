@@ -15,7 +15,7 @@ fn tool_catalog_covers_every_advertised_name() {
     let toolbox = Toolbox::bash_only();
     let advertised: std::collections::HashSet<String> = tool_definitions(&toolbox)
         .iter()
-        .filter_map(|d| d.get("name")?.as_str().map(str::to_string))
+        .map(|d| d.name.clone())
         .collect();
     let catalog = tool_catalog(&toolbox);
     let cataloged: std::collections::HashSet<String> = catalog.keys().cloned().collect();
@@ -33,7 +33,7 @@ fn the_triage_tools_are_the_first_two_advertised() {
     let toolbox = Toolbox::bash_only();
     let names: Vec<String> = tool_definitions(&toolbox)
         .iter()
-        .filter_map(|d| d.get("name")?.as_str().map(str::to_string))
+        .map(|d| d.name.clone())
         .collect();
     assert_eq!(
         names.iter().map(String::as_str).collect::<Vec<_>>(),
@@ -73,12 +73,8 @@ fn only_the_toolbox_half_of_the_catalog_carries_injected_intent() {
     for name in [
         CONSOLIDATE,
         CHECK_INBOX,
-        crate::curation::triage::retain_tool()["name"]
-            .as_str()
-            .unwrap(),
-        crate::curation::triage::triage_tool()["name"]
-            .as_str()
-            .unwrap(),
+        crate::curation::triage::retain_tool().name.as_str(),
+        crate::curation::triage::triage_tool().name.as_str(),
     ] {
         let entry = &catalog[name];
         assert!(
@@ -373,7 +369,7 @@ pub(super) fn callable_names_are_the_advertised_ones_minus_the_triage_tools() {
     }
     for triage in tool_definitions(&toolbox)
         .iter()
-        .filter_map(|d| d.get("name")?.as_str())
+        .map(|d| d.name.as_str())
         .filter(|n| is_triage_tool(n))
     {
         assert!(

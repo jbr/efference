@@ -3,7 +3,7 @@
 //! stops calling tools.
 
 use super::*;
-use crate::inference::api::Completion;
+use crate::inference::api::{Completion, ToolDefinition};
 use crate::record::recovery;
 use crate::session::resume_hold::HoldWait;
 
@@ -31,7 +31,7 @@ pub(super) struct AgentLoop<'a, F, S> {
     /// tools (docs/process-monitor.md)) handled structurally in the loop, not by a
     /// `Provider`. The defs are constant `json!`, so `tools[]` stays byte-stable across
     /// requests (docs/log-and-projection.md).
-    tools: Vec<Value>,
+    tools: Vec<ToolDefinition>,
     /// The title ask's owned request surface, built once; each title check hands its
     /// detached task a clone (docs/session-title.md).
     title_ask: TitleAsk,

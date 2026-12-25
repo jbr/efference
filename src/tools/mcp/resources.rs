@@ -11,8 +11,8 @@ use std::future::Future;
 use mcplease::client::Paginated;
 use mcplease::types::{
     CallToolResult, ContentBlock, JsonRpcError, ListResourceTemplatesResult, ListResourcesResult,
-    Outcome, ReadResourceResult, Resource, ResourceTemplate, Tool as ToolDefinition,
-    ToolAnnotations, error_codes,
+    Outcome, ReadResourceResult, Resource, ResourceTemplate, Tool as McpTool, ToolAnnotations,
+    error_codes,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -30,8 +30,8 @@ pub(super) fn wire_name(server: &str) -> String {
 }
 
 /// The tool definition mounted for a server that negotiated the `resources` capability.
-pub(super) fn definition(server: &str) -> ToolDefinition {
-    let mut tool = ToolDefinition::new(
+pub(super) fn definition(server: &str) -> McpTool {
+    let mut tool = McpTool::new(
         wire_name(server),
         json!({
             "type": "object",

@@ -6,16 +6,17 @@
 
 use std::sync::LazyLock;
 
-use serde_json::{Value, json};
+use serde_json::json;
 
+use crate::inference::api::ToolDefinition;
 use crate::record::names::tools::{
     ASK, CHECK_INBOX, KILL_PROCESS, LIST_PROCESSES, READ_PROCESS, WAIT, WATCH_PROCESS,
 };
-use crate::tools::{ToolBrief, anthropic_def};
-use mcplease::types::{Tool as ToolDefinition, ToolAnnotations};
+use crate::tools::ToolBrief;
+use mcplease::types::{Tool as McpTool, ToolAnnotations};
 
 /// The mounted-table entries for the process-monitor/inbox tools — the same
-/// [`ToolDefinition`] shape a provider's mount snapshots, so the spotter's brief
+/// [`McpTool`] shape a provider's mount snapshots, so the spotter's brief
 /// (docs/permissions.md) can read them like any other tool's. The loop dispatches
 /// this family structurally, outside the `Toolbox`, so without this a brief lookup
 /// would judge these as a bare name plus an opaque JSON input.
@@ -25,13 +26,13 @@ use mcplease::types::{Tool as ToolDefinition, ToolAnnotations};
 /// (closed-world), and `kill_process` is the one
 /// destructive member (SIGKILL, idempotent — a second kill of a dead process
 /// changes nothing further).
-static SCHEMAS: LazyLock<Vec<ToolDefinition>> = LazyLock::new(|| {
+static SCHEMAS: LazyLock<Vec<McpTool>> = LazyLock::new(|| {
     let read_only = ToolAnnotations {
         read_only_hint: Some(true),
         open_world_hint: Some(false),
         ..Default::default()
     };
-    let mut list = ToolDefinition::new(
+    let mut list = McpTool::new(
         LIST_PROCESSES,
         json!({ "type": "object", "properties": {} }),
     );
@@ -43,7 +44,7 @@ static SCHEMAS: LazyLock<Vec<ToolDefinition>> = LazyLock::new(|| {
     );
     list.annotations = Some(read_only.clone());
 
-    let mut read = ToolDefinition::new(
+    let mut read = McpTool::new(
         READ_PROCESS,
         json!({
             "type": "object",
@@ -69,7 +70,7 @@ static SCHEMAS: LazyLock<Vec<ToolDefinition>> = LazyLock::new(|| {
     );
     read.annotations = Some(read_only.clone());
 
-    let mut kill = ToolDefinition::new(
+    let mut kill = McpTool::new(
         KILL_PROCESS,
         json!({
             "type": "object",
@@ -92,7 +93,7 @@ static SCHEMAS: LazyLock<Vec<ToolDefinition>> = LazyLock::new(|| {
         ..Default::default()
     });
 
-    let mut watch = ToolDefinition::new(
+    let mut watch = McpTool::new(
         WATCH_PROCESS,
         json!({
             "type": "object",
@@ -122,7 +123,7 @@ static SCHEMAS: LazyLock<Vec<ToolDefinition>> = LazyLock::new(|| {
         ..Default::default()
     });
 
-    let mut inbox = ToolDefinition::new(CHECK_INBOX, json!({ "type": "object", "properties": {} }));
+    let mut inbox = McpTool::new(CHECK_INBOX, json!({ "type": "object", "properties": {} }));
     inbox.description = Some(
         "Show your pending notifications now — background-process exits, operator nudges, \
          messages from other agents — so you can triage them on demand instead of waiting \
@@ -131,7 +132,7 @@ static SCHEMAS: LazyLock<Vec<ToolDefinition>> = LazyLock::new(|| {
     );
     inbox.annotations = Some(read_only.clone());
 
-    let mut wait = ToolDefinition::new(WAIT, json!({ "type": "object", "properties": {} }));
+    let mut wait = McpTool::new(WAIT, json!({ "type": "object", "properties": {} }));
     wait.description = Some(
         "Wait for the next inbox notification, then return the pending notifications. Refuses if no \
          running background process or pending notification can wake you."
@@ -139,7 +140,7 @@ static SCHEMAS: LazyLock<Vec<ToolDefinition>> = LazyLock::new(|| {
     );
     wait.annotations = Some(read_only);
 
-    let mut ask = ToolDefinition::new(
+    let mut ask = McpTool::new(
         ASK,
         json!({
             "type": "object",
@@ -175,17 +176,17 @@ static SCHEMAS: LazyLock<Vec<ToolDefinition>> = LazyLock::new(|| {
 /// act on daemon state (the registry, the inbox), not the world, so the agent loop
 /// dispatches them structurally — but their results triage through the universal
 /// fork like any tool (no bypass). Derived from the same [`SCHEMAS`] the brief
-/// reads, through the same `anthropic_def` a provider's wire entries go through
+/// reads, through the same conversion a provider's wire entries go through
 /// (sorted keys, annotations dropped — the wire has no slot for them), so
 /// `tools[]` stays byte-stable for the session (docs/log-and-projection.md).
-pub fn tool_definitions() -> Vec<Value> {
-    SCHEMAS.iter().map(anthropic_def).collect()
+pub fn tool_definitions() -> Vec<ToolDefinition> {
+    SCHEMAS.iter().map(ToolDefinition::from).collect()
 }
 
 /// The spotter's brief for a process-monitor/inbox tool (docs/permissions.md); `None`
 /// outside the family. `server: None` — these are the harness's own.
 pub fn brief(name: &str) -> Option<ToolBrief<'static>> {
-    let schemas: &'static Vec<ToolDefinition> = &SCHEMAS;
+    let schemas: &'static Vec<McpTool> = &SCHEMAS;
     schemas
         .iter()
         .find(|s| s.name == name)

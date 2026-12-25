@@ -267,7 +267,7 @@ fn every_process_monitor_tool_has_a_brief_with_honest_annotations() {
     assert!(brief("bash").is_none());
 }
 
-/// The wire entries stay in the provider shape — name/description/input_schema only,
+/// The entries have name/description/input_schema only,
 /// sorted keys; annotations have no wire slot and must not leak into `tools[]`
 /// (docs/log-and-projection.md byte stability).
 ///
@@ -280,7 +280,7 @@ fn every_process_monitor_tool_has_a_brief_with_honest_annotations() {
 #[test]
 fn wire_definitions_carry_no_annotations() {
     let defs = tool_definitions();
-    let names: Vec<&str> = defs.iter().map(|d| d["name"].as_str().unwrap()).collect();
+    let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
     assert_eq!(
         names,
         vec![
@@ -294,6 +294,7 @@ fn wire_definitions_carry_no_annotations() {
         ]
     );
     for def in &defs {
+        let def = def.recorded();
         let keys: Vec<&str> = def
             .as_object()
             .unwrap()

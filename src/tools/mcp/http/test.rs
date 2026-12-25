@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mcplease::types::{
-    CallToolResult, JsonRpcError, JsonRpcMessage, JsonRpcResponse, Tool as ToolDefinition,
+    CallToolResult, JsonRpcError, JsonRpcMessage, JsonRpcResponse, Tool as McpTool,
 };
 use serde_json::{Value, json};
 use trillium::Conn as ServerConn;
@@ -141,7 +141,7 @@ impl Parties {
                 "resultType": "complete",
             }),
             "tools/list" => json!({
-                "tools": [ToolDefinition::new("echo", json!({ "type": "object" }))],
+                "tools": [McpTool::new("echo", json!({ "type": "object" }))],
             }),
             "tools/call" => serde_json::to_value(CallToolResult::text("echoed")).unwrap(),
             other => {

@@ -82,9 +82,12 @@ async fn a_bound_session_mounts_the_tools_and_answers_without_a_server() {
         .filter(|name| name.starts_with("lsp__"))
         .collect();
     assert_eq!(mounted, wire_names().collect::<Vec<_>>());
-    let once = serde_json::to_string(&toolbox.definitions()).unwrap();
-    let twice = serde_json::to_string(&toolbox.definitions()).unwrap();
-    assert_eq!(once, twice);
+    let bytes = || {
+        let definitions = toolbox.definitions();
+        let recorded: Vec<Value> = definitions.iter().map(ToolDefinition::recorded).collect();
+        serde_json::to_string(&recorded).unwrap()
+    };
+    assert_eq!(bytes(), bytes());
     let entry = toolbox.tool_entry("lsp__definition").expect("mounted");
     assert_eq!(entry.name, "lsp__definition");
     assert!(entry.input_schema["properties"]["intent"].is_object());

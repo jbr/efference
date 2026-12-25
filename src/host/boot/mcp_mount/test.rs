@@ -145,7 +145,7 @@ async fn a_stdio_server_mounts_when_the_secret_store_fails_every_operation() {
         toolbox
             .definitions()
             .iter()
-            .any(|d| d["name"] == "local__ping")
+            .any(|d| d.name == "local__ping")
     );
     assert_eq!(unusable.loads.load(std::sync::atomic::Ordering::SeqCst), 0);
 

@@ -10,6 +10,7 @@
 //! array, in advertised order: the array is the lines joined with commas inside brackets.
 
 use super::super::*;
+use crate::inference::api::ToolDefinition;
 use mcplease::traits::AsToolsList;
 use serde_json::Value;
 use std::path::Path;
@@ -63,7 +64,11 @@ fn the_in_session_tools_array_is_pinned() {
     toolbox.mount_sessions(Control::in_session(&host, "caller".into()));
     pinned(
         "in_session_wire.jsonl",
-        &Value::Array(toolbox.definitions()),
+        &toolbox
+            .definitions()
+            .iter()
+            .map(ToolDefinition::recorded)
+            .collect(),
     );
 }
 

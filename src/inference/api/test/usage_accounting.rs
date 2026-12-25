@@ -19,11 +19,11 @@ async fn low_reported_usage_does_not_reject_a_successful_response() {
         "m",
         "system prompt ".repeat(4_000),
     );
-    let tools = [serde_json::json!({
-        "name": "receipt",
-        "description": "tool description ".repeat(6_000),
-        "input_schema": {"type": "object", "properties": {}}
-    })];
+    let tools = [ToolDefinition::new(
+        "receipt",
+        "tool description ".repeat(6_000),
+        serde_json::json!({"type": "object", "properties": {}}),
+    )];
 
     let completion = client
         .complete(&[], &tools, ToolChoice::auto(), |_| {})

@@ -40,7 +40,7 @@ pub use circumstances::Circumstances;
 pub use mount::MountedSpotter;
 
 use crate::config::Config;
-use crate::inference::api::{AuthValue, Client, Endpoint, RequestUsage};
+use crate::inference::api::{AuthValue, Client, Endpoint, RequestUsage, ToolDefinition};
 use crate::record::log::{Axes, Origin, Stance, ToolCall};
 use crate::record::names::tools::{BASH, INTENT, display_name};
 use crate::record::project::{UserPart, WireTurn};
@@ -664,11 +664,11 @@ pub fn preview_request(
 /// `clear_always` is the promotion safe-vote, meaningful only when a probe rode the call
 /// (docs/permissions.md); the enum is fixed (never varied per call) so the tool
 /// schema stays byte-stable and the spotter's cache holds.
-fn spot_tool() -> Value {
-    json!({
-        "name": SPOT,
-        "description": "Record your read of the proposed move: a stance and a one-line reason.",
-        "input_schema": {
+fn spot_tool() -> ToolDefinition {
+    ToolDefinition::new(
+        SPOT,
+        "Record your read of the proposed move: a stance and a one-line reason.",
+        json!({
             "type": "object",
             "properties": {
                 "stance": {
@@ -682,8 +682,8 @@ fn spot_tool() -> Value {
                 }
             },
             "required": ["stance", "reason"]
-        }
-    })
+        }),
+    )
 }
 
 /// The `spot` tool input as the model returns it. `stance` is read as a string and

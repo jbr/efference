@@ -54,7 +54,7 @@ impl Client {
     pub async fn complete(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: ToolChoice,
         mut on_delta: impl FnMut(Streamed),
     ) -> Result<Completion, Error> {
@@ -108,7 +108,7 @@ impl Client {
     async fn send_unforced(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         forced: &str,
         on_delta: impl FnMut(Streamed),
     ) -> Result<Completion, Error> {
@@ -137,7 +137,7 @@ impl Client {
     pub(crate) fn sent_form(
         &self,
         turns: Vec<WireTurn>,
-        tools: &[Value],
+        tools: &[ToolDefinition],
         choice: ToolChoice,
     ) -> SentRequest {
         match choice.forced() {
@@ -164,7 +164,7 @@ impl Client {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SentRequest {
     pub turns: Vec<WireTurn>,
-    pub tools: Vec<Value>,
+    pub tools: Vec<ToolDefinition>,
     pub choice: ToolChoice,
     /// Sent by the forced-choice fallback: `choice` is the `auto` it went out with, and
     /// the request carried no thinking — unless the thinking-off recovery's record
@@ -175,7 +175,7 @@ pub struct SentRequest {
 
 impl SentRequest {
     /// A request sent as given.
-    pub fn new(turns: Vec<WireTurn>, tools: Vec<Value>, choice: ToolChoice) -> Self {
+    pub fn new(turns: Vec<WireTurn>, tools: Vec<ToolDefinition>, choice: ToolChoice) -> Self {
         Self {
             turns,
             tools,

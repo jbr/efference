@@ -348,7 +348,7 @@ async fn prepare_minting(
     log.append(
         0,
         crate::record::log::Payload::Telemetry(crate::record::log::Telemetry::Tools {
-            tools: crate::agent::tool_definitions(&toolbox),
+            tools: crate::agent::recorded_tool_definitions(&toolbox),
         }),
     )?;
 

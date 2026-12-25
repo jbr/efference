@@ -330,7 +330,7 @@ async fn resume_minting(
     // Against the last `tools[]` the log recorded: a difference is named in the notice,
     // and the new array is recorded so the next resume compares with it. A log that
     // never recorded one has nothing to compare with.
-    let advertised = crate::agent::tool_definitions(&tools.toolbox);
+    let advertised = crate::agent::recorded_tool_definitions(&tools.toolbox);
     let recorded = crate::record::log::recorded_tools(log.entries());
     if let Some(recorded) = recorded {
         resumed.tools_changed = crate::record::log::ToolsChange::between(recorded, &advertised);

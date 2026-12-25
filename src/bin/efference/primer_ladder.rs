@@ -11,6 +11,7 @@ use super::*;
 use crate::dev::PrimerLadderArgs;
 use efference::curation::triage::{Pending, TriageInput, TriageView, Triager};
 use efference::inference::TriageModel;
+use efference::inference::api::ToolDefinition;
 use std::io::Write;
 
 /// Parse `--gaps` (`"0,120,300,480"`) into seconds between primer pairs.
@@ -37,7 +38,7 @@ fn line(label: &str, usage: &efference::inference::api::RequestUsage) -> String 
 async fn plant(
     triage: &Triager,
     turns: &[efference::record::project::WireTurn],
-    tools: &[serde_json::Value],
+    tools: &[ToolDefinition],
     choice: efference::inference::api::ToolChoice,
 ) -> Option<Result<efference::inference::api::RequestUsage, efference::inference::api::Error>> {
     let outcome = triage.prime_with(turns, tools, choice).await?;
@@ -218,7 +219,7 @@ struct Ladder<'a> {
     triage: &'a Triager,
     client: &'a Client,
     turns: &'a [efference::record::project::WireTurn],
-    tools: &'a [serde_json::Value],
+    tools: &'a [ToolDefinition],
     prefix: &'a [efference::record::log::LogEntry],
     pending: &'a [Pending<'a>],
     rows: &'a mut Vec<String>,

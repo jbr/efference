@@ -11,12 +11,12 @@ use super::*;
 /// Only the input is shared. Each pin has its whole expected body as a literal, and this
 /// function is not one the production code calls: a pin built by
 /// `Client::messages_request` would not fail when that builder sets a field wrongly.
-fn envelope<'a>(messages: &'a [ApiMessage], tools: &'a [Value]) -> Request<'a> {
+fn envelope<'a>(messages: &'a [ApiMessage], tools: &'a [ToolDefinition]) -> Request<'a> {
     Request {
         model: "m",
         max_tokens: 1,
         system: "",
-        tools,
+        tools: messages::tool_definitions(tools),
         tool_choice: ToolChoice::auto().into(),
         thinking: Thinking::Omit,
         reasoning: None,
@@ -97,11 +97,11 @@ fn request_includes_temperature_when_set() {
 fn request_envelope_matches_expected_wire_bytes() {
     use crate::record::project::{ApiBlock, ApiMessage, CacheControl, Role};
 
-    let tools = [serde_json::json!({
-        "name": "bash",
-        "description": "run a command",
-        "input_schema": {"type": "object"},
-    })];
+    let tools = [ToolDefinition::new(
+        "bash",
+        "run a command",
+        serde_json::json!({"type": "object"}),
+    )];
     let messages = [ApiMessage {
         role: Role::User,
         content: vec![ApiBlock::Text {
@@ -142,11 +142,11 @@ fn request_envelope_matches_expected_wire_bytes() {
 fn with_effort_envelope_matches_expected_wire_bytes() {
     use crate::record::project::{ApiBlock, ApiMessage, CacheControl, Role};
 
-    let tools = [serde_json::json!({
-        "name": "bash",
-        "description": "run a command",
-        "input_schema": {"type": "object"},
-    })];
+    let tools = [ToolDefinition::new(
+        "bash",
+        "run a command",
+        serde_json::json!({"type": "object"}),
+    )];
     let messages = [ApiMessage {
         role: Role::User,
         content: vec![ApiBlock::Text {
@@ -371,7 +371,6 @@ fn a_pinned_upstream_renders_as_the_provider_object() {
     // An empty order is not an empty object on the wire — it is no pin at all.
     assert_eq!(Upstream::pinned(Vec::new()), None);
 
-    let tools: [Value; 0] = [];
     let messages = [ApiMessage {
         role: crate::record::project::Role::User,
         content: vec![ApiBlock::Text {
@@ -382,7 +381,7 @@ fn a_pinned_upstream_renders_as_the_provider_object() {
     let render = |upstream| {
         serde_json::to_string(&Request {
             upstream,
-            ..envelope(&messages, &tools)
+            ..envelope(&messages, &[])
         })
         .expect("serializes")
     };

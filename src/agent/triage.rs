@@ -2,6 +2,7 @@
 
 use super::*;
 
+use crate::inference::api::ToolDefinition;
 use crate::tools::process_monitor::BgView;
 
 /// Where a triage request's text and thinking go: the `output` class, as
@@ -56,7 +57,7 @@ impl IdleWake {
 /// agent returns to idle with its cache still hot.
 pub(super) async fn run_idle_triage(
     client: &Client,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     shared: &Arc<Session>,
     triager: &Triager,
     turn: &mut Turn,
@@ -138,7 +139,7 @@ pub(super) struct Sight<'a> {
 /// triage an `ask` reply rides (which has no triage of its own, docs/process-monitor.md).
 pub(super) async fn triage_and_record(
     client: &Client,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     shared: &Arc<Session>,
     triager: &Triager,
     turn: &mut Turn,

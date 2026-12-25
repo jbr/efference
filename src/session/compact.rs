@@ -9,6 +9,7 @@
 
 use super::operations::CompactionState;
 use super::*;
+use crate::inference::api::ToolDefinition;
 use crate::protocol::state::CompactionFailure;
 use crate::record::log::{Audience, LogEntry, Seq, Summary, Telemetry, Timestamp};
 
@@ -210,7 +211,11 @@ impl Session {
 /// Write compactions as they are asked for, on the session's own client (docs/summary.md).
 /// One at a time, at the cut its `CompactionRequested` recorded; the outcome is the
 /// compaction's `Summary` or a `CompactionFailed`.
-pub(crate) async fn compact_loop(client: Arc<Client>, session: Arc<Session>, tools: Vec<Value>) {
+pub(crate) async fn compact_loop(
+    client: Arc<Client>,
+    session: Arc<Session>,
+    tools: Vec<ToolDefinition>,
+) {
     loop {
         session.compaction_signal.notified().await;
         let Some(cut) = session.waiting_compaction() else {
@@ -229,7 +234,7 @@ pub(crate) async fn compact_loop(client: Arc<Client>, session: Arc<Session>, too
 async fn compact_once(
     client: &Client,
     session: &Session,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     cut: Seq,
 ) -> Result<(), String> {
     let entries = session.snapshot();

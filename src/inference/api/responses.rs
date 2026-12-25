@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::provider::PromptCachePolicy;
 use super::thinking::ToolChoice;
+use super::tool_definition::ToolDefinition;
 use crate::record::log::{AssistantOutput, ResultImage};
 use crate::record::project::{UserPart, WireTurn};
 
@@ -82,19 +83,19 @@ pub(super) fn tool_choice_value(choice: &ToolChoice) -> Value {
     }
 }
 
-/// Function tools from the harness's Anthropic-shaped definitions
-/// (`{name, description, input_schema}`). `strict: false` keeps optional
+/// `tools[]` in the Responses spelling. A tool with no description is sent an explicit
+/// `null`, on Chat Completions too. `strict: false` keeps optional
 /// properties optional; strict-schema conversion is a separate decision
 /// (docs/transport.md).
-pub(super) fn tool_definitions(tools: &[Value]) -> Vec<Value> {
+pub(super) fn tool_definitions(tools: &[ToolDefinition]) -> Vec<Value> {
     tools
         .iter()
         .map(|tool| {
             serde_json::json!({
                 "type": "function",
-                "name": tool.get("name").cloned().unwrap_or(Value::Null),
-                "description": tool.get("description").cloned().unwrap_or(Value::Null),
-                "parameters": tool.get("input_schema").cloned().unwrap_or(Value::Null),
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": tool.input_schema,
                 "strict": false,
             })
         })

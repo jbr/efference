@@ -156,7 +156,7 @@ impl Client {
     pub(crate) async fn complete_separate_triage(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         choice: ToolChoice,
         mut on_delta: impl FnMut(Streamed),
         retries: &mut Vec<String>,
@@ -237,7 +237,7 @@ impl Client {
     pub(crate) async fn complete_shared_triage(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         choice: ToolChoice,
         mut on_delta: impl FnMut(Streamed),
         effort: &mut Option<SharedEffort>,

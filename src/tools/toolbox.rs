@@ -264,7 +264,7 @@ impl Toolbox {
     /// the injected [`INTENT`] property (docs/tools.md). One injection site for every
     /// backend: a tool the harness mounts and a tool a connected server advertises
     /// get the same field on the same terms.
-    pub fn definitions(&self) -> Vec<Value> {
+    pub fn definitions(&self) -> Vec<ToolDefinition> {
         self.providers
             .iter()
             .flat_map(Provider::definitions)
@@ -290,10 +290,7 @@ impl Toolbox {
 
     /// The names of every mounted tool, in mount order.
     pub fn names(&self) -> Vec<String> {
-        self.definitions()
-            .iter()
-            .filter_map(|d| d.get("name")?.as_str().map(str::to_string))
-            .collect()
+        self.definitions().into_iter().map(|d| d.name).collect()
     }
 
     /// What a call routed here under no mounted name gets back — the toolbox's own

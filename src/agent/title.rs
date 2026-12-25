@@ -4,6 +4,7 @@
 //! detached task, so the loop never waits for it.
 
 use super::*;
+use crate::inference::api::ToolDefinition;
 use crate::record::log::{LogEntry, Title, TitleAuthor, latest_title};
 use std::sync::Arc;
 
@@ -51,7 +52,7 @@ pub(super) struct TitleAsk {
 #[derive(Clone)]
 struct Surface {
     client: Client,
-    tools: Vec<Value>,
+    tools: Vec<ToolDefinition>,
     triager: Triager,
     flight: Arc<std::sync::Mutex<Flight>>,
 }
@@ -67,7 +68,7 @@ struct Flight {
 }
 
 impl TitleAsk {
-    pub(super) fn new(client: &Client, tools: &[Value], triager: &Triager) -> Self {
+    pub(super) fn new(client: &Client, tools: &[ToolDefinition], triager: &Triager) -> Self {
         Self {
             surface: Surface {
                 client: client.clone(),

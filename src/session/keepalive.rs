@@ -4,7 +4,7 @@ mod session;
 
 use super::*;
 use crate::curation::triage::Triager;
-use crate::inference::api::{KeepaliveError, SentRequest, TokenPrices};
+use crate::inference::api::{KeepaliveError, SentRequest, TokenPrices, ToolDefinition};
 use crate::protocol::state::{KeepaliveSkip, KeepaliveSkipReason};
 use crate::record::log::KeepaliveStopReason;
 
@@ -49,7 +49,7 @@ pub(crate) struct KeepaliveSpec {
     pub(crate) client: Arc<Client>,
     /// The main lineage's `tools[]`, which its ping is built with each tick. Empty on the
     /// triage lineage, whose stored request carries the `tools[]` it was sent with.
-    pub(crate) tools: Vec<Value>,
+    pub(crate) tools: Vec<ToolDefinition>,
     pub(crate) ping_at: Duration,
     pub(crate) prices: Option<TokenPrices>,
 }

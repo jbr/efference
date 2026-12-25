@@ -152,11 +152,11 @@ async fn the_direct_connection_leaves_the_resumed_headers_temperature_out() {
 /// it deliberately.
 #[tokio::test]
 async fn direct_anthropic_envelope_matches_expected_wire_bytes() {
-    let tools = [serde_json::json!({
-        "name": "bash",
-        "description": "run a command",
-        "input_schema": {"type": "object"},
-    })];
+    let tools = [ToolDefinition::new(
+        "bash",
+        "run a command",
+        serde_json::json!({"type": "object"}),
+    )];
     let upstream = ScriptedUpstream::answering([Canned::stream(STREAM)]);
     let client = Client::new(
         upstream.endpoint(Provider::Anthropic, "/v1/messages"),

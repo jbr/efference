@@ -17,12 +17,13 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::inference::api::ToolDefinition;
 use crate::record::log::{CallId, LogEntry, Payload, Seq};
 use crate::record::names::tools::CONSOLIDATE;
-use crate::tools::{ToolBrief, anthropic_def};
-use mcplease::types::{Tool as ToolDefinition, ToolAnnotations};
+use crate::tools::ToolBrief;
+use mcplease::types::{Tool as McpTool, ToolAnnotations};
 
-/// The mounted-table entry, in the same [`ToolDefinition`] shape a provider's
+/// The mounted-table entry, in the same [`McpTool`] shape a provider's
 /// mount snapshots, so the spotter's brief (docs/permissions.md) reads this tool
 /// like any other — the loop dispatches it structurally, outside the `Toolbox`,
 /// which once left it brief-less at the rung. Session-local (closed-world) and
@@ -35,8 +36,8 @@ use mcplease::types::{Tool as ToolDefinition, ToolAnnotations};
 /// manufactured anxiety and over-dropping when the triage believed its work was
 /// recoverable. The raw transcript does survive in the log, but that is an
 /// operator/audit property, not something the prompt dangles.
-static SCHEMA: LazyLock<ToolDefinition> = LazyLock::new(|| {
-    let mut tool = ToolDefinition::new(
+static SCHEMA: LazyLock<McpTool> = LazyLock::new(|| {
+    let mut tool = McpTool::new(
         CONSOLIDATE,
         json!({
             "type": "object",
@@ -74,18 +75,18 @@ static SCHEMA: LazyLock<ToolDefinition> = LazyLock::new(|| {
 });
 
 /// The `tools[]` entry advertised alongside the world-facing tools — derived from
-/// the same [`SCHEMA`] the brief reads, through the same `anthropic_def` as a
+/// the same [`SCHEMA`] the brief reads, through the same conversion as a
 /// provider's entries (sorted keys; annotations have no wire slot), so the bytes
 /// stay stable for the session (docs/log-and-projection.md).
-pub fn definition() -> Value {
-    anthropic_def(&SCHEMA)
+pub fn definition() -> ToolDefinition {
+    ToolDefinition::from(&*SCHEMA)
 }
 
 /// The spotter's brief for `consolidate` (docs/permissions.md); `None` for any
 /// other name. `server: None` — the harness's own.
 pub fn brief(name: &str) -> Option<ToolBrief<'static>> {
     (name == CONSOLIDATE).then(|| {
-        let schema: &'static ToolDefinition = &SCHEMA;
+        let schema: &'static McpTool = &SCHEMA;
         ToolBrief {
             server: None,
             definition: schema,

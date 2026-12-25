@@ -3,6 +3,7 @@
 
 use super::*;
 
+use crate::inference::api::{ToolDefinition, UnreadableTool};
 use crate::record::names::tools::{
     ASK, CHECK_INBOX, CONSOLIDATE, KILL_PROCESS, LIST_PROCESSES, READ_PROCESS, WAIT, WATCH_PROCESS,
     is_triage_tool,
@@ -14,7 +15,7 @@ use crate::record::names::tools::{
 /// the process-monitor/inbox tools (docs/process-monitor.md). One source of truth so
 /// the keepalive ping (docs/log-and-projection.md) and the real turns send a
 /// byte-identical prefix; drift here silently breaks the tools cache tier.
-pub fn tool_definitions(toolbox: &Toolbox) -> Vec<Value> {
+pub fn tool_definitions(toolbox: &Toolbox) -> Vec<ToolDefinition> {
     // The triage tools (docs/triage.md) lead the array: a model reading a long
     // `tools[]` has answered a triage believing `retain` was not among its tools, and
     // a head position keeps it findable. They stand in every turn's array even though
@@ -33,6 +34,14 @@ pub fn tool_definitions(toolbox: &Toolbox) -> Vec<Value> {
     tools
 }
 
+/// [`tool_definitions`] as the log records them (`Telemetry::Tools`).
+pub fn recorded_tool_definitions(toolbox: &Toolbox) -> Vec<Value> {
+    tool_definitions(toolbox)
+        .iter()
+        .map(ToolDefinition::recorded)
+        .collect()
+}
+
 /// The `tools[]` an offline reader (`dev wire`, the triage replay) sends for a recorded
 /// session: the array the log recorded when it holds one (docs/log-and-projection.md),
 /// else `rebuild`'s, which is the current code's with none of the session's connected
@@ -40,9 +49,15 @@ pub fn tool_definitions(toolbox: &Toolbox) -> Vec<Value> {
 pub fn recorded_or_rebuilt_tools<E>(
     entries: &[crate::record::log::LogEntry],
     rebuild: impl FnOnce() -> Result<Toolbox, E>,
-) -> Result<(Vec<Value>, bool), E> {
+) -> Result<(Vec<ToolDefinition>, bool), E>
+where
+    E: From<UnreadableTool>,
+{
     match crate::record::log::recorded_tools(entries) {
-        Some(tools) => Ok((tools.to_vec(), true)),
+        Some(tools) => {
+            let tools: Result<_, _> = tools.iter().map(ToolDefinition::from_recorded).collect();
+            Ok((tools?, true))
+        }
         None => Ok((tool_definitions(&rebuild()?), false)),
     }
 }
@@ -56,8 +71,8 @@ pub fn recorded_or_rebuilt_tools<E>(
 /// (docs/triage.md). What is left is what a call can name and have run.
 pub fn callable_names(toolbox: &Toolbox) -> Vec<String> {
     tool_definitions(toolbox)
-        .iter()
-        .filter_map(|d| d.get("name")?.as_str().map(str::to_string))
+        .into_iter()
+        .map(|d| d.name)
         .filter(|name| !is_triage_tool(name))
         .collect()
 }
@@ -102,7 +117,7 @@ pub fn tool_catalog(
     if let Some(brief) = consolidate::brief(CONSOLIDATE) {
         catalog.insert(
             CONSOLIDATE.to_string(),
-            crate::tools::ToolEntry::from_definition(brief.definition, None, false),
+            crate::tools::ToolEntry::from_mcp(brief.definition, None, false),
         );
     }
     for name in [
@@ -117,20 +132,18 @@ pub fn tool_catalog(
         if let Some(brief) = process_monitor::brief(name) {
             catalog.insert(
                 name.to_string(),
-                crate::tools::ToolEntry::from_definition(brief.definition, None, false),
+                crate::tools::ToolEntry::from_mcp(brief.definition, None, false),
             );
         }
     }
-    for raw in [
+    for definition in [
         crate::curation::triage::retain_tool(),
         crate::curation::triage::triage_tool(),
     ] {
-        if let Some(name) = raw.get("name").and_then(Value::as_str) {
-            catalog.insert(
-                name.to_string(),
-                crate::tools::ToolEntry::from_raw(name, &raw, None, false),
-            );
-        }
+        catalog.insert(
+            definition.name.clone(),
+            crate::tools::ToolEntry::from_definition(definition, None, false),
+        );
     }
     catalog
 }

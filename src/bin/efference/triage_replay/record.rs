@@ -1,6 +1,7 @@
 //! Rebuilding recorded triages from a session log (docs/triage.md).
 
 use efference::curation::inbox::{ShownNotification, rider_after};
+use efference::inference::api::ToolDefinition;
 use efference::record::log::{Payload, ProcessEventKind, RawResult, ToolCall, WireState};
 use std::collections::BTreeSet;
 
@@ -56,7 +57,7 @@ impl Recorded {
 /// the current code and cwd, exactly as `wire` does and with the same caveat.
 pub(crate) fn recorded_envelope(
     entries: &[efference::record::log::LogEntry],
-) -> Result<(String, Option<String>, Vec<serde_json::Value>), crate::CliError> {
+) -> Result<(String, Option<String>, Vec<ToolDefinition>), crate::CliError> {
     let (system, context_block) = entries
         .iter()
         .rev()

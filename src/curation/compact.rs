@@ -6,10 +6,9 @@
 //! an unsummarized read.
 
 use crate::curation::digest;
-use crate::inference::api::{Client, RequestUsage, Streamed, ToolChoice};
+use crate::inference::api::{Client, RequestUsage, Streamed, ToolChoice, ToolDefinition};
 use crate::record::log::{Audience, LogEntry, Payload, Seq};
 use crate::record::project::WireTurn;
-use serde_json::Value;
 
 const PROMPT: &str = include_str!("../../assets/prompts/compaction.md");
 const HEADER: &str = include_str!("../../assets/prompts/summary-header.md");
@@ -102,7 +101,7 @@ pub fn request(entries: &[LogEntry], cut: Option<Seq>) -> Result<Vec<WireTurn>, 
 /// show them to passes `|_| {}`.
 pub async fn summarize(
     client: &Client,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     entries: &[LogEntry],
     cut: Option<Seq>,
     on_delta: impl FnMut(Streamed),

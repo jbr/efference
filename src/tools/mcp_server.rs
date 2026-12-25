@@ -28,16 +28,16 @@ where
     }
 
     pub(super) fn from_state_named(state: State, hidden: &[&str], namespace: Option<&str>) -> Self {
-        let schemas: Vec<ToolDefinition> = <ToolEnum as AsToolsList>::tools_list()
+        let schemas: Vec<McpTool> = <ToolEnum as AsToolsList>::tools_list()
             .into_iter()
             .filter(|s| !hidden.contains(&s.name.as_str()))
             .collect();
         let definitions = schemas
             .iter()
             .map(|schema| {
-                let mut definition = anthropic_def(schema);
+                let mut definition = ToolDefinition::from(schema);
                 if let Some(namespace) = namespace {
-                    definition["name"] = Value::String(format!("{namespace}__{}", schema.name));
+                    definition.name = format!("{namespace}__{}", schema.name);
                 }
                 definition
             })
@@ -54,11 +54,7 @@ where
     /// Drop the tools `enabled` refuses by wire name, keeping `schemas` and
     /// `definitions` aligned; whether any remain.
     pub(super) fn retain_enabled(&mut self, enabled: &impl Fn(&str) -> bool) -> bool {
-        let keep: Vec<bool> = self
-            .definitions
-            .iter()
-            .map(|d| d.get("name").and_then(Value::as_str).is_some_and(enabled))
-            .collect();
+        let keep: Vec<bool> = self.definitions.iter().map(|d| enabled(&d.name)).collect();
         let mut flags = keep.iter();
         self.schemas.retain(|_| *flags.next().unwrap_or(&false));
         let mut flags = keep.iter();
@@ -84,7 +80,7 @@ where
     }
 
     /// This server's entry for `name`, for the spotter's brief.
-    pub(super) fn schema(&self, name: &str) -> Option<&ToolDefinition> {
+    pub(super) fn schema(&self, name: &str) -> Option<&McpTool> {
         let bare = self.bare_name(name)?;
         self.schemas.iter().find(|s| s.name == bare)
     }

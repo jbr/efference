@@ -90,8 +90,7 @@ fn available_tools(toolbox: &Toolbox) -> Vec<String> {
     toolbox
         .definitions()
         .iter()
-        .filter_map(|d| d.get("name").and_then(|n| n.as_str()))
-        .map(efference::record::names::tools::display_name)
+        .map(|d| efference::record::names::tools::display_name(&d.name))
         .collect()
 }
 

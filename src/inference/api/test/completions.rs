@@ -19,11 +19,11 @@ async fn a_described_completions_connection_round_trips() {
     .unwrap()
     .with_http(upstream.http());
     let client = Client::new(endpoint, "mistral-small-latest", "PRE");
-    let tools = [serde_json::json!({
-        "name": "bash",
-        "description": "run",
-        "input_schema": {"type": "object"},
-    })];
+    let tools = [ToolDefinition::new(
+        "bash",
+        "run",
+        serde_json::json!({"type": "object"}),
+    )];
     let completion = client
         .complete(
             &[crate::record::project::WireTurn::text("list")],

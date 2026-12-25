@@ -156,7 +156,8 @@ use request::*;
 use results::*;
 use step::*;
 pub use surface::{
-    brief, callable_names, recorded_or_rebuilt_tools, tool_catalog, tool_definitions,
+    brief, callable_names, recorded_or_rebuilt_tools, recorded_tool_definitions, tool_catalog,
+    tool_definitions,
 };
 use title::*;
 use trajectory::{AgentLoop, Idle};

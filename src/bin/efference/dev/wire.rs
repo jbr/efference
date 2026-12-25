@@ -2,6 +2,7 @@
 //! (docs/operating.md).
 
 use super::*;
+use efference::inference::api::ToolDefinition;
 
 pub(super) type WireResult = Result<String, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -249,7 +250,7 @@ impl Rendering<'_> {
     }
 
     /// The request envelope around the messages.
-    fn request(&self, system: &str, tools: &[serde_json::Value]) -> WireResult {
+    fn request(&self, system: &str, tools: &[ToolDefinition]) -> WireResult {
         let choice = efference::inference::api::ToolChoice::auto();
         let (model, turns, messages) = (self.model, self.turns, self.messages);
         let rendered = match (self.view_dialect, self.dialect, self.format) {

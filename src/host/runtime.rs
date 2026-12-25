@@ -11,7 +11,7 @@ use crate::agent::remote_frontend::RemoteFrontend;
 use crate::config::LoadedConfig;
 use crate::curation::spotter::Spotter;
 use crate::curation::triage::Triager;
-use crate::inference::api::{Client, Error, ModelCapabilities};
+use crate::inference::api::{Client, Error, ModelCapabilities, ToolDefinition};
 use crate::protocol::state::SessionIdentity;
 use crate::protocol::turns::mint_submission_id;
 use crate::record::log::Payload;
@@ -30,7 +30,6 @@ use crate::session::submitted::SubmittedTurn;
 use crate::session::topics::watch_topics;
 use crate::session::watch::config_watch_loop;
 use crate::tools::Toolbox;
-use serde_json::Value;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -406,7 +405,7 @@ fn spawn_cache_tasks(
     swansong: &Swansong,
     session: &Arc<Session>,
     client: &Arc<Client>,
-    tools: Vec<Value>,
+    tools: Vec<ToolDefinition>,
     triager: &Triager,
     policy: CachePolicy,
 ) {

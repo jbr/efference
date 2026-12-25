@@ -37,7 +37,7 @@ impl Client {
     pub(super) async fn send(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: ToolChoice,
         cap: Option<u32>,
         on_delta: impl FnMut(Streamed),
@@ -77,7 +77,7 @@ impl Client {
     pub(super) async fn send_request(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: ToolChoice,
         cap: Option<u32>,
         abort: Pin<&mut Notified<'_>>,
@@ -136,7 +136,7 @@ impl Client {
         &self,
         trace: Option<&Trace>,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: ToolChoice,
         cap: Option<u32>,
         mut abort: Pin<&mut Notified<'_>>,
@@ -176,7 +176,7 @@ impl Client {
     fn first_attempt(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         cap: Option<u32>,
     ) -> Result<(Encoded, usize, u32), Error> {
         // A turn list recorded in the other dialect never becomes a request: the
@@ -201,7 +201,7 @@ impl Client {
     pub fn preview_body(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: ToolChoice,
     ) -> Result<String, Error> {
         let (encoded, _, max_tokens) = self.first_attempt(turns, tools, None)?;
@@ -251,7 +251,7 @@ impl Client {
     pub(super) fn messages_request<'a>(
         &'a self,
         messages: &'a [ApiMessage],
-        tools: &'a [Value],
+        tools: &'a [ToolDefinition],
         tool_choice: ToolChoice,
         max_tokens: u32,
         stream: bool,
@@ -261,7 +261,7 @@ impl Client {
             model: &self.model,
             max_tokens,
             system: &self.system,
-            tools,
+            tools: messages::tool_definitions(tools),
             tool_choice: tool_choice.into(),
             thinking: self.with_block_binding(thinking, &tool_choice),
             reasoning: self.reasoning_off(thinking),
@@ -660,7 +660,7 @@ impl Client {
     fn responses_request<'a>(
         &'a self,
         input: Vec<responses::wire::InputItem>,
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: &ToolChoice,
         max_output_tokens: u32,
         capped: bool,
@@ -781,7 +781,7 @@ struct Open<'a> {
     trace: Option<&'a Trace>,
     encoded: &'a Encoded,
     turn_count: usize,
-    tools: &'a [Value],
+    tools: &'a [ToolDefinition],
     tool_choice: ToolChoice,
     cap: Option<u32>,
 }
@@ -796,14 +796,17 @@ enum Encoded {
 impl Encoded {
     /// The bytes the reservation sizes: the system prompt, the encoded
     /// conversation, and the tool definitions.
-    fn body_bytes(&self, system: &str, tools: &[Value]) -> Result<usize, Error> {
+    fn body_bytes(&self, system: &str, tools: &[ToolDefinition]) -> Result<usize, Error> {
         let conversation = match self {
             Self::Messages(messages) => system.len() + serde_json::to_vec(messages)?.len(),
             Self::Responses(input) => system.len() + serde_json::to_vec(input)?.len(),
             // The preamble is the first encoded message.
             Self::Completions(messages) => serde_json::to_vec(messages)?.len(),
         };
-        Ok(conversation + serde_json::to_vec(tools)?.len())
+        // The definitions are sized in the Messages spelling whichever dialect sends them:
+        // the reservation sets the request's output cap, so another size here would move it.
+        let tools = serde_json::to_vec(&messages::tool_definitions(tools))?;
+        Ok(conversation + tools.len())
     }
 }
 

@@ -20,8 +20,8 @@ fn summary_parses_and_tolerates_garbage() {
 #[test]
 fn definition_advertises_the_name_and_a_required_summary() {
     let d = definition();
-    assert_eq!(d["name"], json!(CONSOLIDATE));
-    assert_eq!(d["input_schema"]["required"], json!(["summary"]));
+    assert_eq!(d.name, CONSOLIDATE);
+    assert_eq!(d.input_schema["required"], json!(["summary"]));
 }
 
 /// `consolidate` is loop-owned, so its brief rides the same path as the process monitor
@@ -36,7 +36,7 @@ fn consolidate_has_a_brief_and_a_clean_wire_entry() {
     assert_eq!(hints.open_world_hint, Some(false));
     assert!(brief("bash").is_none());
 
-    let def = definition();
+    let def = definition().recorded();
     let keys: Vec<&str> = def
         .as_object()
         .unwrap()

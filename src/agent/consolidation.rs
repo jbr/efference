@@ -1,6 +1,6 @@
 //! Opportunistic consolidation at complete conversational junctures (docs/consolidate.md).
 use super::*;
-use crate::inference::api::{FinishReason, Streamed};
+use crate::inference::api::{FinishReason, Streamed, ToolDefinition};
 use crate::protocol::stream::StreamDelta;
 use crate::record::log::Telemetry;
 
@@ -11,7 +11,7 @@ use crate::record::log::Telemetry;
 #[derive(Clone)]
 pub(super) struct ConsolidationCheck {
     client: Client,
-    tools: Vec<Value>,
+    tools: Vec<ToolDefinition>,
     flight: Arc<std::sync::Mutex<Flight>>,
 }
 
@@ -26,7 +26,7 @@ struct Flight {
 }
 
 impl ConsolidationCheck {
-    pub(super) fn new(client: &Client, tools: &[Value]) -> Self {
+    pub(super) fn new(client: &Client, tools: &[ToolDefinition]) -> Self {
         Self {
             client: client.clone().without_interrupt(),
             tools: tools.to_vec(),

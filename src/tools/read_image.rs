@@ -9,6 +9,7 @@
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+use crate::inference::api::ToolDefinition;
 use crate::record::log::{RawResult, ResultImage};
 use crate::tools::vision::{
     self, Crop, DEFAULT_LONG_EDGE, HIGH_RES_MAX_EDGE, HIGH_RES_MAX_TOKENS, resized_size,
@@ -29,10 +30,10 @@ pub struct ReadImage {
 }
 
 impl ReadImage {
-    pub fn definition() -> Value {
-        json!({
-            "name": NAME,
-            "description": "Read an image file into context as an actual image you can see. \
+    pub fn definition() -> ToolDefinition {
+        ToolDefinition::new(
+            NAME,
+            "Read an image file into context as an actual image you can see. \
                 Two limits bound the realized size, whichever binds first: `long_edge`, \
                 and the provider's visual-token budget of 4784 tokens (about 1930×1930). \
                 The result header reports the realized size, the visual-token cost, and \
@@ -47,7 +48,7 @@ impl ReadImage {
                 whenever cropped, downscaled, or in a non-API format; an image is passed \
                 through byte-identical only when it is already JPEG/PNG/GIF/WebP and \
                 needs neither.",
-            "input_schema": {
+            json!({
                 "type": "object",
                 "properties": {
                     "path": {
@@ -77,8 +78,8 @@ impl ReadImage {
                     }
                 },
                 "required": ["path"]
-            }
-        })
+            }),
+        )
     }
 
     pub fn run(&self, input: &Value) -> RawResult {

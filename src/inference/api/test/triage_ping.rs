@@ -24,7 +24,11 @@ async fn the_triage_ping_body_is_the_primers_body() {
     let client =
         Client::new(endpoint, "gpt-6.1-sol", "sys").with_prompt_cache(PromptCachePolicy::Implicit);
     let turns = vec![crate::record::project::WireTurn::text("hello")];
-    let tools = vec![serde_json::json!({"type": "function", "name": "retain"})];
+    let tools = vec![ToolDefinition::new(
+        "retain",
+        "keep",
+        serde_json::json!({"type": "object"}),
+    )];
     let choice = ToolChoice::force("retain");
 
     let primer = client

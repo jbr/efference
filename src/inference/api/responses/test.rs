@@ -58,11 +58,11 @@ fn responses_turn() -> WireTurn {
 /// the production cache, so it must break this first.
 #[test]
 fn responses_envelope_matches_expected_wire_bytes() {
-    let tools = [serde_json::json!({
-        "name": "bash",
-        "description": "run a command",
-        "input_schema": {"type": "object"},
-    })];
+    let tools = [ToolDefinition::new(
+        "bash",
+        "run a command",
+        serde_json::json!({"type": "object"}),
+    )];
     let mut turns = vec![user("hello")];
     turns.push(WireTurn::Breakpoint);
     let request = ResponsesRequest {

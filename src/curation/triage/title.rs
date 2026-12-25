@@ -9,6 +9,7 @@
 //! shared peek's envelope still matches the agent turn's.
 
 use super::*;
+use crate::inference::api::ToolDefinition;
 
 /// The word budget the ask states and the parse enforces with slack: the title
 /// is a sidebar line and a list row — an HTML `<title>`, not a summary. The ask
@@ -65,7 +66,7 @@ impl Triager {
     pub async fn title(
         &self,
         agent: &Client,
-        agent_tools: &[Value],
+        agent_tools: &[ToolDefinition],
         prefix: &[LogEntry],
         current: Option<&str>,
     ) -> TitlePeek {

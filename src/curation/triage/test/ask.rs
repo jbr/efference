@@ -10,19 +10,19 @@ use crate::record::names::tools::is_triage_tool;
 #[test]
 fn triage_tool_schemas_are_static_and_permission_phrased() {
     assert_eq!(
-        serde_json::to_string(&retain_tool()).unwrap(),
-        serde_json::to_string(&retain_tool()).unwrap()
+        retain_tool().recorded().to_string(),
+        retain_tool().recorded().to_string()
     );
     let retain = retain_tool();
     for field in ["results", "inbox", "background", "surfaced"] {
         assert!(
-            retain["input_schema"]["properties"].get(field).is_some(),
+            retain.input_schema["properties"].get(field).is_some(),
             "`{field}` is unconditional"
         );
     }
     let triage = triage_tool();
     for tool in [&retain, &triage] {
-        let description = tool["description"].as_str().unwrap();
+        let description = tool.description.as_deref().unwrap();
         assert!(
             description.contains("unless asked to do so by the harness"),
             "permission-phrased, not identity-phrased: {description}"
@@ -416,7 +416,7 @@ fn the_ask_scopes_intent_feedback_to_the_intent_and_prefers_it_didnt() {
         "{instruction}"
     );
     let schema = retain_tool();
-    let props = &schema["input_schema"]["properties"];
+    let props = &schema.input_schema["properties"];
     assert!(props["intent_feedback"].is_object());
     assert!(props["results"]["items"]["properties"]["intent_feedback"].is_object());
 }

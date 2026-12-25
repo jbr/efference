@@ -4,7 +4,7 @@
 //! and [`idle_for`] here are shared with `triage_keepalive.rs`.
 
 use super::*;
-use crate::inference::api::{RequestUsage, TokenPrices};
+use crate::inference::api::{RequestUsage, TokenPrices, ToolDefinition};
 use crate::inference::testing::upstream::{Canned, ScriptedUpstream};
 use crate::record::log::{KeepaliveStop, KeepaliveStopReason, Telemetry};
 use crate::session::keepalive::{CacheLineage, KeepaliveSpec};
@@ -13,7 +13,7 @@ use crate::session::keepalive::{CacheLineage, KeepaliveSpec};
 pub(super) fn main_loop(
     client: Arc<Client>,
     shared: Arc<Session>,
-    tools: Vec<Value>,
+    tools: Vec<ToolDefinition>,
     ping_at: Duration,
     prices: Option<TokenPrices>,
 ) -> impl Future<Output = ()> {

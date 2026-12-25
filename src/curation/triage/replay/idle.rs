@@ -29,11 +29,9 @@
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
-
 use super::super::Triager;
 use crate::curation::triage::BgVerdict;
-use crate::inference::api::{Client, RequestUsage};
+use crate::inference::api::{Client, RequestUsage, ToolDefinition};
 use crate::record::log::{Disposition, Origin, Seq};
 
 /// The headline of what a session log cannot supply, for a caller's `--help` or report
@@ -138,7 +136,11 @@ impl IdleAttempt {
 ///
 /// `agent` supplies the effort under test, the model, the system prompt and every world
 /// tool; `tools` is the session's `tools[]` verbatim. Nothing here reads the case's label.
-pub async fn idle_attempt(agent: &Client, tools: &[Value], case: &IdleCase) -> IdleAttempt {
+pub async fn idle_attempt(
+    agent: &Client,
+    tools: &[ToolDefinition],
+    case: &IdleCase,
+) -> IdleAttempt {
     let started = Instant::now();
     let triage = Triager::shared()
         .triage(
@@ -341,7 +343,7 @@ fn case_report(
 /// nothing.
 pub async fn compare_idle_efforts(
     agent: &Client,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     lower_effort: Option<&str>,
     draws: usize,
     cases: &[IdleCase],
@@ -368,7 +370,7 @@ pub async fn compare_idle_efforts(
 /// [`compare_idle_efforts`] over [`synthetic_cases`] — the whole comparison in one call.
 pub async fn run_synthetic(
     agent: &Client,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     lower_effort: Option<&str>,
     draws: usize,
 ) -> IdleComparison {

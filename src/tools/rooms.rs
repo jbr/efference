@@ -21,13 +21,13 @@ pub trait RoomsControl: Clone + Send + Sync + 'static {
 /// session-control server's is.
 pub trait RoomServer: Send + Sync {
     /// The wire definitions, namespaced.
-    fn definitions(&self) -> &[Value];
+    fn definitions(&self) -> &[ToolDefinition];
     /// Drop the tools `enabled` refuses; whether any remain.
     fn retain_enabled(&mut self, enabled: &dyn Fn(&str) -> bool) -> bool;
     /// Whether this server owns the named tool.
     fn handles(&self, name: &str) -> bool;
     /// This server's entry for `name`.
-    fn schema(&self, name: &str) -> Option<&ToolDefinition>;
+    fn schema(&self, name: &str) -> Option<&McpTool>;
     /// Dispatch one call.
     fn run_call<'a>(
         &'a self,
@@ -45,7 +45,7 @@ pub fn room_server<Control: RoomsControl>(rooms: Control) -> Box<dyn RoomServer>
 }
 
 impl<Control: RoomsControl> RoomServer for McpServer<Control, Control::Verbs> {
-    fn definitions(&self) -> &[Value] {
+    fn definitions(&self) -> &[ToolDefinition] {
         &self.definitions
     }
 
@@ -57,7 +57,7 @@ impl<Control: RoomsControl> RoomServer for McpServer<Control, Control::Verbs> {
         McpServer::handles(self, name)
     }
 
-    fn schema(&self, name: &str) -> Option<&ToolDefinition> {
+    fn schema(&self, name: &str) -> Option<&McpTool> {
         McpServer::schema(self, name)
     }
 

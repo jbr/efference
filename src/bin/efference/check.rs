@@ -24,6 +24,7 @@
 //! for a "set this project up" task, not a session.
 
 use super::*;
+use efference::inference::api::ToolDefinition;
 
 pub(crate) async fn check(path: Option<PathBuf>) -> CliResult {
     let path = path.unwrap_or_else(|| PathBuf::from(efference::config::DEFAULT_PATH));
@@ -169,12 +170,12 @@ async fn mount_servers(role: &efference::config::Config, cwd: &Path, path: &Path
 
 /// What one mounted server advertises against the file's `[tools]` table: its tool
 /// count, how many the file grants, and a mark per tool.
-fn print_server(role: &efference::config::Config, name: &str, mounted: &[serde_json::Value]) {
-    let advertised: Vec<&str> = mounted
+fn print_server(role: &efference::config::Config, name: &str, mounted: &[ToolDefinition]) {
+    let advertised: Vec<&str> = mounted.iter().map(|d| d.name.as_str()).collect();
+    let weights: Vec<usize> = mounted
         .iter()
-        .filter_map(|d| d.get("name")?.as_str())
+        .map(|d| d.recorded().to_string().len())
         .collect();
-    let weights: Vec<usize> = mounted.iter().map(|d| d.to_string().len()).collect();
     let total: usize = weights.iter().sum();
     let cleared = advertised
         .iter()

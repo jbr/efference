@@ -3,7 +3,7 @@
 //! extends one that ended where its history does.
 
 use super::*;
-use crate::inference::api::SentRequest;
+use crate::inference::api::{SentRequest, ToolDefinition};
 
 /// The tool choice the primer sends (`Triager::prime`), which its keepalive re-sends:
 /// forced `retain`, the triage's own head (docs/transport.md).
@@ -88,7 +88,7 @@ impl Triager {
     pub async fn prime_with(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         choice: ToolChoice,
     ) -> Option<TriagePrimerOutcome> {
         let own = self.own.as_ref()?;

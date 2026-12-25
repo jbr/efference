@@ -10,7 +10,7 @@ fn call(name: &str, input: Value) -> ToolCall {
 fn bash_only_advertises_exactly_the_bash_tool() {
     let defs = Toolbox::bash_only().definitions();
     assert_eq!(defs.len(), 1);
-    assert_eq!(defs[0]["name"], json!(BASH));
+    assert_eq!(defs[0].name, BASH);
 }
 
 /// `tool_entry` has no hole for `Bash`, unlike `brief`: its description and
@@ -151,18 +151,18 @@ fn every_mounted_tool_advertises_a_required_intent() {
         .definitions();
     assert!(defs.len() > 1, "expected a populated toolbox");
     for def in &defs {
-        let schema = &def["input_schema"];
+        let schema = &def.input_schema;
         assert_eq!(
             schema["properties"][INTENT]["type"],
             json!("string"),
             "{} is missing the intent property",
-            def["name"]
+            def.name
         );
         let required = schema["required"].as_array().expect("required array");
         assert!(
             required.contains(&json!(INTENT)),
             "{} does not require intent: {required:?}",
-            def["name"]
+            def.name
         );
     }
 
@@ -180,9 +180,12 @@ fn intent_injection_is_byte_stable() {
     std::fs::create_dir_all(&dir).unwrap();
 
     let toolbox = Toolbox::bash_and_mcps(dir.clone(), None).unwrap();
-    let once = serde_json::to_string(&toolbox.definitions()).unwrap();
-    let twice = serde_json::to_string(&toolbox.definitions()).unwrap();
-    assert_eq!(once, twice);
+    let bytes = || {
+        let definitions = toolbox.definitions();
+        let recorded: Vec<Value> = definitions.iter().map(ToolDefinition::recorded).collect();
+        serde_json::to_string(&recorded).unwrap()
+    };
+    assert_eq!(bytes(), bytes());
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -191,29 +194,27 @@ fn intent_injection_is_byte_stable() {
 /// well-formed injection — the keys are created rather than assumed.
 #[test]
 fn intent_injects_into_a_bare_object_schema() {
-    let injected = with_intent(json!({
-        "name": "bare",
-        "input_schema": { "type": "object" }
-    }));
+    let injected = with_intent(ToolDefinition::new("bare", "", json!({ "type": "object" })));
     assert_eq!(
-        injected["input_schema"]["properties"][INTENT]["type"],
+        injected.input_schema["properties"][INTENT]["type"],
         "string"
     );
-    assert_eq!(injected["input_schema"]["required"], json!([INTENT]));
+    assert_eq!(injected.input_schema["required"], json!([INTENT]));
 }
 
 /// A tool that declares its own `intent` is left alone: the harness must not
 /// overwrite the tool's description of its own field with the harness's.
 #[test]
 fn a_tool_declaring_its_own_intent_is_not_injected() {
-    let own = json!({
-        "name": "declares",
-        "input_schema": {
+    let own = ToolDefinition::new(
+        "declares",
+        "",
+        json!({
             "type": "object",
             "properties": { INTENT: { "type": "number", "description": "the tool's own" } },
             "required": []
-        }
-    });
+        }),
+    );
     let injected = with_intent(own.clone());
     assert_eq!(injected, own, "an existing intent must survive untouched");
 }
@@ -264,22 +265,19 @@ fn fs_server(cwd: PathBuf) -> McpServer<FsTools, fs_mcp::Tools> {
     McpServer::from_state(FsTools::new(cwd), &[])
 }
 
-/// fs-mcp's schemas translate to the Anthropic `tools[]` shape. Uses
+/// fs-mcp's tools become definitions with their object schemas. Uses
 /// `tools_list()`, which is pure (schema generation) — hermetic, no store.
 #[test]
-fn fs_schemas_translate_to_anthropic_tool_defs() {
+fn fs_schemas_translate_to_tool_definitions() {
     let schemas = <fs_mcp::Tools as AsToolsList>::tools_list();
-    let defs: Vec<Value> = schemas.iter().map(anthropic_def).collect();
+    let defs: Vec<ToolDefinition> = schemas.iter().map(ToolDefinition::from).collect();
 
-    let names: Vec<&str> = defs.iter().map(|d| d["name"].as_str().unwrap()).collect();
+    let names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
     for expected in ["read", "search", "write", "list"] {
         assert!(names.contains(&expected), "missing {expected} in {names:?}");
     }
     for def in &defs {
-        // Anthropic shape: snake_case `input_schema`, an object schema, and no
-        // leftover MCP camelCase `inputSchema`.
-        assert!(def.get("inputSchema").is_none(), "camelCase leaked: {def}");
-        assert_eq!(def["input_schema"]["type"], json!("object"), "{def}");
+        assert_eq!(def.input_schema["type"], json!("object"), "{def:?}");
     }
 }
 
@@ -520,7 +518,7 @@ fn mounted_toolbox_advertises_unique_tool_names() {
     let defs = Toolbox::bash_and_mcps(dir.clone(), None)
         .unwrap()
         .definitions();
-    let mut names: Vec<&str> = defs.iter().map(|d| d["name"].as_str().unwrap()).collect();
+    let mut names: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
     names.sort_unstable();
     let mut unique = names.clone();
     unique.dedup();
@@ -660,7 +658,7 @@ fn the_embedded_toolbox_is_legal_on_both_dialects() {
     );
     let harness: Vec<String> = crate::agent::tool_definitions(&toolbox)
         .iter()
-        .filter_map(|d| d["name"].as_str().map(str::to_string))
+        .map(|d| d.name.clone())
         .collect();
     for name in harness {
         assert_eq!(
@@ -722,9 +720,12 @@ async fn the_sessions_provider_mounts_the_agent_verbs_namespaced() {
     assert_eq!(sorted, unique, "duplicate tool name on the wire");
 
     // Injected `intent` and byte-stable definitions, like every provider.
-    let once = serde_json::to_string(&toolbox.definitions()).unwrap();
-    let twice = serde_json::to_string(&toolbox.definitions()).unwrap();
-    assert_eq!(once, twice);
+    let bytes = || {
+        let definitions = toolbox.definitions();
+        let recorded: Vec<Value> = definitions.iter().map(ToolDefinition::recorded).collect();
+        serde_json::to_string(&recorded).unwrap()
+    };
+    assert_eq!(bytes(), bytes());
     let entry = toolbox.tool_entry("agents__status").expect("mounted");
     assert_eq!(entry.name, "agents__status");
     assert!(entry.input_schema["properties"]["intent"].is_object());

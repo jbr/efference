@@ -5,7 +5,8 @@
 
 use super::*;
 use crate::inference::api::{
-    Completion, NeedsLogin, STREAM_ABORT_ATTEMPTS, stream_abort_backoff, stream_abort_retry,
+    Completion, NeedsLogin, STREAM_ABORT_ATTEMPTS, ToolDefinition, stream_abort_backoff,
+    stream_abort_retry,
 };
 use crate::session::needs_login::LoginWait;
 
@@ -42,7 +43,7 @@ enum Attempt {
 pub(super) async fn complete_with_retries(
     client: &Client,
     shared: &Session,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     turns: &[WireTurn],
     toolbox: &mut Toolbox,
     turn: &mut Turn,
@@ -155,7 +156,7 @@ pub(super) async fn complete_with_retries(
 async fn attempt(
     client: &Client,
     shared: &Session,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     turns: &[WireTurn],
     toolbox: &mut Toolbox,
     turn: &mut Turn,

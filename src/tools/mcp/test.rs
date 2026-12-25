@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use mcplease::types::{
     CallToolResult, JsonRpcError, JsonRpcMessage, JsonRpcRequest, JsonRpcResponse, RequestId,
-    Tool as ToolDefinition,
+    Tool as McpTool,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, ReadHalf, WriteHalf};
@@ -72,8 +72,8 @@ fn initialize_result(version: &str) -> Value {
     })
 }
 
-fn tool(name: &str) -> ToolDefinition {
-    let mut tool = ToolDefinition::new(
+fn tool(name: &str) -> McpTool {
+    let mut tool = McpTool::new(
         name,
         json!({ "type": "object", "properties": { "x": { "type": "string" } } }),
     );
@@ -195,14 +195,11 @@ async fn mount_discovers_paginates_namespaces_and_sorts() {
     assert!(!provider.handles("alpha"));
 
     let definitions = provider.definitions();
-    let names: Vec<&str> = definitions
-        .iter()
-        .map(|d| d["name"].as_str().unwrap())
-        .collect();
+    let names: Vec<&str> = definitions.iter().map(|d| d.name.as_str()).collect();
     assert_eq!(names, ["fake__alpha", "fake__zeta"]);
-    // The Anthropic shape: snake_case input_schema, carried verbatim.
+    // The server's schema, verbatim.
     assert_eq!(
-        definitions[0]["input_schema"]["properties"]["x"]["type"],
+        definitions[0].input_schema["properties"]["x"]["type"],
         json!("string")
     );
 }
@@ -486,10 +483,7 @@ async fn live_ferritin_mount_and_call() {
 
     let definitions = provider.definitions();
     assert!(!definitions.is_empty());
-    let names: Vec<&str> = definitions
-        .iter()
-        .map(|d| d["name"].as_str().unwrap())
-        .collect();
+    let names: Vec<&str> = definitions.iter().map(|d| d.name.as_str()).collect();
     eprintln!("ferritin advertises: {names:?}");
     assert!(names.iter().all(|n| n.starts_with("ferritin__")));
 
@@ -539,10 +533,7 @@ async fn live_cargo_mcp_stdio_mount_and_call() {
     .unwrap();
 
     let definitions = provider.definitions();
-    let names: Vec<&str> = definitions
-        .iter()
-        .map(|d| d["name"].as_str().unwrap())
-        .collect();
+    let names: Vec<&str> = definitions.iter().map(|d| d.name.as_str()).collect();
     eprintln!("cargo-mcp advertises: {names:?}");
     assert!(provider.handles("cargo__cargo_check"));
     assert!(provider.handles("cargo__set_working_directory"));

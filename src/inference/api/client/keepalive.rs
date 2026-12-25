@@ -130,7 +130,7 @@ impl Client {
         &self,
         origin: RequestOrigin,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: ToolChoice,
     ) -> Result<RequestUsage, KeepaliveError> {
         if matches!(
@@ -152,7 +152,7 @@ impl Client {
         &self,
         origin: RequestOrigin,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: ToolChoice,
     ) -> Result<RequestUsage, KeepaliveError> {
         let messages = encode_messages(turns, self.image_placement(), self.breakpoint_placement());
@@ -230,7 +230,7 @@ impl Client {
     async fn streamed_keepalive(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: ToolChoice,
     ) -> Result<RequestUsage, KeepaliveError> {
         let completion = self
@@ -291,7 +291,7 @@ impl Client {
     pub(crate) async fn prime(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: ToolChoice,
     ) -> Option<Result<RequestUsage, Error>> {
         if !self.plants_primer() {

@@ -105,7 +105,7 @@ impl Client {
     pub(super) async fn send_with_thinking_dropped(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: ToolChoice,
         cap: Option<u32>,
         mut abort: Pin<&mut Notified<'_>>,
@@ -152,7 +152,7 @@ impl Client {
         &self,
         origin: RequestOrigin,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: ToolChoice,
     ) -> Result<RequestUsage, KeepaliveError> {
         let sent_dropping = self.drops_mismatched_thinking(&tool_choice);

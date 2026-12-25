@@ -4,7 +4,7 @@
 //! call uses.
 
 use crate::tools::ToolBrief;
-use mcplease::types::Tool as ToolDefinition;
+use mcplease::types::Tool as McpTool;
 
 /// Describe the tool a structured move would call: where it came from, what it says
 /// it does, what it guarantees for every input, and what it accepts.
@@ -65,7 +65,7 @@ pub(super) fn render_brief(display: &str, brief: &ToolBrief<'_>) -> String {
 /// unsafe-direction values and absent hints produce no line; the reasoning is on
 /// [`render_brief`]. Shared with the jev state renderer, so one function decides what
 /// a hint is allowed to tell either spotter.
-pub(super) fn guarantees(definition: &ToolDefinition) -> Vec<&'static str> {
+pub(super) fn guarantees(definition: &McpTool) -> Vec<&'static str> {
     let Some(hints) = definition.annotations.as_ref() else {
         return Vec::new();
     };

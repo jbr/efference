@@ -213,7 +213,11 @@ fn own_triage_sends_its_own_client_and_only_the_triage_tools() {
     )
     .unwrap();
     let agent = Client::new(endpoint.clone(), "big", "sys");
-    let agent_tools = vec![json!({"name": "read"}), retain_tool(), triage_tool()];
+    let agent_tools = vec![
+        ToolDefinition::new("read", "", json!({})),
+        retain_tool(),
+        triage_tool(),
+    ];
 
     let shared = Triager::shared();
     assert!(!shared.is_own());
@@ -228,7 +232,7 @@ fn own_triage_sends_its_own_client_and_only_the_triage_tools() {
     let names: Vec<&str> = own
         .tools(&agent_tools)
         .iter()
-        .map(|t| t["name"].as_str().unwrap())
+        .map(|t| t.name.as_str())
         .collect();
     assert_eq!(names, ["retain", "triage"]);
 
@@ -253,7 +257,11 @@ fn the_idle_triage_rides_the_agent_lineage_whatever_the_triage_model() {
     )
     .unwrap();
     let agent = Client::new(endpoint.clone(), "big", "sys");
-    let agent_tools = vec![json!({"name": "read"}), retain_tool(), triage_tool()];
+    let agent_tools = vec![
+        ToolDefinition::new("read", "", json!({})),
+        retain_tool(),
+        triage_tool(),
+    ];
     let own = Triager::own(Client::new(endpoint.for_triage(), "small", "persona"));
 
     let envelope = own.idle_envelope(&agent, &agent_tools);

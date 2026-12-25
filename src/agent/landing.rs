@@ -3,13 +3,14 @@
 
 use super::*;
 use crate::curation::triage::{HoldOutcome, TriageInput, TriageOutcome};
+use crate::inference::api::ToolDefinition;
 use crate::session::resume_hold::HoldWait;
 
 /// Triage the batch's results at one triage and append them to the log with their verdicts,
 /// telemetry, and any handoff notes. Nothing to triage means no round-trip.
 pub(super) async fn land(
     client: &Client,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     shared: &Arc<Session>,
     triager: &Triager,
     turn_at: &mut Turn,
@@ -117,7 +118,7 @@ struct Deferred {
 /// verdict. `pending` is empty when nothing needs one.
 async fn triage_batch(
     client: &Client,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     shared: &Arc<Session>,
     triager: &Triager,
     turn: Turn,

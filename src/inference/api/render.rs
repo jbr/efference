@@ -17,7 +17,7 @@ use crate::inference::api::thinking::ThinkingSupport;
 pub fn render_request_pretty(
     model: &str,
     system: &str,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     tool_choice: ToolChoice,
     messages: &[ApiMessage],
 ) -> Result<String, Error> {
@@ -30,7 +30,7 @@ pub fn render_request_pretty(
 fn offline_request<'a>(
     model: &'a str,
     system: &'a str,
-    tools: &'a [Value],
+    tools: &'a [ToolDefinition],
     tool_choice: ToolChoice,
     messages: &'a [ApiMessage],
 ) -> Request<'a> {
@@ -38,7 +38,7 @@ fn offline_request<'a>(
         model,
         max_tokens: MAX_TOKENS,
         system,
-        tools,
+        tools: messages::tool_definitions(tools),
         tool_choice: tool_choice.into(),
         // The dev views render the shape a turn sends offline. The model's thinking
         // support and the session's effort come from the boot-time metadata lookup,
@@ -69,7 +69,7 @@ fn offline_request<'a>(
 pub fn render_request_yaml(
     model: &str,
     system: &str,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     tool_choice: ToolChoice,
     messages: &[ApiMessage],
 ) -> String {
@@ -107,7 +107,7 @@ pub fn render_request_yaml(
 pub fn render_responses_request_pretty(
     model: &str,
     system: &str,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     tool_choice: ToolChoice,
     turns: &[crate::record::project::WireTurn],
     cache: PromptCachePolicy,
@@ -151,7 +151,7 @@ pub fn render_messages_yaml(messages: &[ApiMessage]) -> Result<String, Error> {
 pub(super) fn request_value(
     model: &str,
     system: &str,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     tool_choice: ToolChoice,
     messages: &[ApiMessage],
 ) -> Value {

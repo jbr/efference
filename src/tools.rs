@@ -29,10 +29,11 @@ use std::path::PathBuf;
 
 use fs_mcp::FsTools;
 use mcplease::traits::{AsToolsList, Dispatch};
-use mcplease::types::{RequestContext, Tool as ToolDefinition};
+use mcplease::types::{RequestContext, Tool as McpTool};
 use semantic_edit_mcp::SemanticEditTools;
 use serde_json::{Value, json};
 
+use crate::inference::api::ToolDefinition;
 use crate::record::log::{Notification, RawResult, ToolCall};
 use crate::record::names::tools::{BASH, INTENT};
 use crate::tools::bash::{Bash, Outcome};
@@ -62,21 +63,27 @@ fn declares_own_intent(input_schema: &Value) -> bool {
         .is_some()
 }
 
-/// Add [`INTENT`] to one wire tool definition, unless the tool declares its own.
+/// Add [`INTENT`] to one tool definition, unless the tool declares its own.
 ///
 /// Key order stays sorted (`serde_json::Map` is a `BTreeMap` — no `preserve_order`)
 /// and `required` is appended to, so an identical mounted set yields byte-identical
 /// definitions. The `tools[]` array sits in the cached prefix, so this must hold or
 /// every request re-uploads the whole conversation (docs/log-and-projection.md).
-fn with_intent(mut definition: Value) -> Value {
-    let Some(schema) = definition.get_mut("input_schema") else {
-        return definition;
-    };
-    if declares_own_intent(schema) {
-        return definition;
+fn with_intent(definition: ToolDefinition) -> ToolDefinition {
+    ToolDefinition {
+        input_schema: with_intent_schema(definition.input_schema),
+        ..definition
     }
-    let Some(schema) = schema.as_object_mut() else {
-        return definition;
+}
+
+/// [`with_intent`] on the bare schema, which [`ToolEntry`] holds: one injection rule, so it
+/// has exactly the schema the model was sent.
+fn with_intent_schema(mut input_schema: Value) -> Value {
+    if declares_own_intent(&input_schema) {
+        return input_schema;
+    }
+    let Some(schema) = input_schema.as_object_mut() else {
+        return input_schema;
     };
     schema
         .entry("properties")
@@ -102,7 +109,7 @@ fn with_intent(mut definition: Value) -> Value {
     {
         required.insert(0, Value::String(INTENT.to_string()));
     }
-    definition
+    input_schema
 }
 
 /// The operator's intent when interrupting a *running* tool (docs/process-monitor.md).
@@ -151,17 +158,17 @@ pub enum Provider {
 /// An in-process MCP server (docs/tools.md) adapted to the toolbox, generic over the
 /// server's `State` and its generated `mcplease` `ToolEnum` dispatcher. Holds the
 /// state — a bundle of shared handles, cloned into each call, which is what
-/// `mcplease`'s `Dispatch::call` takes — plus the precomputed Anthropic tool
+/// `mcplease`'s `Dispatch::call` takes — plus the precomputed tool
 /// definitions and the names it answers for. fs-mcp and semantic-edit-mcp are two
 /// instantiations.
 pub struct McpServer<State, ToolEnum> {
     state: State,
-    definitions: Vec<Value>,
+    definitions: Vec<ToolDefinition>,
     /// The mounted tool table, aligned with `definitions`. Kept whole (not just
-    /// the names) because `anthropic_def` drops what the wire has no slot for —
+    /// the names) because a [`ToolDefinition`] drops what the wire has no slot for —
     /// the annotations and the title — and the spotter reads those
     /// ([`ToolBrief`], docs/permissions.md).
-    schemas: Vec<ToolDefinition>,
+    schemas: Vec<McpTool>,
     /// The wire-name namespace (`<server>__<tool>`) this server was mounted
     /// under, or `None` for a bare-named embedded server (docs/tools.md).
     namespace: Option<String>,
@@ -172,12 +179,12 @@ pub struct McpServer<State, ToolEnum> {
 /// (docs/permissions.md). Borrowed out of the mounted tool table, which is fixed
 /// for the session.
 ///
-/// The wire `tools[]` entry is not enough on its own: [`anthropic_def`] keeps
-/// only `name` / `description` / `input_schema`, because those are the only
-/// fields the Anthropic tool shape has. A server's own behavior hints
+/// The wire `tools[]` entry is not enough on its own: a [`ToolDefinition`] has
+/// only a name, a description and a schema, because those are the only
+/// fields a request has for a tool. A server's own behavior hints
 /// (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and its
 /// `title` are dropped there, and they are exactly what a permission rung wants —
-/// so the brief reads the `ToolDefinition` the mount snapshotted instead.
+/// so the brief reads the `McpTool` the mount snapshotted instead.
 #[derive(Clone, Copy)]
 pub struct ToolBrief<'a> {
     /// The connected server that advertised this tool; `None` for an embedded
@@ -185,7 +192,7 @@ pub struct ToolBrief<'a> {
     /// "a tool a declared remote server offers" carry different priors.
     pub server: Option<&'a str>,
     /// The mounted entry, namespaced — `name` is the wire name.
-    pub definition: &'a ToolDefinition,
+    pub definition: &'a McpTool,
 }
 
 /// One tool's full definition, addressed by wire name — the payload for
@@ -230,7 +237,7 @@ pub struct ToolEntry {
 }
 
 impl ToolEntry {
-    /// From a mounted [`ToolDefinition`] (an embedded or connected server's
+    /// From a mounted [`McpTool`] (an embedded or connected server's
     /// snapshotted schema). `inject_intent` mirrors whatever the wire
     /// actually did with this schema: `true` for a `Toolbox`-mounted tool
     /// (`with_intent` runs over every entry in [`Toolbox::definitions`]),
@@ -238,8 +245,8 @@ impl ToolEntry {
     /// — `consolidate`, the process-monitor/inbox family — which
     /// [`agent::tool_definitions`](crate::agent::tool_definitions) advertises
     /// *without* running them through [`with_intent`]).
-    pub(crate) fn from_definition(
-        definition: &ToolDefinition,
+    pub(crate) fn from_mcp(
+        definition: &McpTool,
         server: Option<String>,
         inject_intent: bool,
     ) -> Self {
@@ -249,7 +256,7 @@ impl ToolEntry {
             title: definition.title.clone(),
             description: definition.description.clone(),
             input_schema: if inject_intent {
-                with_intent_schema(&input_schema)
+                with_intent_schema(input_schema)
             } else {
                 input_schema
             },
@@ -258,29 +265,22 @@ impl ToolEntry {
         }
     }
 
-    /// From a raw wire `Value` (`Bash::definition()`, `ReadImage::definition()`,
-    /// or one of the triage tools' static schemas) — no [`ToolDefinition`] backs
-    /// any of these, so `title`/`annotations` are unavailable rather than
-    /// absent-by-choice. `inject_intent` — see [`Self::from_definition`].
-    pub(crate) fn from_raw(
-        name: &str,
-        raw: &Value,
+    /// From a definition no [`McpTool`] backs (`Bash::definition()`,
+    /// `ReadImage::definition()`, or one of the triage tools), so `title`/`annotations`
+    /// are unavailable rather than absent-by-choice. `inject_intent` — see
+    /// [`Self::from_mcp`].
+    pub(crate) fn from_definition(
+        definition: ToolDefinition,
         server: Option<String>,
         inject_intent: bool,
     ) -> Self {
-        let input_schema = raw
-            .get("input_schema")
-            .cloned()
-            .unwrap_or_else(|| json!({}));
+        let input_schema = definition.input_schema;
         Self {
-            name: name.to_string(),
+            name: definition.name,
             title: None,
-            description: raw
-                .get("description")
-                .and_then(Value::as_str)
-                .map(str::to_string),
+            description: definition.description,
             input_schema: if inject_intent {
-                with_intent_schema(&input_schema)
+                with_intent_schema(input_schema)
             } else {
                 input_schema
             },
@@ -290,33 +290,16 @@ impl ToolEntry {
     }
 }
 
-/// [`with_intent`] applied to a bare `input_schema`, unwrapped back out —
-/// reused so [`ToolEntry`] carries exactly the schema the model was sent,
-/// without duplicating the injection rule.
-fn with_intent_schema(schema: &Value) -> Value {
-    with_intent(json!({ "input_schema": schema }))
-        .get("input_schema")
-        .cloned()
-        .unwrap_or_else(|| json!({}))
-}
-
-/// Translate an MCP tool definition (`inputSchema`, camelCase) into the
-/// Anthropic `tools[]` shape (`input_schema`, snake_case). The schema is
-/// carried as a raw `serde_json::Value`, whose object maps keep keys in
-/// sorted order, so re-serializing an identical definition is
-/// byte-deterministic — safe for the tools cache tier
-/// (docs/log-and-projection.md).
-pub(crate) fn anthropic_def(schema: &ToolDefinition) -> Value {
-    let mut def = serde_json::Map::new();
-    def.insert("name".to_string(), Value::String(schema.name.clone()));
-    if let Some(description) = &schema.description {
-        def.insert(
-            "description".to_string(),
-            Value::String(description.clone()),
-        );
+/// The definition of an MCP tool, for the wire: the request has no field for the
+/// annotations and the title, which stay in the [`McpTool`].
+impl From<&McpTool> for ToolDefinition {
+    fn from(tool: &McpTool) -> Self {
+        Self {
+            name: tool.name.clone(),
+            description: tool.description.clone(),
+            input_schema: tool.input_schema.clone(),
+        }
     }
-    def.insert("input_schema".to_string(), schema.input_schema.clone());
-    Value::Object(def)
 }
 
 /// What a call naming no tool gets back, given the names that *do* exist.

@@ -76,11 +76,11 @@ fn completions_envelope_matches_expected_wire_bytes() {
         ]),
         WireTurn::Breakpoint,
     ];
-    let tools = vec![serde_json::json!({
-        "name": "bash",
-        "description": "run",
-        "input_schema": {"type": "object"},
-    })];
+    let tools = vec![ToolDefinition::new(
+        "bash",
+        "run",
+        serde_json::json!({"type": "object"}),
+    )];
     let options = RequestOptions::default();
     let request = completions_request(
         "model-x",

@@ -5,7 +5,7 @@ use super::*;
 
 impl Provider {
     /// This backend's wire tool definitions (`tools[]` entries).
-    pub(super) fn definitions(&self) -> Vec<Value> {
+    pub(super) fn definitions(&self) -> Vec<ToolDefinition> {
         match self {
             Provider::Bash(_) => vec![Bash::definition()],
             Provider::ReadImage(_) => vec![ReadImage::definition()],
@@ -91,8 +91,8 @@ impl Provider {
     /// [`with_intent`] left that schema alone, so nothing was injected to remove.
     pub(super) fn without_intent<'a>(&self, call: &'a ToolCall) -> Cow<'a, ToolCall> {
         let declares_own = match self {
-            Provider::Bash(_) => declares_own_intent(&Bash::definition()["input_schema"]),
-            Provider::ReadImage(_) => declares_own_intent(&ReadImage::definition()["input_schema"]),
+            Provider::Bash(_) => declares_own_intent(&Bash::definition().input_schema),
+            Provider::ReadImage(_) => declares_own_intent(&ReadImage::definition().input_schema),
             Provider::Fs(s) => s
                 .schema(&call.name)
                 .is_some_and(|d| declares_own_intent(&d.input_schema)),
@@ -125,49 +125,45 @@ impl Provider {
 
     /// This backend's full definition for `name`, for `GET /v1/tools/:name`
     /// (docs/control-api.md) — the entry [`Toolbox::tool_entry`] serves.
-    /// Unlike [`Self::brief`], `Bash` and `ReadImage` answer: their wire
-    /// `Value` carries a `description` and `input_schema`, just not the
-    /// `annotations`/`title` the Anthropic tool shape has no slot for.
+    /// Unlike [`Self::brief`], `Bash` and `ReadImage` answer: their
+    /// [`ToolDefinition`] has a description and a schema, and no `annotations` or `title`.
     pub(super) fn tool_entry(&self, name: &str) -> Option<ToolEntry> {
         // Every provider here is mounted through `Toolbox`, so its wire entry
         // went through `with_intent` in `Toolbox::definitions` — the served
         // schema does too (`inject_intent: true`).
         match self {
             Provider::Bash(_) if name == BASH => {
-                Some(ToolEntry::from_raw(name, &Bash::definition(), None, true))
+                Some(ToolEntry::from_definition(Bash::definition(), None, true))
             }
-            Provider::ReadImage(_) if name == read_image::NAME => Some(ToolEntry::from_raw(
-                name,
-                &ReadImage::definition(),
+            Provider::ReadImage(_) if name == read_image::NAME => Some(ToolEntry::from_definition(
+                ReadImage::definition(),
                 None,
                 true,
             )),
             // A built-in answers only for its own name.
             Provider::Bash(_) | Provider::ReadImage(_) => None,
-            Provider::Fs(s) => Some(ToolEntry::from_definition(s.schema(name)?, None, true)),
-            Provider::SemanticEdit(s) => {
-                Some(ToolEntry::from_definition(s.schema(name)?, None, true))
-            }
+            Provider::Fs(s) => Some(ToolEntry::from_mcp(s.schema(name)?, None, true)),
+            Provider::SemanticEdit(s) => Some(ToolEntry::from_mcp(s.schema(name)?, None, true)),
             Provider::Sessions(s) => {
-                // `from_definition` carries the bare tool name; the route echoes
+                // `from_mcp` carries the bare tool name; the route echoes
                 // the wire name the caller looked up (docs/control-api.md).
-                let mut entry = ToolEntry::from_definition(s.schema(name)?, None, true);
+                let mut entry = ToolEntry::from_mcp(s.schema(name)?, None, true);
                 entry.name = name.to_string();
                 Some(entry)
             }
             Provider::Rooms(s) => {
-                let mut entry = ToolEntry::from_definition(s.schema(name)?, None, true);
+                let mut entry = ToolEntry::from_mcp(s.schema(name)?, None, true);
                 entry.name = name.to_string();
                 Some(entry)
             }
             Provider::Lsp(l) => {
-                let mut entry = ToolEntry::from_definition(l.server.schema(name)?, None, true);
+                let mut entry = ToolEntry::from_mcp(l.server.schema(name)?, None, true);
                 entry.name = name.to_string();
                 Some(entry)
             }
             Provider::Connected(c) => {
                 let brief = c.brief(name)?;
-                Some(ToolEntry::from_definition(
+                Some(ToolEntry::from_mcp(
                     brief.definition,
                     brief.server.map(str::to_string),
                     true,

@@ -108,12 +108,9 @@ async fn a_server_offering_resources_gets_a_resource_tool_in_efferences_namespac
 
     // Last, after the server's own sorted tools, so the table stays byte-stable.
     let definitions = provider.definitions();
-    let names: Vec<&str> = definitions
-        .iter()
-        .map(|d| d["name"].as_str().unwrap())
-        .collect();
+    let names: Vec<&str> = definitions.iter().map(|d| d.name.as_str()).collect();
     assert_eq!(names, ["fake__zeta", "resources__fake"]);
-    let schema = &definitions[1]["input_schema"];
+    let schema = &definitions[1].input_schema;
     assert_eq!(schema["properties"]["uri"]["type"], "string");
     assert!(schema.get("required").is_none());
 

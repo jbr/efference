@@ -34,13 +34,13 @@ pub trait SessionControl: Clone + Send + Sync + 'static {
 /// future is boxed here, which no other provider's is.
 pub trait ControlServer: Send + Sync {
     /// The wire definitions, namespaced.
-    fn definitions(&self) -> &[Value];
+    fn definitions(&self) -> &[ToolDefinition];
     /// Drop the tools `enabled` refuses; whether any remain.
     fn retain_enabled(&mut self, enabled: &dyn Fn(&str) -> bool) -> bool;
     /// Whether this server owns the named tool.
     fn handles(&self, name: &str) -> bool;
     /// This server's entry for `name`.
-    fn schema(&self, name: &str) -> Option<&ToolDefinition>;
+    fn schema(&self, name: &str) -> Option<&McpTool>;
     /// Dispatch one call.
     fn run_call<'a>(
         &'a self,
@@ -65,7 +65,7 @@ pub fn control_server<Control: SessionControl>(control: Control) -> Box<dyn Cont
 }
 
 impl<Control: SessionControl> ControlServer for McpServer<Control, Control::Verbs> {
-    fn definitions(&self) -> &[Value] {
+    fn definitions(&self) -> &[ToolDefinition] {
         &self.definitions
     }
 
@@ -77,7 +77,7 @@ impl<Control: SessionControl> ControlServer for McpServer<Control, Control::Verb
         McpServer::handles(self, name)
     }
 
-    fn schema(&self, name: &str) -> Option<&ToolDefinition> {
+    fn schema(&self, name: &str) -> Option<&McpTool> {
         McpServer::schema(self, name)
     }
 

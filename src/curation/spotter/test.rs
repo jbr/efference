@@ -2,7 +2,7 @@ use super::*;
 use crate::config::Config;
 use crate::config::testing::ConfigFixture;
 use crate::inference::api::Completion;
-use mcplease::types::Tool as ToolDefinition;
+use mcplease::types::Tool as McpTool;
 use std::path::Path;
 
 mod notes;
@@ -118,8 +118,8 @@ fn render_move_withholds_the_calls_intent() {
 
 /// A connected server's entry: namespaced name, description, schema, and the
 /// behavior hints the wire definition has no slot for.
-fn briefed_tool(annotations: Option<mcplease::types::ToolAnnotations>) -> ToolDefinition {
-    ToolDefinition {
+fn briefed_tool(annotations: Option<mcplease::types::ToolAnnotations>) -> McpTool {
+    McpTool {
         name: "ferritin__get".into(),
         title: None,
         description: Some("Show a Rust item by path.".into()),
@@ -197,7 +197,7 @@ fn hints(
 }
 
 /// The brief of `definition` as a connected server's tool, rendered.
-fn server_brief(definition: &ToolDefinition) -> String {
+fn server_brief(definition: &McpTool) -> String {
     render_brief(
         "ferritin.get",
         &ToolBrief {

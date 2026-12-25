@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 use super::MAX_TOKENS;
 use super::request_options::RequestOptions;
 use super::thinking::ToolChoice;
+use super::tool_definition::ToolDefinition;
 use crate::config::user_config::OutputCapField;
 use crate::record::log::{AssistantOutput, CompletionsMessage, MessagesOutputBlock, ResultImage};
 use crate::record::project::{UserPart, WireTurn};
@@ -113,18 +114,17 @@ fn tool_choice_value(choice: &ToolChoice) -> Value {
     }
 }
 
-/// Function tools from the harness's Anthropic-shaped definitions
-/// (`{name, description, input_schema}`).
-fn tool_definitions(tools: &[Value]) -> Vec<Value> {
+/// `tools[]` in the Completions spelling.
+pub(super) fn tool_definitions(tools: &[ToolDefinition]) -> Vec<Value> {
     tools
         .iter()
         .map(|tool| {
             serde_json::json!({
                 "type": "function",
                 "function": {
-                    "name": tool.get("name").cloned().unwrap_or(Value::Null),
-                    "description": tool.get("description").cloned().unwrap_or(Value::Null),
-                    "parameters": tool.get("input_schema").cloned().unwrap_or(Value::Null),
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.input_schema,
                 },
             })
         })
@@ -192,7 +192,7 @@ fn encode(
 pub fn render_completions_request_pretty(
     model: &str,
     system: &str,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     tool_choice: ToolChoice,
     turns: &[WireTurn],
 ) -> Result<String, super::Error> {
@@ -216,7 +216,7 @@ pub fn render_completions_request_pretty(
 pub(super) fn completions_request<'a>(
     model: &'a str,
     messages: Vec<Message>,
-    tools: &[Value],
+    tools: &[ToolDefinition],
     tool_choice: ToolChoice,
     params: &RequestParams<'a>,
 ) -> CompletionsRequest<'a> {

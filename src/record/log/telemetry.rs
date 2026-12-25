@@ -106,7 +106,8 @@ pub enum Telemetry {
         outcome: String,
         account_bytes: usize,
     },
-    /// The `tools[]` the session advertises, as sent: appended at boot, and at a resume
+    /// The `tools[]` the session advertises, in the Messages spelling whichever dialect
+    /// the session sends: appended at boot, and at a resume
     /// when it differs from the last one recorded (docs/resumption.md). The array is
     /// kept as `Value`s, whose object keys serialize sorted, so equal tool sets are
     /// equal values. Offline readers (`dev wire`, the triage replay) rebuild the request

@@ -101,7 +101,7 @@ impl Client {
     pub(super) async fn send_with_thinking_fallback(
         &self,
         turns: &[WireTurn],
-        tools: &[Value],
+        tools: &[ToolDefinition],
         tool_choice: ToolChoice,
         cap: Option<u32>,
         mut abort: Pin<&mut Notified<'_>>,

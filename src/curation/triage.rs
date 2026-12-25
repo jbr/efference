@@ -41,7 +41,8 @@ use serde_json::{Value, json};
 use crate::curation::inbox::ShownNotification;
 use crate::inference::api::{
     Client, Completion, PlanState, RequestUsage, RetrySurface, STREAM_ABORT_ATTEMPTS, Streamed,
-    ToolChoice, UpstreamFailureState, UpstreamRetryCell, stream_abort_backoff, stream_abort_retry,
+    ToolChoice, ToolDefinition, UpstreamFailureState, UpstreamRetryCell, stream_abort_backoff,
+    stream_abort_retry,
 };
 use crate::record::log::context::Item;
 use crate::record::log::{
@@ -272,7 +273,7 @@ pub struct Triager {
 #[derive(Clone)]
 struct OwnTriage {
     client: Client,
-    tools: Vec<Value>,
+    tools: Vec<ToolDefinition>,
     /// Force the asked-for tool (`tool_choice: {type: tool}`) rather than `auto`.
     /// The default: the first separate-model run opened five of eight triages with an
     /// invented work call (backlog/inbox/distiller-experiment.md), and forcing removes that
@@ -414,7 +415,7 @@ impl Triager {
     fn envelope<'a>(
         &'a self,
         agent: &Client,
-        agent_tools: &'a [Value],
+        agent_tools: &'a [ToolDefinition],
         origin: RequestOrigin,
         choice: ToolChoice,
     ) -> Envelope<'a> {
@@ -426,7 +427,7 @@ impl Triager {
     }
 
     /// The `tools[]` a triage sends: the triage-only array when own, else the agent's.
-    fn tools<'a>(&'a self, agent: &'a [Value]) -> &'a [Value] {
+    fn tools<'a>(&'a self, agent: &'a [ToolDefinition]) -> &'a [ToolDefinition] {
         self.own.as_ref().map_or(agent, |o| o.tools.as_slice())
     }
 
@@ -449,7 +450,7 @@ impl Triager {
     // Asked of the triager beside `envelope`, the per-result accessor; the idle answer
     // ignores the triager's own configuration.
     #[allow(clippy::unused_self)]
-    fn idle_envelope<'a>(&self, agent: &Client, agent_tools: &'a [Value]) -> Envelope<'a> {
+    fn idle_envelope<'a>(&self, agent: &Client, agent_tools: &'a [ToolDefinition]) -> Envelope<'a> {
         Envelope {
             client: agent.with_origin(RequestOrigin::Triage),
             tools: agent_tools,
@@ -469,7 +470,7 @@ impl Triager {
     pub async fn triage_results(
         &self,
         agent: &Client,
-        agent_tools: &[Value],
+        agent_tools: &[ToolDefinition],
         input: TriageInput<'_>,
         on_delta: &(dyn Fn(Streamed) + Sync),
     ) -> Result<HoldOutcome, HoldFailure> {
@@ -596,7 +597,7 @@ impl Triager {
     pub async fn triage(
         &self,
         agent: &Client,
-        agent_tools: &[Value],
+        agent_tools: &[ToolDefinition],
         prefix: &[LogEntry],
         inbox: &[ShownNotification],
         background: &[BgView],

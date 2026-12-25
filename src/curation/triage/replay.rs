@@ -1,6 +1,7 @@
 //! Dev-tool inspection and single-shot replay without retries (docs/triage.md).
 
 use super::*;
+use crate::inference::api::ToolDefinition;
 
 mod idle;
 
@@ -90,7 +91,7 @@ impl Triager {
     pub async fn attempt(
         &self,
         agent: &Client,
-        agent_tools: &[Value],
+        agent_tools: &[ToolDefinition],
         view: TriageView,
         input: TriageInput<'_>,
     ) -> Result<TriageAttempt, String> {

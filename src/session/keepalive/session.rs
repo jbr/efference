@@ -3,7 +3,7 @@
 //! reads them is in `keepalive.rs`.
 
 use super::*;
-use crate::inference::api::SentRequest;
+use crate::inference::api::{SentRequest, ToolDefinition};
 use crate::protocol::state::{KeepaliveSkip, KeepaliveSkipReason};
 use crate::record::log::{KeepaliveStop, KeepaliveStopReason, Telemetry};
 
@@ -53,7 +53,7 @@ impl Session {
     pub(crate) fn ping_request(
         &self,
         lineage: CacheLineage,
-        tools: &[Value],
+        tools: &[ToolDefinition],
     ) -> Option<SentRequest> {
         match lineage {
             CacheLineage::Main => {
