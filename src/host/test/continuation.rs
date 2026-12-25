@@ -136,6 +136,38 @@ fn a_finished_turn_declines_in_every_dialect() {
     }
 }
 
+/// An answer the output limit cut before any output is on the record with nothing but its
+/// role, and projects to nothing (docs/transport.md). It is the model's answer all the same:
+/// a bare continue would send the history it answered again. A message after it continues.
+#[test]
+fn an_answer_that_projects_to_nothing_is_not_continuable() {
+    use crate::record::log::{AssistantOutput, CompletionsMessage};
+    let (shared, _rx) = Session::in_memory();
+    shared.append(1, user("hello")).unwrap();
+    let message = CompletionsMessage::from_map(serde_json::Map::new());
+    let answer = Payload::assistant(AssistantOutput::Completions(message));
+    shared.append(1, answer).unwrap();
+    // A record-only entry after it leaves it the last thing said.
+    shared.append(1, aborted_attempt()).unwrap();
+    shared.going_idle();
+    let completed = "nothing to continue: the last turn completed";
+    assert_eq!(
+        shared
+            .request_continue(Default::default())
+            .map_err(crate::session::continuation::NotContinuable::message),
+        Err(completed)
+    );
+    let state: Value = serde_json::from_str(&shared.state_json()).unwrap();
+    assert!(
+        state["verbs"]["continue"].to_string().contains(completed),
+        "{}",
+        state["verbs"]
+    );
+
+    shared.append(2, user("go on")).unwrap();
+    assert!(shared.request_continue(Default::default()).is_ok());
+}
+
 /// Record-only entries project to nothing, so a trajectory that gave up mid-stream
 /// still shows the tail it had before the failure — which is what makes the
 /// stalled session continuable rather than "completed".

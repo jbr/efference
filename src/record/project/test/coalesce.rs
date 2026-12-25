@@ -123,3 +123,37 @@ fn user_turn_after_tool_result_merges_into_one_message() {
         messages[1].content[1]
     );
 }
+
+/// A Chat Completions turn cut off at the output limit while still thinking can be on the
+/// record with nothing but its role, which is not a valid message: it projects to nothing,
+/// and the user turns around it are one. An empty `content` is a valid message and stays.
+#[test]
+fn a_completions_turn_with_only_a_role_projects_to_nothing() {
+    use crate::record::log::CompletionsMessage;
+    let log = |message: Value| {
+        let Value::Object(message) = message else {
+            panic!("a message is an object");
+        };
+        let message = CompletionsMessage::from_map(message);
+        vec![
+            entry(0, 0, Payload::user("hello")),
+            entry(
+                1,
+                0,
+                Payload::assistant(AssistantOutput::Completions(message)),
+            ),
+            entry(2, 0, Payload::user("go on")),
+        ]
+    };
+    let one_turn = [WireTurn::User(vec![
+        UserPart::Text("hello".into()),
+        UserPart::Text("go on".into()),
+    ])];
+    assert_eq!(
+        project_semantic(&log(json!({"role": "assistant"}))),
+        one_turn
+    );
+    assert_eq!(project_semantic(&log(json!({}))), one_turn);
+    let empty = project_semantic(&log(json!({"role": "assistant", "content": ""})));
+    assert_eq!(empty.len(), 3);
+}

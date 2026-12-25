@@ -361,6 +361,11 @@ impl Session {
         project_semantic(self.log.lock().unwrap().entries())
     }
 
+    /// Whose word the conversation ends on (docs/log-and-projection.md).
+    pub(super) fn conversation_tail(&self) -> ConversationTail {
+        conversation_tail(self.log.lock().unwrap().entries())
+    }
+
     /// Adopt a consolidation written over the `frozen` snapshot, unless something
     /// appended since changes what that range projects to (docs/consolidate.md): a
     /// fold, a rollback, a verdict on a result at or before the snapshot's end, or

@@ -187,7 +187,10 @@ impl Session {
     /// as a submitted turn is. A user-role tail means the model has not answered
     /// the last thing on the wire; an assistant-role tail means it has, and
     /// re-prompting it is a request ending on the model's turn, which providers
-    /// answer with an error, nothing, or a repeat (docs/transport.md).
+    /// answer with an error, nothing, or a repeat (docs/transport.md). An answer that
+    /// projects to nothing is an answer all the same ([`conversation_tail`]).
+    ///
+    /// [`conversation_tail`]: crate::record::project::conversation_tail
     ///
     /// It reads the dialect-neutral fold, not one dialect's encoding: the Messages
     /// encoding drops Responses and Completions assistant turns, so on those
@@ -200,16 +203,10 @@ impl Session {
         if self.pending_batch().is_some() {
             return None;
         }
-        let turns = self.project_turns();
-        let Some(last) = turns
-            .iter()
-            .rev()
-            .find(|turn| !matches!(turn, WireTurn::Breakpoint))
-        else {
-            return Some(NotContinuable::Empty);
-        };
-        let WireTurn::Assistant(output) = last else {
-            return None;
+        let output = match self.conversation_tail() {
+            ConversationTail::Empty => return Some(NotContinuable::Empty),
+            ConversationTail::User => return None,
+            ConversationTail::Assistant(output) => output,
         };
         Some(match output.tool_calls() {
             Ok(calls) if calls.is_empty() => NotContinuable::Completed,

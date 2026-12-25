@@ -359,3 +359,86 @@ fn readable_reasoning_is_released_at_its_first_non_trace_character() {
         .collect();
     assert_eq!(thinking, ["Haiku:", " 5", "-7"]);
 }
+
+/// Gemini's own endpoint leaves thinking out of `completion_tokens`: the recording has 52
+/// there, and a total 130 above its prompt.
+#[test]
+fn gemini_thinking_is_counted_as_output() {
+    let (completion, _) = assemble(include_str!("../gemini_parallel_tool.sse"));
+    assert_eq!(completion.usage.input_tokens, 212);
+    assert_eq!(completion.usage.output_tokens, 130);
+}
+
+/// Every other recording's total is its prompt and completion together, so its output is
+/// the `completion_tokens` it reported.
+#[test]
+fn a_total_that_adds_up_leaves_completion_tokens_as_the_output() {
+    let recordings = [
+        (
+            "deepseek_flash_text",
+            include_str!("../deepseek_flash_text.sse"),
+        ),
+        (
+            "deepseek_flash_tool",
+            include_str!("../deepseek_flash_tool.sse"),
+        ),
+        (
+            "deepseek_pro_tool",
+            include_str!("../deepseek_pro_tool.sse"),
+        ),
+        ("inception_text", include_str!("../inception_text.sse")),
+        ("inception_tool", include_str!("../inception_tool.sse")),
+        (
+            "mistral_reasoning",
+            include_str!("../mistral_reasoning.sse"),
+        ),
+        (
+            "mistral_reasoning_tool",
+            include_str!("../mistral_reasoning_tool.sse"),
+        ),
+        ("mistral_text", include_str!("../mistral_text.sse")),
+        ("mistral_tool", include_str!("../mistral_tool.sse")),
+        ("ollama_tool", include_str!("../ollama_tool.sse")),
+        (
+            "openrouter_claude",
+            include_str!("../openrouter_claude.sse"),
+        ),
+        (
+            "openrouter_gemini",
+            include_str!("../openrouter_gemini.sse"),
+        ),
+        (
+            "subq_encrypted_tool",
+            include_str!("../subq_encrypted_tool.sse"),
+        ),
+    ];
+    for (name, capture) in recordings {
+        let reported = capture
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line.strip_prefix("data: ")?).ok())
+            .filter_map(|chunk| chunk["usage"]["completion_tokens"].as_u64())
+            .max()
+            .unwrap_or_else(|| panic!("{name} reports usage"));
+        let (completion, _) = assemble(capture);
+        assert_eq!(completion.usage.output_tokens, reported, "{name}");
+    }
+}
+
+/// A Gemini turn that spent its whole output limit thinking returns no content and a
+/// `completion_tokens` of 0. The thinking counted, it is a turn cut off at the limit and
+/// not an empty stream.
+#[test]
+fn a_gemini_turn_spent_thinking_ends_at_the_output_limit() {
+    let chunk = serde_json::json!({
+        "choices": [{"delta": {"role": "assistant"}, "finish_reason": "length", "index": 0}],
+        "model": "gemini-3.7-flash",
+        "usage": {"completion_tokens": 0, "prompt_tokens": 54514, "total_tokens": 58610},
+    });
+    let (completion, _) = assemble(&format!("data: {chunk}\n\ndata: [DONE]\n"));
+    assert_eq!(failure(&completion).map(|failure| &failure.why), None);
+    assert_eq!(
+        completion.finish.as_ref().map(|finish| &finish.reason),
+        Some(&FinishReason::OutputCap)
+    );
+    assert_eq!(completion.usage.output_tokens, 4096);
+}

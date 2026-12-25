@@ -37,7 +37,8 @@ use crate::record::log::{
 };
 use crate::record::persist::Log;
 use crate::record::project::{
-    ApiMessage, ImagePlacement, Retention, RetentionFold, WireTurn, project_semantic, project_with,
+    ApiMessage, ConversationTail, ImagePlacement, Retention, RetentionFold, WireTurn,
+    conversation_tail, project_semantic, project_with,
 };
 use crate::tools::Interrupt;
 use crate::tools::process_monitor::{BgView, ProcessMonitor};

@@ -929,7 +929,8 @@ idling** — a blank submit never lands a `User` entry and never starts a turn.
   - an approval gate is pending — resolve it instead
   - a question is pending — answer it with a turn
   - the session has no turns yet (nothing projects)
-  - the last turn completed (the wire ends in a final assistant response)
+  - the last turn completed (the wire ends in a final assistant response, or in one with
+    no output, which is not sent)
   - the last tool call has no result (the wire ends in an unanswered `tool_use`,
     a shape the API rejects)
 

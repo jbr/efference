@@ -69,6 +69,8 @@ struct WireUsage {
     #[serde(default)]
     completion_tokens: Option<u64>,
     #[serde(default)]
+    total_tokens: Option<u64>,
+    #[serde(default)]
     prompt_tokens_details: Option<PromptDetails>,
 }
 
@@ -79,6 +81,18 @@ struct PromptDetails {
 }
 
 impl WireUsage {
+    /// Everything the model generated. Gemini's own endpoint leaves thinking out of
+    /// `completion_tokens` and includes it in the total (docs/transport.md). This assumes
+    /// that `prompt_tokens` includes the cached tokens wherever `total_tokens` does: a
+    /// server that left them out of the prompt alone would have them counted as output.
+    fn output(&self) -> u64 {
+        let beyond_prompt = match (self.total_tokens, self.prompt_tokens) {
+            (Some(total), Some(prompt)) => total.saturating_sub(prompt),
+            _ => 0,
+        };
+        self.completion_tokens.unwrap_or(0).max(beyond_prompt)
+    }
+
     fn normalized(&self) -> Usage {
         let cached = self
             .prompt_tokens_details
@@ -87,7 +101,7 @@ impl WireUsage {
             .unwrap_or(0);
         Usage {
             input_tokens: self.prompt_tokens.unwrap_or(0).saturating_sub(cached),
-            output_tokens: self.completion_tokens.unwrap_or(0),
+            output_tokens: self.output(),
             cache_creation_input_tokens: 0,
             cache_read_input_tokens: cached,
         }

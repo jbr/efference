@@ -1376,7 +1376,22 @@ reasoning, prose; a chunk carrying two parallel calls starts only the first live
 `input_tokens = prompt_tokens − cached_tokens`. Mistral puts usage on the last content
 chunk; OpenRouter, DeepSeek, and Inception send a separate chunk with empty `choices`.
 All four reported `prompt_tokens_details.cached_tokens`, and OpenRouter's carries
-inline `cost`.
+inline `cost`. `output_tokens` is `total_tokens − prompt_tokens` when that is more than
+`completion_tokens`: Gemini's own endpoint leaves thinking out of `completion_tokens` and
+includes it in the total, and in every other recording the total is the sum of the two. A
+Gemini turn that spent its whole output limit thinking reports a `completion_tokens` of 0
+and no content; with its thinking counted it ends as cut off at the limit
+(`finish_reason: length`), not as an empty stream. The difference
+assumes that `prompt_tokens` includes cached tokens wherever `total_tokens` does, as in
+every recording; a server that left them out of the prompt alone would have them counted
+as output. An assistant message on the record with only a `role`, which such a cut-off turn
+can be, is not a valid message and projects to nothing: the user entries and
+tool results on either side of it share one user turn, while a triage text or a summary
+still starts its own.
+It is the model's answer all the same (`project::conversation_tail`), so a bare continue
+after it is refused as after any other ([control-api.md](control-api.md)). One whose
+`content` is the empty string is valid and is sent. Whether Google bills those tokens as
+output has not been checked.
 
 **Request.** The preamble leads as a `system` message, and assistant turns replay as
 stored. A tool result is a `role: "tool"` message with string content. A `tool`

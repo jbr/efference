@@ -32,6 +32,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 - Python, YAML, Markdown, TOML and CSS are colored correctly in the web client. Text inside Python quotes was colored as code, and what followed a triple-quoted string, a YAML block or a CSS `@media` rule was colored wrongly.
 
+- Token counts for Gemini on Google's own endpoint include its thinking, which was left out of the output count. A Gemini turn that spends its whole output limit thinking is reported as cut off at the limit instead of as an empty response.
+
 - A new session on a model with a prompt cache no longer pays twice to store its opening, and neither does the first turn after a compaction: the request that writes the title is sent once the first response has started. The first title appears about a second later, on models without a prompt cache too, and a session archived before its first title arrives stays untitled until it is resumed and has another turn. When triage has a model of its own, its title request does not wait.
 
 - When a connection to a provider drops or times out, the status line of the TUI and the web client names the cause while the request is retried, and the final error includes it (`connection lost <- timed out`). For the main, triage and spotter models, the session log also records each such attempt and the output limit sent with each request; for a decision-model spotter it records only how the request ended.

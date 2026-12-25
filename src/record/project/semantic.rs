@@ -371,6 +371,39 @@ pub fn project_semantic(log: &[LogEntry]) -> Vec<WireTurn> {
 /// [`project_semantic`] for one reader (docs/summary.md): the same fold, with the
 /// summaries addressed to the other reader left out.
 pub fn project_semantic_for(log: &[LogEntry], reader: Reader) -> Vec<WireTurn> {
+    fold(log, reader).0
+}
+
+/// Whose word a conversation ends on ([`conversation_tail`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum ConversationTail {
+    /// Nothing has been said.
+    Empty,
+    /// The user's side, tool results included: the model has not answered it.
+    User,
+    /// The model's answer.
+    Assistant(AssistantOutput),
+}
+
+/// Whose word the conversation in `log` ends on. This is not the same as the last turn of
+/// [`project_semantic`]: an answer with no output projects to nothing (docs/transport.md),
+/// and it still answered what came before it.
+pub fn conversation_tail(log: &[LogEntry]) -> ConversationTail {
+    let (mut turns, unsent) = fold(log, Reader::Main);
+    if let Some(output) = unsent {
+        return ConversationTail::Assistant(output.clone());
+    }
+    turns.retain(|turn| !matches!(turn, WireTurn::Breakpoint));
+    match turns.pop() {
+        None => ConversationTail::Empty,
+        Some(WireTurn::Assistant(output)) => ConversationTail::Assistant(output),
+        Some(_) => ConversationTail::User,
+    }
+}
+
+/// The turns `log` projects to, and the answer that ends it when that answer projects to
+/// nothing.
+fn fold(log: &[LogEntry], reader: Reader) -> (Vec<WireTurn>, Option<&AssistantOutput>) {
     let skipped = super::skipped_seqs(log);
     let (boundaries, elided) = extract_boundaries(log, &skipped, reader);
     let verdicts = crate::record::log::result_verdicts(log);
@@ -396,6 +429,8 @@ pub fn project_semantic_for(log: &[LogEntry], reader: Reader) -> Vec<WireTurn> {
         }
     };
     let elided: HashSet<Seq> = elided;
+    // The last answer left out, with what had been projected by then.
+    let mut unsent: Option<(&AssistantOutput, usize, usize)> = None;
 
     for entry in log {
         if !skipped.contains(&entry.seq) {
@@ -430,6 +465,14 @@ pub fn project_semantic_for(log: &[LogEntry], reader: Reader) -> Vec<WireTurn> {
                 output,
                 excluded: None,
             } => {
+                // A message with nothing but its role is not a valid one, so it is not sent
+                // (docs/transport.md).
+                if let AssistantOutput::Completions(message) = output
+                    && message.is_only_a_role()
+                {
+                    unsent = Some((output, turns.len(), pending.len()));
+                    continue;
+                }
                 // A turn with nothing left to send is passed over without a flush, so
                 // the user parts on either side of it stay one turn.
                 if let Some(output) = kept_thinking.sendable(entry.seq, output, &boundaries) {
@@ -490,6 +533,9 @@ pub fn project_semantic_for(log: &[LogEntry], reader: Reader) -> Vec<WireTurn> {
         boundary_cursor += 1;
     }
 
+    let unsent = unsent
+        .filter(|(_, sent, held)| (*sent, *held) == (turns.len(), pending.len()))
+        .map(|(output, ..)| output);
     flush(&mut pending, &mut turns);
-    turns
+    (turns, unsent)
 }

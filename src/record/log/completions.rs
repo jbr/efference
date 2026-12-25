@@ -67,6 +67,12 @@ impl CompletionsMessage {
         })
     }
 
+    /// Nothing besides `role`: not a message a server accepts, where one whose `content` is
+    /// the empty string is.
+    pub fn is_only_a_role(&self) -> bool {
+        self.0.keys().all(|key| key == "role")
+    }
+
     /// Visible prose in order: `content` as a string or its `text` parts, then a
     /// `refusal`.
     pub fn text(&self) -> Vec<&str> {
