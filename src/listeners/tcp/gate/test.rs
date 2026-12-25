@@ -5,6 +5,8 @@ use super::super::test::{armed, enrolled, tcp_server};
 use super::*;
 use trillium_testing::TestServer;
 
+mod worker;
+
 #[test]
 fn settings_is_only_a_global_shell_route() {
     for surface in [Surface::Host, Surface::Session] {

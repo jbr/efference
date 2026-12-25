@@ -2494,9 +2494,10 @@ browser text selection; a Markdown file opens in source mode for a valid target
 so the tint lands on the numbered line, while a target outside the file is
 dropped and the file keeps its normal mode. Every other link opens in a new
 tab, since following it in place would unload the session view.
-`/tree` and its `/tree/<path>` subtree are named in `SPA_ROUTES`
-(`src/listeners/tcp/gate.rs`), which is also what the service worker's offline
-fallback mirrors.
+`/tree` is named in `SPA_ROUTES` and its `/tree/<path>` subtree in `SPA_SUBTREES`
+(`src/listeners/tcp/gate.rs`), which are also what the service worker's offline
+fallback mirrors; `/settings`, a route at the listener's root only, is in
+`GLOBAL_ROUTES` beside them.
 
 The listing's ignore set is gitignore-derived and lives on the server
 ([web-bind.md](web-bind.md)); a file git cannot see is not discoverable here,
@@ -2540,8 +2541,11 @@ about what the agent did, and saying what the agent did is what this page is
 for. What is cached is the build's own hashed assets (cache-first, because the
 hash is the version) and the shell routes. The few public files the build does
 not hash (the manifest and every icon) are precached by name, and
-`src/listeners/tcp/gate.rs` names the same files as anonymous; changing their bytes means
-bumping `CACHE` in `sw.js`, or installed copies keep the old ones. Registration
+`src/listeners/tcp/gate.rs` names the same files as anonymous. A test beside the gate
+(`gate/test/worker.rs`) reads the worker's source and fails when its routes, file names
+or directories differ from the gate's, `/sw.js` and `/splash` excepted. Changing the
+files' bytes means bumping `CACHE` in `sw.js`, or installed copies keep the old ones.
+Registration
 (`src/pwa.ts`) is `/sw.js` in production and `/sw.js?dev=1` under Vite. In dev
 mode the worker installs no cache, answers no `fetch`, and deletes every
 `efference-shell-*` cache on activation, so HMR never receives a cached asset and

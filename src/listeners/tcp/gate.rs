@@ -33,22 +33,26 @@ impl Surface {
     /// Whether `path` is one of the web client's own routes here — what the SPA
     /// index answers, and nothing else (docs/web-client.md).
     ///
-    /// A session bind serves the client at its root, so its routes are exactly
-    /// [`SPA_ROUTES`]. A host serves the same client at its root *and* the
-    /// single-session view under `/sessions/<id>/`, which is the base that client
-    /// joins its control paths onto (docs/web-client.md), so every route is answered
+    /// A session bind serves the client at its root, so its routes are
+    /// [`SPA_ROUTES`], [`SPA_SUBTREES`] and [`GLOBAL_ROUTES`]. A host serves the
+    /// same client at its root *and* the single-session view under
+    /// `/sessions/<id>/`, which is the base that client joins its control paths
+    /// onto (docs/web-client.md), so every route but the global ones is answered
     /// there too. The enumeration stays exact either way: `/sessions/<id>/anything`
     /// outside the named routes and the `/tree/` subtree is still a `404`.
     pub(in crate::listeners) fn spa_route(self, path: &str) -> bool {
-        // Global only: do not strip a session prefix before checking settings.
-        if path == "/settings" {
+        // Checked before a session prefix is stripped: these have no such spelling.
+        if GLOBAL_ROUTES.contains(&path) {
             return true;
         }
         let route = match self {
             Surface::Host => session_scoped(path).unwrap_or(path),
             Surface::Session => path,
         };
-        SPA_ROUTES.contains(&route) || route.starts_with("/tree/")
+        SPA_ROUTES.contains(&route)
+            || SPA_SUBTREES
+                .iter()
+                .any(|subtree| route.starts_with(subtree))
     }
 
     /// Whether `path` costs nothing here; everything else costs a device token.
@@ -223,10 +227,10 @@ pub(crate) fn gate(auth: Arc<TcpAuth>, surface: Surface) -> impl trillium::Handl
 /// it: this predicate, and the service worker's navigation fallback
 /// (`web/public/sw.js`), which serves the cached shell for exactly these paths
 /// when offline. A route added to one and not the other is a route that works
-/// online and 404s from the home screen, or the reverse. New client routing is
-/// added here, not by loosening the predicate. The one exception is spelled out
-/// rather than enumerated: `/tree`'s own subtree opens the viewer on a named
-/// file, and both sides state that prefix rule.
+/// online and 404s from the home screen, or the reverse; `test/worker.rs` compares the
+/// two, and the lists below, and fails on a difference. New client routing is
+/// added here, not by loosening the predicate. Two kinds of route have a list of
+/// their own: [`SPA_SUBTREES`] and [`GLOBAL_ROUTES`].
 ///
 /// - `/` — the session view, and the installed app's `start_url`. At a host's root
 ///   it is the session list instead; the client tells the two bindings apart by
@@ -237,6 +241,14 @@ pub(crate) fn gate(auth: Arc<TcpAuth>, surface: Surface) -> impl trillium::Handl
 ///   names a directory, the spelling the client's boot reads. The file's bytes
 ///   are still fetched through `/files`; only the shell route moves.
 const SPA_ROUTES: [&str; 2] = ["/", "/tree"];
+
+/// The client routes that are a prefix rule, relative to the base as [`SPA_ROUTES`] is:
+/// anything under `/tree/` opens the viewer on the file it names.
+const SPA_SUBTREES: [&str; 1] = ["/tree/"];
+
+/// The client routes at the listener's root only, on either binding: `/settings` is not a
+/// route under `/sessions/<id>`.
+const GLOBAL_ROUTES: [&str; 1] = ["/settings"];
 
 /// The build's own directories, served at the listener's root whichever binding
 /// answered the shell. `/assets` and `/fonts` mirror `isCacheable` in
