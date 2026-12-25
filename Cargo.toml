@@ -337,3 +337,7 @@ unused_self = "warn"
 inherits = "release"
 lto = "thin"
 
+# Optimised in dev and test builds too: unoptimised, resizing one screenshot takes
+# seconds. A dependency, so it is compiled once and then cached.
+[profile.dev.package.image]
+opt-level = 3

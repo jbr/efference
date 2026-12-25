@@ -54,13 +54,19 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # No debug info, which CI reads none of: a panic names its file and line without
+  # it. It takes about a third off this crate's test build (process/pull-requests.md). At
+  # workflow level because the cache key covers CARGO_* variables, and both jobs
+  # compute one. Release builds use another profile.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   # A pull request's run restores the dependency cache that a run on main saved; a cache
   # saved by another pull request is out of its reach. Nothing else runs on main in the
   # private repository, so this job asks whether main has a cache under the current key
-  # (the toolchain and Cargo.lock), and `check` runs there only when it has none: after a
-  # dependency change, a new stable toolchain, or an eviction. About a minute per merge.
+  # (the toolchain, Cargo.lock, Cargo.toml's content and the CARGO_* variables), and
+  # `check` runs there only when it has none: after a change to one of those, or an
+  # eviction. About a minute per merge.
   seeded:
     name: Dependency cache lookup
     if: ${{ github.event.repository.private && github.event_name == 'push' }}

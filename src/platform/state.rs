@@ -57,6 +57,11 @@ pub fn open(path: &Path, schema: &str) -> Result<Connection, Error> {
     }
     let connection = Connection::open(path)?;
     connection.busy_timeout(BUSY_TIMEOUT)?;
+    // A test's database is a scratch file, and hundreds of tests write one, so
+    // flushing each write to disk is time spent waiting that no test reads
+    // (process/testing.md).
+    #[cfg(test)]
+    connection.pragma_update(None, "synchronous", "OFF")?;
     connection.execute_batch(schema)?;
     Ok(connection)
 }
