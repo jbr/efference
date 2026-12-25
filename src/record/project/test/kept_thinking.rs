@@ -313,3 +313,45 @@ fn another_dialects_reasoning_stays() {
         Some(&WireTurn::Assistant(kept))
     );
 }
+
+/// The kept answer that only thought is not on the wire, and the conversation still ends
+/// where it would with an answer that is: on the model's word when a summary replaced what
+/// came before the answer, and on the summary, a user turn the model has not answered,
+/// when it replaced the answer itself or something after it.
+#[test]
+fn a_skipped_answer_ends_the_conversation_as_a_sent_one_does() {
+    let only = || Payload::assistant(AssistantOutput::Messages(vec![thinking("only")]));
+    let main = LoggedInference::new("anthropic", Provider::Anthropic, "claude-opus-5-6");
+    let compaction = |upto| Payload::Summary(Summary::compaction(upto, "digest", main.clone()));
+    let failed = || Payload::Assistant {
+        output: AssistantOutput::Messages(vec![thinking("failed")]),
+        excluded: Some(Exclusion::Empty),
+    };
+    // Seqs: user 1, assistant 2, user 3, answer 4, a record-only turn 5, summary 6.
+    for (summary, on_the_answer) in [
+        (summary(1, 2), true),
+        (compaction(2), true),
+        (compaction(3), true),
+        (summary(3, 4), false),
+        (compaction(4), false),
+        (summary(5, 5), false),
+    ] {
+        for answer in [only(), thought("answer")] {
+            let log = log_of(vec![
+                Payload::user("a"),
+                thought("first"),
+                Payload::user("b"),
+                answer,
+                failed(),
+                summary.clone(),
+            ]);
+            let tail = conversation_tail(&log);
+            assert_eq!(
+                matches!(tail, ConversationTail::Assistant(_)),
+                on_the_answer,
+                "{summary:?}: {tail:?}"
+            );
+            assert_ne!(tail, ConversationTail::Empty);
+        }
+    }
+}

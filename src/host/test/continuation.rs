@@ -136,6 +136,43 @@ fn a_finished_turn_declines_in_every_dialect() {
     }
 }
 
+/// An answer that is only thinking is left out of the wire once a summary adopted under its
+/// request replaces text before it (docs/log-and-projection.md). It is the model's answer
+/// all the same, so a bare continue is refused as it was before the summary.
+#[test]
+fn an_answer_a_summary_leaves_nothing_of_is_not_continuable() {
+    use crate::record::log::{
+        AssistantOutput, LoggedInference, MessagesOutputBlock, Provider, Summary,
+    };
+    let main = LoggedInference::new("anthropic", Provider::Anthropic, "claude-opus-5-6");
+    let (shared, _rx) = Session::in_memory();
+    let preamble = Payload::preamble("You are m.", " …", Default::default(), Some(main));
+    shared.append(0, preamble).unwrap();
+    shared.append(1, user("hello")).unwrap();
+    shared.append(1, assistant_text("hi")).unwrap();
+    shared.append(2, user("think it over")).unwrap();
+    let only_thought = AssistantOutput::Messages(vec![MessagesOutputBlock::Thinking {
+        text: "pondering".into(),
+        signature: "sig".into(),
+    }]);
+    shared.append(2, Payload::assistant(only_thought)).unwrap();
+    shared.going_idle();
+    let refused = Err("nothing to continue: the last turn completed");
+    let ask = || {
+        shared
+            .request_continue(Default::default())
+            .map_err(crate::session::continuation::NotContinuable::message)
+    };
+    assert_eq!(ask(), refused);
+    let account = Summary::consolidation(1, 2, "account");
+    shared.append(2, Payload::Summary(account)).unwrap();
+    assert!(matches!(
+        shared.project_turns().last(),
+        Some(crate::record::project::WireTurn::User(_))
+    ));
+    assert_eq!(ask(), refused);
+}
+
 /// An answer the output limit cut before any output is on the record with nothing but its
 /// role, and projects to nothing (docs/transport.md). It is the model's answer all the same:
 /// a bare continue would send the history it answered again. A message after it continues.

@@ -551,7 +551,10 @@ paired. Blocks before the range and blocks minted since the summary stay.
   left out, those later blocks can be refused once. The direct Anthropic connection
   recovers from that; other connections do not.
 - **A turn left with no call and no text** is skipped, and the user parts on either side
-  of it form one turn.
+  of it form one turn. It is still the model's answer: when nothing on the wire comes after
+  it, `conversation_tail` returns it, and a bare continue is refused
+  ([control-api.md](control-api.md)). A summary that replaced the answer itself is a user
+  turn the model has not answered, so a continue after it starts a turn.
 - **Claude only**: the model in the latest `Preamble` before the turn has `claude` in
   its id. Gemini on the Messages dialect refuses a replayed call with no thought
   signature, and a log with no recorded model is projected unchanged. Reasoning in the

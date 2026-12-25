@@ -386,8 +386,9 @@ pub enum ConversationTail {
 }
 
 /// Whose word the conversation in `log` ends on. This is not the same as the last turn of
-/// [`project_semantic`]: an answer with no output projects to nothing (docs/transport.md),
-/// and it still answered what came before it.
+/// [`project_semantic`]: a message with only a role projects to nothing (docs/transport.md),
+/// as does an answer of which a summary left nothing (docs/log-and-projection.md), and each
+/// still answered what came before it.
 pub fn conversation_tail(log: &[LogEntry]) -> ConversationTail {
     let (mut turns, unsent) = fold(log, Reader::Main);
     if let Some(output) = unsent {
@@ -478,6 +479,8 @@ fn fold(log: &[LogEntry], reader: Reader) -> (Vec<WireTurn>, Option<&AssistantOu
                 if let Some(output) = kept_thinking.sendable(entry.seq, output, &boundaries) {
                     flush(&mut pending, &mut turns);
                     turns.push(WireTurn::Assistant(output.into_owned()));
+                } else {
+                    unsent = Some((output, turns.len(), pending.len()));
                 }
             }
             Payload::ToolResult { call_id, raw, wire } => {

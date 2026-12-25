@@ -27,9 +27,9 @@ pub(crate) enum NotContinuable {
     Asking,
     /// The log projects to nothing — there is no wire to re-prompt.
     Empty,
-    /// The wire ends in a final assistant response: re-prompting identical bytes
-    /// would spend a round-trip on a wire the model has already answered
-    /// (docs/control-api.md).
+    /// The conversation ends on the model's answer, sent or not: re-prompting
+    /// identical bytes would spend a round-trip on a wire the model has already
+    /// answered (docs/control-api.md).
     Completed,
     /// The wire ends in an assistant `tool_use` with no paired result — a shape
     /// the API rejects, so continuing could only fail.
