@@ -69,8 +69,8 @@ async fn a_ping_returns_usage_when_the_cap_cuts_a_tool_call() {
     let usage = ping(&client)
         .await
         .expect("the cap's cut of a tool call is accepted");
-    assert_eq!(usage.usage.input_tokens, 10);
-    assert_eq!(usage.usage.output_tokens, 5);
+    assert_eq!(usage.usage.input, 10);
+    assert_eq!(usage.usage.output, 5);
 }
 
 /// The same acceptance when the cut left arguments the derived view can parse: the
@@ -81,7 +81,7 @@ async fn a_ping_returns_usage_when_the_cap_cuts_a_call_whose_arguments_parse() {
     let usage = ping(&client)
         .await
         .expect("a parseable call cut by the cap is accepted");
-    assert_eq!(usage.usage.input_tokens, 10);
+    assert_eq!(usage.usage.input, 10);
 }
 
 /// A failed response carrying usage and a call still fails the ping: the cap is the

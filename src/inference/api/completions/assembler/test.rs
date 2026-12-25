@@ -70,7 +70,7 @@ fn openrouter_claude_assembles_reasoning_details_and_split_arguments() {
         Some("Amazon Bedrock")
     );
     assert!(completion.receipt.cost.is_some());
-    assert_eq!(completion.usage.output_tokens, 335);
+    assert_eq!(completion.usage.output, 335);
     assert!(failure(&completion).is_none());
     assert!(matches!(live.first(), Some(Streamed::Thinking { .. })));
     assert!(live.iter().any(|s| matches!(s, Streamed::ToolStart { .. })));
@@ -177,8 +177,8 @@ fn mistral_parallel_calls_in_one_chunk() {
             ),
         ]
     );
-    assert_eq!(completion.usage.input_tokens, 91);
-    assert_eq!(completion.usage.output_tokens, 27);
+    assert_eq!(completion.usage.input, 91);
+    assert_eq!(completion.usage.output, 27);
 }
 
 /// Gemini's own endpoint sends each parallel call whole in its own chunk, with no
@@ -286,8 +286,8 @@ fn inception_nulls_and_cached_tokens() {
         serde_json::to_value(message(&completion)).unwrap(),
         serde_json::json!({"content": "Hello, how are you today?"})
     );
-    assert_eq!(completion.usage.cache_read_input_tokens, 3);
-    assert_eq!(completion.usage.input_tokens, 6);
+    assert_eq!(completion.usage.cache_read, 3);
+    assert_eq!(completion.usage.input, 6);
     let (completion, _) = assemble(include_str!("../inception_tool.sse"));
     assert_eq!(message(&completion).tool_calls().unwrap().len(), 1);
     assert_eq!(
@@ -365,8 +365,8 @@ fn readable_reasoning_is_released_at_its_first_non_trace_character() {
 #[test]
 fn gemini_thinking_is_counted_as_output() {
     let (completion, _) = assemble(include_str!("../gemini_parallel_tool.sse"));
-    assert_eq!(completion.usage.input_tokens, 212);
-    assert_eq!(completion.usage.output_tokens, 130);
+    assert_eq!(completion.usage.input, 212);
+    assert_eq!(completion.usage.output, 130);
 }
 
 /// Every other recording's total is its prompt and completion together, so its output is
@@ -420,7 +420,7 @@ fn a_total_that_adds_up_leaves_completion_tokens_as_the_output() {
             .max()
             .unwrap_or_else(|| panic!("{name} reports usage"));
         let (completion, _) = assemble(capture);
-        assert_eq!(completion.usage.output_tokens, reported, "{name}");
+        assert_eq!(completion.usage.output, reported, "{name}");
     }
 }
 
@@ -440,5 +440,5 @@ fn a_gemini_turn_spent_thinking_ends_at_the_output_limit() {
         completion.finish.as_ref().map(|finish| &finish.reason),
         Some(&FinishReason::OutputCap)
     );
-    assert_eq!(completion.usage.output_tokens, 4096);
+    assert_eq!(completion.usage.output, 4096);
 }

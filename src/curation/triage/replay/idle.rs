@@ -87,14 +87,11 @@ impl IdleAttempt {
     }
 
     pub fn output_tokens(&self) -> u64 {
-        self.usage.iter().map(|u| u.usage.output_tokens).sum()
+        self.usage.iter().map(|u| u.usage.output).sum()
     }
 
     pub fn cache_read_tokens(&self) -> u64 {
-        self.usage
-            .iter()
-            .map(|u| u.usage.cache_read_input_tokens)
-            .sum()
+        self.usage.iter().map(|u| u.usage.cache_read).sum()
     }
 
     /// What the attempt decided, compactly — the per-draw trace in the report.

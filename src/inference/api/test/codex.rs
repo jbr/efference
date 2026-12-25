@@ -264,8 +264,8 @@ async fn codex_keepalive_caps_output_where_a_turn_sends_no_cap() {
         )
         .await
         .unwrap();
-    assert_eq!(ping.usage.cache_read_input_tokens, 900);
-    assert_eq!(ping.usage.output_tokens, 16);
+    assert_eq!(ping.usage.cache_read, 900);
+    assert_eq!(ping.usage.output, 16);
 
     let requests = upstream.requests();
     assert!(
@@ -303,8 +303,8 @@ async fn codex_primer_replays_the_turn_envelope_capped() {
         .await
         .expect("an implicit Responses lineage takes a primer")
         .expect("the mock backend answers the primer");
-    assert_eq!(primer.usage.cache_read_input_tokens, 900);
-    assert_eq!(primer.usage.output_tokens, 16);
+    assert_eq!(primer.usage.cache_read, 900);
+    assert_eq!(primer.usage.output, 16);
 
     let requests = upstream.requests();
     let mut turn_body = requests[0].json();
@@ -387,6 +387,6 @@ async fn primer_plants_despite_truncated_output() {
         .await
         .expect("an implicit Responses lineage takes a primer")
         .expect("truncated output still plants where input was processed");
-    assert_eq!(primer.usage.input_tokens, 1000);
+    assert_eq!(primer.usage.input, 1000);
     assert_eq!(upstream.count(), 1);
 }

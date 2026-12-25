@@ -80,8 +80,8 @@ async fn an_answer_without_a_verdict_is_asked_again() {
     assert_eq!(spotting.read.stance, Stance::Clear);
     assert_eq!(upstream.count(), 2);
     let usage = spotting.usage.expect("both requests were answered");
-    assert_eq!(usage.usage.input_tokens, 2);
-    assert_eq!(usage.usage.output_tokens, 2);
+    assert_eq!(usage.usage.input, 2);
+    assert_eq!(usage.usage.output, 2);
 }
 
 /// **Two answers without a verdict fail closed**, after the second: the retry is
@@ -94,7 +94,7 @@ async fn two_answers_without_a_verdict_fail_closed() {
     assert_eq!(spotting.origin, Origin::Fallback);
     assert_eq!(spotting.read.stance, Stance::Gate);
     assert_eq!(upstream.count(), 2);
-    assert_eq!(spotting.usage.expect("answered").usage.output_tokens, 2);
+    assert_eq!(spotting.usage.expect("answered").usage.output, 2);
 }
 
 /// **An answer the cap cut is asked again at a raised cap**: the spotter's own cap,

@@ -310,10 +310,10 @@ pub(super) fn commit_completion(
     let u = &completion.usage;
     log::debug!(
         "usage: in {} · out {} · cache read {} · cache write {}",
-        u.input_tokens,
-        u.output_tokens,
-        u.cache_read_input_tokens,
-        u.cache_creation_input_tokens
+        u.input,
+        u.output,
+        u.cache_read,
+        u.cache_write
     );
     shared.record_request(RequestOrigin::Turn, client.request_usage(&completion));
     let hit_cap = completion.hit_output_cap();

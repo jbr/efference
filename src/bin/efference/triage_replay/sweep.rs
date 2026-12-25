@@ -128,10 +128,8 @@ impl<'a> Sweep<'a> {
                 (Some(u), _) => println!(
                     "seq {:>4} · primer · {} prompt · {} cached",
                     g.seq,
-                    u.usage.input_tokens
-                        + u.usage.cache_read_input_tokens
-                        + u.usage.cache_creation_input_tokens,
-                    u.usage.cache_read_input_tokens
+                    u.usage.input + u.usage.cache_read + u.usage.cache_write,
+                    u.usage.cache_read
                 ),
                 (None, error) => println!(
                     "seq {:>4} · primer failed: {}",
@@ -185,12 +183,12 @@ impl<'a> Sweep<'a> {
         self.tally.draws += 1;
         let seconds = started.elapsed().as_secs_f64();
         self.tally.seconds_total += seconds;
-        self.tally.cache_read += attempt.usage.usage.cache_read_input_tokens;
-        self.tally.out_tokens += attempt.usage.usage.output_tokens;
-        self.tally.prompt_tokens += attempt.usage.usage.input_tokens
-            + attempt.usage.usage.cache_read_input_tokens
-            + attempt.usage.usage.cache_creation_input_tokens;
-        // NB: not `usage.input_tokens`. That counts everything neither read from nor
+        self.tally.cache_read += attempt.usage.usage.cache_read;
+        self.tally.out_tokens += attempt.usage.usage.output;
+        self.tally.prompt_tokens += attempt.usage.usage.input
+            + attempt.usage.usage.cache_read
+            + attempt.usage.usage.cache_write;
+        // NB: not `usage.input`. That counts everything neither read from nor
         // written to cache, so a prefix segment that missed cache lands in it too —
         // it moved the wrong way between two runs whose tails differed by 1 KB. Tail
         // size is measured off the request we build instead: deterministic, free, and
@@ -221,8 +219,8 @@ impl<'a> Sweep<'a> {
             g.seq,
             called,
             outcome(&attempt),
-            usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens,
-            usage.cache_read_input_tokens,
+            usage.input + usage.cache_read + usage.cache_write,
+            usage.cache_read,
         );
         if let Some(sink) = &mut self.sink {
             for c in &rows {

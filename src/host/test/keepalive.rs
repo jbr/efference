@@ -51,7 +51,7 @@ pub(super) fn record_turn(shared: &Session, prefix: u64) {
     shared.record_request(
         RequestOrigin::Turn,
         RequestUsage::new(Usage {
-            input_tokens: prefix,
+            input: prefix,
             ..Usage::default()
         }),
     );

@@ -9950,7 +9950,7 @@
       "type": "object"
     },
     "Usage": {
-      "description": "The Anthropic `usage` object (docs/transport.md). `Default` seeds the\n[`Assembler`] before `message_start` arrives.\n\nEvery field needs both `#[serde(default)]` and [`null_or_missing`], because\nproviders report a count they have nothing to say about in two different\nways: Anthropic omits the field, while OpenRouter-fronted upstreams send it\npresent with an explicit `null`. `default` alone covers only the absent case;\na present `null` still hits the `u64` and errors the whole response away.",
+      "description": "One request's token counts, in the split every dialect's `usage` object is restated\ninto (docs/transport.md): the prompt in three parts that do not overlap, and the\noutput.",
       "properties": {
         "cache_creation_input_tokens": {
           "default": 0,
@@ -9966,6 +9966,7 @@
         },
         "input_tokens": {
           "default": 0,
+          "description": "The prompt tokens neither read from the cache nor written to it.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"

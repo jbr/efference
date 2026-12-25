@@ -31,10 +31,10 @@ fn sidebar_shows_processes_and_stats() {
     play.process_times(1, 252, 8);
     play.topic(TopicUpdate::Usage(Some(UsageView {
         cumulative: Usage {
-            input_tokens: 12400,
-            output_tokens: 3100,
-            cache_read_input_tokens: 8900,
-            cache_creation_input_tokens: 5200,
+            input: 12400,
+            output: 3100,
+            cache_read: 8900,
+            cache_write: 5200,
         },
         // The boot-fetched window and the last request's occupancy
         // (docs/transport.md): 14.1k of 200k → the `ctx 7% · 14k/200k` line.
@@ -54,7 +54,7 @@ fn sidebar_shows_processes_and_stats() {
             shown_lines: 24_114,
             ..Retention::default()
         },
-        // The cache is being read (`cache_read_input_tokens` above), so no streak.
+        // The cache is being read (`cache_read` above), so no streak.
         cold_streak: 0,
         ..UsageView::default()
     })));
@@ -89,8 +89,8 @@ fn sidebar_retention_before_any_triage_and_after_a_failed_triage() {
     let stats = |kept, shown, withheld| {
         TopicUpdate::Usage(Some(UsageView {
             cumulative: Usage {
-                input_tokens: 100,
-                output_tokens: 50,
+                input: 100,
+                output: 50,
                 ..Usage::default()
             },
             retention: Retention {
@@ -132,8 +132,8 @@ fn sidebar_warns_on_a_cold_cache_streak() {
     let stats = |cold_streak| {
         TopicUpdate::Usage(Some(UsageView {
             cumulative: Usage {
-                input_tokens: 100,
-                output_tokens: 50,
+                input: 100,
+                output: 50,
                 ..Usage::default()
             },
             context: Some(ContextWindow {
@@ -180,8 +180,8 @@ fn sidebar_states_the_keepalive_stance() {
     let usage = |skipped: Option<KeepaliveSkipReason>| {
         TopicUpdate::Usage(Some(UsageView {
             cumulative: Usage {
-                input_tokens: 100,
-                output_tokens: 50,
+                input: 100,
+                output: 50,
                 ..Usage::default()
             },
             context: Some(ContextWindow {

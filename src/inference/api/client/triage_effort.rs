@@ -197,7 +197,7 @@ impl Client {
         }
         let usage = &completion.usage;
         *lock(&self.turn_cache) = Some(TurnCache {
-            tokens: usage.cache_read_input_tokens + usage.cache_creation_input_tokens,
+            tokens: usage.cache_read + usage.cache_write,
             at: Instant::now(),
         });
     }
@@ -272,7 +272,7 @@ impl Client {
         };
         if first
             && completion.upstream_failure().is_none()
-            && let Some(full) = self.reads_turn_prefix(completion.usage.cache_read_input_tokens)
+            && let Some(full) = self.reads_turn_prefix(completion.usage.cache_read)
         {
             let mut evidence = lock(&self.low_effort_evidence);
             let next = evidence.observe(sent, full);

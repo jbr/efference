@@ -108,10 +108,10 @@ fn discard_ratio_boundary() {
 #[test]
 fn prefix_tokens_sums_every_prompt_field() {
     let usage = Usage {
-        input_tokens: 3,
-        output_tokens: 900,
-        cache_creation_input_tokens: 20,
-        cache_read_input_tokens: 100,
+        input: 3,
+        output: 900,
+        cache_write: 20,
+        cache_read: 100,
     };
     assert_eq!(prefix_tokens(&usage), 123);
 }
@@ -227,7 +227,7 @@ fn completion_cost_prefers_the_receipt() {
     use crate::inference::api::{InlineCost, Receipt};
     use crate::session::keepalive::completion_cost;
     let usage = Usage {
-        output_tokens: 1_000,
+        output: 1_000,
         ..Usage::default()
     };
     let bare = RequestUsage::new(usage.clone());

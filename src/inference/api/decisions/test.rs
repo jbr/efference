@@ -125,10 +125,10 @@ fn an_unmodeled_answer_shape_does_not_break_the_response() {
 fn usage_maps_with_zero_cache_counts() {
     let usage = response(&serde_json::json!({})).request_usage();
     assert_eq!(usage.id.as_deref(), Some("gen-1"));
-    assert_eq!(usage.usage.input_tokens, 476);
-    assert_eq!(usage.usage.output_tokens, 70);
-    assert_eq!(usage.usage.cache_read_input_tokens, 0);
-    assert_eq!(usage.usage.cache_creation_input_tokens, 0);
+    assert_eq!(usage.usage.input, 476);
+    assert_eq!(usage.usage.output, 70);
+    assert_eq!(usage.usage.cache_read, 0);
+    assert_eq!(usage.usage.cache_write, 0);
     assert_eq!(usage.usage.prompt_tokens(), 476);
     // The response's own `usage.cost` is the receipt's inline cost, so the request is
     // priced without a generation lookup.
@@ -179,7 +179,7 @@ fn the_first_party_response_shape_parses() {
     assert_eq!(decisions.probability("in_scope"), Some(0.91));
     let usage = decisions.request_usage();
     assert_eq!(usage.id, None);
-    assert_eq!(usage.usage.input_tokens, 412);
+    assert_eq!(usage.usage.input, 412);
     assert_eq!(usage.receipt.cost, None);
 }
 

@@ -59,10 +59,10 @@ pub(crate) async fn compact(target: &str, upto: Option<u64>, cut: Option<u64>) -
     eprintln!(
         "{:.0}s · input {} (cache read {}, write {}) · output {}",
         started.elapsed().as_secs_f64(),
-        usage.input_tokens,
-        usage.cache_read_input_tokens,
-        usage.cache_creation_input_tokens,
-        usage.output_tokens
+        usage.input,
+        usage.cache_read,
+        usage.cache_write,
+        usage.output
     );
     println!("{}", compaction.text);
     Ok(())

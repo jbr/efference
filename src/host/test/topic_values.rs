@@ -190,20 +190,20 @@ fn state_reports_cache_telemetry() {
     shared.record_request(
         RequestOrigin::Turn,
         RequestUsage::new(Usage {
-            input_tokens: 6,
-            output_tokens: 10,
-            cache_creation_input_tokens: 9407,
-            cache_read_input_tokens: 0,
+            input: 6,
+            output: 10,
+            cache_write: 9407,
+            cache_read: 0,
         }),
     );
     // Now hot: reads climb, creation collapses (the cache gate signature, docs/README.md).
     shared.record_request(
         RequestOrigin::Turn,
         RequestUsage::new(Usage {
-            input_tokens: 6,
-            output_tokens: 12,
-            cache_creation_input_tokens: 165,
-            cache_read_input_tokens: 9407,
+            input: 6,
+            output: 12,
+            cache_write: 165,
+            cache_read: 9407,
         }),
     );
 
@@ -238,10 +238,10 @@ fn state_reports_cache_telemetry() {
     shared.record_request(
         RequestOrigin::Turn,
         RequestUsage::new(Usage {
-            input_tokens: 900,
-            output_tokens: 40,
-            cache_creation_input_tokens: 15_600,
-            cache_read_input_tokens: 0,
+            input: 900,
+            output: 40,
+            cache_write: 15_600,
+            cache_read: 0,
         })
         .with_cache_miss(CacheMiss {
             reason: CacheMissReason::ToolsChanged,
@@ -264,7 +264,7 @@ fn state_reports_cache_telemetry() {
 /// no boot-fetched capabilities (tests, offline verbs), `{limit, used: null}`
 /// once set but before any request, and `used` = the last request's total
 /// prompt tokens — uncached input + cache reads + cache writes, not
-/// `input_tokens` alone (that is only the uncached remainder).
+/// `input` alone (that is only the uncached remainder).
 #[test]
 fn state_reports_context_occupancy_against_the_boot_limit() {
     let (shared, _turns_rx) = Session::in_memory();
@@ -289,10 +289,10 @@ fn state_reports_context_occupancy_against_the_boot_limit() {
     shared.record_request(
         RequestOrigin::Turn,
         RequestUsage::new(Usage {
-            input_tokens: 6,
-            output_tokens: 12,
-            cache_creation_input_tokens: 165,
-            cache_read_input_tokens: 9407,
+            input: 6,
+            output: 12,
+            cache_write: 165,
+            cache_read: 9407,
         }),
     );
     let v: Value = serde_json::from_str(&shared.state_json()).unwrap();
@@ -306,10 +306,10 @@ fn state_reports_context_occupancy_against_the_boot_limit() {
     shared.record_request(
         RequestOrigin::Turn,
         RequestUsage::new(Usage {
-            input_tokens: 196_000,
-            output_tokens: 12,
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: 0,
+            input: 196_000,
+            output: 12,
+            cache_write: 0,
+            cache_read: 0,
         }),
     );
     let v: Value = serde_json::from_str(&shared.state_json()).unwrap();
@@ -334,10 +334,10 @@ fn context_occupancy_ignores_side_channel_requests() {
     });
     let usage = |input, read| {
         RequestUsage::new(Usage {
-            input_tokens: input,
-            output_tokens: 1,
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: read,
+            input,
+            output: 1,
+            cache_write: 0,
+            cache_read: read,
         })
     };
 

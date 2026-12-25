@@ -236,9 +236,9 @@ fn assembles_text_and_split_tool_use() {
         completion.finish.as_ref().map(|f| &f.reason),
         Some(&FinishReason::ToolCalls)
     );
-    assert_eq!(completion.usage.input_tokens, 3);
-    assert_eq!(completion.usage.cache_read_input_tokens, 9407); // message_start
-    assert_eq!(completion.usage.output_tokens, 4); // message_delta, not the placeholder 1
+    assert_eq!(completion.usage.input, 3);
+    assert_eq!(completion.usage.cache_read, 9407); // message_start
+    assert_eq!(completion.usage.output, 4); // message_delta, not the placeholder 1
 
     match completion.assistant {
         Payload::Assistant {
@@ -365,10 +365,10 @@ fn openrouter_null_cache_usage_does_not_crash() {
     assert_eq!(completion.model, "thinkingmachines/inkling");
     // Every count comes from `message_delta` here: `message_start` reported zeros
     // and nulls for all four, so the max-merge keeps the delta's numbers.
-    assert_eq!(completion.usage.input_tokens, 17);
-    assert_eq!(completion.usage.cache_creation_input_tokens, 0); // null → 0
-    assert_eq!(completion.usage.cache_read_input_tokens, 0); // null → 0
-    assert_eq!(completion.usage.output_tokens, 64); // message_delta, non-null
+    assert_eq!(completion.usage.input, 17);
+    assert_eq!(completion.usage.cache_write, 0); // null → 0
+    assert_eq!(completion.usage.cache_read, 0); // null → 0
+    assert_eq!(completion.usage.output, 64); // message_delta, non-null
 }
 
 /// OpenRouter fronting a caching upstream reports the real token counts —
@@ -398,10 +398,10 @@ fn openrouter_cache_counts_arrive_in_message_delta() {
         ),
         ("message_stop", r#"{"type":"message_stop"}"#),
     ]);
-    assert_eq!(completion.usage.input_tokens, 12);
-    assert_eq!(completion.usage.output_tokens, 26);
-    assert_eq!(completion.usage.cache_creation_input_tokens, 165);
-    assert_eq!(completion.usage.cache_read_input_tokens, 9407);
+    assert_eq!(completion.usage.input, 12);
+    assert_eq!(completion.usage.output, 26);
+    assert_eq!(completion.usage.cache_write, 165);
+    assert_eq!(completion.usage.cache_read, 9407);
 }
 
 /// OpenRouter's Messages endpoint reports the serving upstream on `message_start`
@@ -438,8 +438,8 @@ fn inline_cost_and_serving_upstream_land_on_the_receipt() {
     assert_eq!(cost.total_usd, 0.00002855);
     assert_eq!(cost.prompt_usd, Some(0.00000105));
     assert_eq!(cost.completion_usd, Some(0.0000275));
-    assert_eq!(completion.usage.input_tokens, 15);
-    assert_eq!(completion.usage.output_tokens, 55);
+    assert_eq!(completion.usage.input, 15);
+    assert_eq!(completion.usage.output, 55);
     assert_eq!(completion.request_usage().receipt, completion.receipt);
 }
 
@@ -461,7 +461,7 @@ fn null_or_missing_cost_reads_as_absent() {
             ("message_stop", r#"{"type":"message_stop"}"#),
         ]);
         assert_eq!(completion.receipt, Receipt::default(), "{usage}");
-        assert_eq!(completion.usage.output_tokens, 2);
+        assert_eq!(completion.usage.output, 2);
     }
 }
 
@@ -478,7 +478,7 @@ fn keepalive_body_cost_and_provider_parse() {
     let cost = ping.receipt.cost.unwrap();
     assert_eq!(cost.total_usd, 0.00001);
     assert_eq!(cost.completion_usd, Some(0.0));
-    assert_eq!(ping.usage.input_tokens, 15);
+    assert_eq!(ping.usage.input, 15);
     let bare = r#"{"id":"msg-1","model":"m","usage":{"input_tokens":1,"output_tokens":0}}"#;
     let bare = serde_json::from_str::<KeepaliveResponse>(bare)
         .unwrap()

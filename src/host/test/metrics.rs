@@ -17,10 +17,10 @@ fn keepalive_advances_touch_clock_not_cap_clock() {
     assert_eq!(shared.keepalive_clocks(CacheLineage::Main), (None, None));
 
     let usage = Usage {
-        input_tokens: 1,
-        output_tokens: 1,
-        cache_creation_input_tokens: 0,
-        cache_read_input_tokens: 100,
+        input: 1,
+        output: 1,
+        cache_write: 0,
+        cache_read: 100,
     };
     shared.record_request(RequestOrigin::Turn, RequestUsage::new(usage.clone())); // real turn → stamps both clocks
     std::thread::sleep(Duration::from_millis(5));
@@ -46,10 +46,10 @@ fn recorded_requests_land_in_the_usage_record() {
     shared.attach_usage_log(&usage_path);
 
     let usage = Usage {
-        input_tokens: 6,
-        output_tokens: 10,
-        cache_creation_input_tokens: 9407,
-        cache_read_input_tokens: 0,
+        input: 6,
+        output: 10,
+        cache_write: 9407,
+        cache_read: 0,
     };
     shared.record_request(
         RequestOrigin::Triage,
@@ -202,10 +202,10 @@ fn recorded_requests_move_the_published_cold_streak() {
     let (shared, _turns_rx) = Session::from_log(Log::create(&log_path, None).expect("create log"));
     let turn = |read| {
         RequestUsage::new(Usage {
-            input_tokens: 1,
-            output_tokens: 1,
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: read,
+            input: 1,
+            output: 1,
+            cache_write: 0,
+            cache_read: read,
         })
         .with_model("claude-haiku-4-5")
     };
@@ -381,10 +381,10 @@ fn primer_requests_land_in_the_usage_record_as_triage_primer() {
     shared.record_request(
         RequestOrigin::TriagePrimer,
         RequestUsage::new(Usage {
-            input_tokens: 140_000,
-            output_tokens: 16,
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: 130_000,
+            input: 140_000,
+            output: 16,
+            cache_write: 0,
+            cache_read: 130_000,
         }),
     );
 

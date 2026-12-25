@@ -15,10 +15,10 @@ fn state(session: &Session) -> Value {
 
 fn read_of(cache_read: u64) -> RequestUsage {
     RequestUsage::new(Usage {
-        input_tokens: 1,
-        output_tokens: 1,
-        cache_creation_input_tokens: 0,
-        cache_read_input_tokens: cache_read,
+        input: 1,
+        output: 1,
+        cache_write: 0,
+        cache_read,
     })
     .with_model("triage-model")
 }

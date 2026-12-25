@@ -100,10 +100,10 @@ impl WireUsage {
             .and_then(|details| details.cached_tokens)
             .unwrap_or(0);
         Usage {
-            input_tokens: self.prompt_tokens.unwrap_or(0).saturating_sub(cached),
-            output_tokens: self.output(),
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: cached,
+            input: self.prompt_tokens.unwrap_or(0).saturating_sub(cached),
+            output: self.output(),
+            cache_write: 0,
+            cache_read: cached,
         }
     }
 }
@@ -343,7 +343,7 @@ impl CompletionsAssembler {
             );
         }
         let upstream_failure = upstream_failure.or_else(|| {
-            (message.is_empty() && self.usage.output_tokens == 0).then(|| {
+            (message.is_empty() && self.usage.output == 0).then(|| {
                 let (status, headers) = match self.response.take() {
                     Some(ResponseMeta { status, headers }) => (status, headers),
                     None => (0, BTreeMap::new()),

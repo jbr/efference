@@ -5,6 +5,7 @@ use super::*;
 use std::collections::BTreeMap;
 
 use crate::inference::api::failure::{FailureClass, classify_body};
+use crate::inference::api::messages::{UsageWithCost, WireUsage};
 use crate::record::log::{Exclusion, FRAME_CAPTURE_CAP, StreamDiagnostics, UpstreamFailureRecord};
 
 /// One content block being reassembled from the stream, keyed by its `index`.
@@ -175,7 +176,7 @@ impl Assembler {
                     #[serde(default)]
                     id: Option<String>,
                     model: String,
-                    usage: Usage,
+                    usage: WireUsage,
                     #[serde(default)]
                     provider: Option<String>,
                     /// The cache-diagnostics result, when the request opted in
@@ -202,7 +203,7 @@ impl Assembler {
                 self.cache_miss = message.diagnostics.and_then(|d| d.cache_miss_reason);
                 // input + cache_* land here; output_tokens is the initial
                 // placeholder, overwritten by message_delta.
-                self.usage = message.usage;
+                self.usage = message.usage.normalized();
             }
             Some("content_block_start") => {
                 #[derive(Deserialize)]
@@ -338,7 +339,7 @@ impl Assembler {
                 if let Some(reason) = delta.stop_reason {
                     self.stop_reason = Some(reason);
                 }
-                self.usage.merge_max(&usage.usage);
+                self.usage.merge_max(&usage.usage.normalized());
                 if let Some(cost) = usage.cost.into_inline() {
                     self.receipt.cost = Some(cost);
                 }
@@ -477,7 +478,7 @@ impl Assembler {
         // investigation can read from.
         let upstream_failure = upstream_failure.or_else(|| {
             let empty = output.is_empty();
-            (empty && self.usage.output_tokens == 0).then(|| {
+            (empty && self.usage.output == 0).then(|| {
                 let (status, headers) = match self.response.take() {
                     Some(ResponseMeta { status, headers }) => (status, headers),
                     None => (0, BTreeMap::new()),

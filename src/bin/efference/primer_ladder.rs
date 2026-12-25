@@ -28,7 +28,7 @@ pub(crate) fn parse_gaps(gaps: &str) -> Result<Vec<u64>, CliError> {
 fn line(label: &str, usage: &efference::inference::api::RequestUsage) -> String {
     format!(
         "{label:<24} in {:<8} read {:<8} out {:<6}",
-        usage.usage.input_tokens, usage.usage.cache_read_input_tokens, usage.usage.output_tokens
+        usage.usage.input, usage.usage.cache_read, usage.usage.output
     )
 }
 

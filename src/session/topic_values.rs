@@ -143,7 +143,7 @@ impl Session {
         let metrics = self.metrics.lock().unwrap();
         // Context-window occupancy (docs/transport.md): the last **main-loop**
         // request's total prompt tokens — uncached input + cache reads + cache
-        // writes; `input_tokens` alone is only the uncached remainder — against
+        // writes; `input` alone is only the uncached remainder — against
         // the boot-fetched window itself. The output reservation is deliberately
         // not subtracted: it shrinks as the prompt grows (`api/reservation.rs`),
         // so a limit computed from it moves through the session and reads as a
@@ -180,10 +180,10 @@ impl Session {
         UsageView {
             last: metrics.last_usage.clone(),
             cumulative: Usage {
-                input_tokens: metrics.total_input,
-                output_tokens: metrics.total_output,
-                cache_read_input_tokens: metrics.total_cache_read,
-                cache_creation_input_tokens: metrics.total_cache_creation,
+                input: metrics.total_input,
+                output: metrics.total_output,
+                cache_read: metrics.total_cache_read,
+                cache_write: metrics.total_cache_creation,
             },
             // Absolute, not elapsed (docs/control-api.md): a ticking field would make
             // this topic re-emit on every read under level-triggered emission. Clients

@@ -358,10 +358,10 @@ fn assembles_a_completed_turn_from_the_terminal_output() {
         Some(&crate::inference::api::FinishReason::ToolCalls)
     );
     assert_eq!(completion.id.as_deref(), Some("resp_1"));
-    assert_eq!(completion.usage.input_tokens, 300);
-    assert_eq!(completion.usage.cache_read_input_tokens, 600);
-    assert_eq!(completion.usage.cache_creation_input_tokens, 100);
-    assert_eq!(completion.usage.output_tokens, 20);
+    assert_eq!(completion.usage.input, 300);
+    assert_eq!(completion.usage.cache_read, 600);
+    assert_eq!(completion.usage.cache_write, 100);
+    assert_eq!(completion.usage.output, 20);
 }
 
 /// No terminal event: record-only, partial kept.

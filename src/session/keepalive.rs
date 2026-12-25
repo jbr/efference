@@ -152,10 +152,7 @@ impl PingCost {
     }
 
     pub(super) fn of(request: &RequestUsage, prices: Option<&TokenPrices>) -> Self {
-        Self::new(
-            request.usage.output_tokens,
-            completion_cost(request, prices),
-        )
+        Self::new(request.usage.output, completion_cost(request, prices))
     }
 }
 
@@ -259,7 +256,7 @@ pub(crate) async fn keepalive_loop(spec: KeepaliveSpec, shared: Arc<Session>) {
         }
         match result {
             Ok(request) => {
-                let cache_read = request.usage.cache_read_input_tokens;
+                let cache_read = request.usage.cache_read;
                 estimate = Some(PingCost::of(&request, prices.as_ref()));
                 // No failure is outstanding once a ping succeeds.
                 retry_at = None;
@@ -335,9 +332,9 @@ pub(crate) fn lop_trailing_model_turns(turns: &mut Vec<WireTurn>) {
 /// differently.
 pub(crate) fn prefix_tokens(usage: &Usage) -> u64 {
     usage
-        .input_tokens
-        .saturating_add(usage.cache_read_input_tokens)
-        .saturating_add(usage.cache_creation_input_tokens)
+        .input
+        .saturating_add(usage.cache_read)
+        .saturating_add(usage.cache_write)
 }
 
 /// Whether a ping that discarded `discarded` output tokens over a `prefix`-token
@@ -359,7 +356,7 @@ pub(crate) fn completion_cost(request: &RequestUsage, prices: Option<&TokenPrice
         .receipt
         .cost
         .and_then(|cost| cost.completion_usd)
-        .or_else(|| prices.map(|p| request.usage.output_tokens as f64 * p.completion))
+        .or_else(|| prices.map(|p| request.usage.output as f64 * p.completion))
 }
 
 /// Why the next ping is not worth sending, or `None` when it is (docs/transport.md).

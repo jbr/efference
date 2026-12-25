@@ -79,10 +79,10 @@ impl UsageLine {
             origin,
             id: request.id.clone(),
             model: request.model.clone(),
-            input: request.usage.input_tokens,
-            output: request.usage.output_tokens,
-            cache_read: request.usage.cache_read_input_tokens,
-            cache_write: request.usage.cache_creation_input_tokens,
+            input: request.usage.input,
+            output: request.usage.output,
+            cache_read: request.usage.cache_read,
+            cache_write: request.usage.cache_write,
             main_prefix: main_prefix && !origin.touches_main_prefix(),
             served_by: request.receipt.served_by.clone(),
             cost_usd: request.receipt.cost.map(|c| c.total_usd),
@@ -99,10 +99,10 @@ impl UsageLine {
     /// The token counts as the request's [`Usage`].
     pub fn usage(&self) -> Usage {
         Usage {
-            input_tokens: self.input,
-            output_tokens: self.output,
-            cache_read_input_tokens: self.cache_read,
-            cache_creation_input_tokens: self.cache_write,
+            input: self.input,
+            output: self.output,
+            cache_read: self.cache_read,
+            cache_write: self.cache_write,
         }
     }
 

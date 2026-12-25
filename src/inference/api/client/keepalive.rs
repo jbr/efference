@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::inference::api::messages::UsageWithCost;
+
 /// Why a keepalive ping failed (docs/transport.md). A distinct type from the
 /// transport's boxed [`Error`] because the keepalive loop's retry decision is a
 /// function of the HTTP status: a request the upstream rejects as malformed will
@@ -310,7 +312,7 @@ impl Client {
             Err(e) => return Some(Err(e)),
         };
         let usage = self.request_usage(&completion);
-        if usage.usage.input_tokens == 0 {
+        if usage.usage.input == 0 {
             let why = completion
                 .upstream_failure()
                 .unwrap_or("primer response carried no usage")
@@ -369,7 +371,7 @@ impl KeepaliveResponse {
         RequestUsage {
             id: self.id,
             model: self.model,
-            usage: self.usage.usage,
+            usage: self.usage.usage.normalized(),
             cache_miss: self.diagnostics.and_then(|d| d.cache_miss_reason),
             receipt: Receipt {
                 served_by: self.provider,

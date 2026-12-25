@@ -295,10 +295,10 @@ impl Decisions {
             id: self.id.clone(),
             model: self.model.clone(),
             usage: Usage {
-                input_tokens: self.usage.input_tokens,
-                output_tokens: self.usage.output_tokens,
-                cache_creation_input_tokens: 0,
-                cache_read_input_tokens: 0,
+                input: self.usage.input_tokens,
+                output: self.usage.output_tokens,
+                cache_write: 0,
+                cache_read: 0,
             },
             // The route carries no prompt cache, so it has no cache chain to draw a
             // comparison through (docs/transport.md).

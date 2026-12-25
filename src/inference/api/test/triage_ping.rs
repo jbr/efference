@@ -39,8 +39,8 @@ async fn the_triage_ping_body_is_the_primers_body() {
         )
         .await
         .expect("the backend answers the ping");
-    assert_eq!(primer.usage.cache_read_input_tokens, 900);
-    assert_eq!(ping.usage.cache_read_input_tokens, 900);
+    assert_eq!(primer.usage.cache_read, 900);
+    assert_eq!(ping.usage.cache_read, 900);
 
     let requests = upstream.requests();
     assert_eq!(

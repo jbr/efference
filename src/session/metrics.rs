@@ -121,7 +121,7 @@ pub enum ColdStart {
     Idle,
 }
 
-/// What one main-loop request's `cache_read_input_tokens` says about the prefix
+/// What one main-loop request's `cache_read` says about the prefix
 /// (docs/log-and-projection.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CacheRead {
@@ -426,14 +426,14 @@ impl Session {
             main_prefix,
             at_ms,
             request.model.as_deref(),
-            request.usage.cache_read_input_tokens,
+            request.usage.cache_read,
         );
         m.triage_cold_streak.observe_triage(
             origin,
             triage_prefix,
             at_ms,
             request.model.as_deref(),
-            request.usage.cache_read_input_tokens,
+            request.usage.cache_read,
         );
         Self::note_cache_miss(&mut m, at_ms, &request);
         Self::compaction_usage(&mut m, request.usage);
@@ -462,7 +462,7 @@ impl Session {
             true,
             at_ms,
             request.model.as_deref(),
-            request.usage.cache_read_input_tokens,
+            request.usage.cache_read,
         );
         Self::note_cache_miss(&mut m, at_ms, &request);
         Self::compaction_usage(&mut m, request.usage);
@@ -484,7 +484,7 @@ impl Session {
             true,
             at_ms,
             request.model.as_deref(),
-            request.usage.cache_read_input_tokens,
+            request.usage.cache_read,
         );
         if let Some(stored) = &mut m.triage_request {
             stored.prefix_tokens = keepalive::prefix_tokens(&request.usage);
@@ -578,10 +578,10 @@ impl Session {
     }
 
     pub(super) fn compaction_usage(m: &mut Metrics, usage: Usage) {
-        m.total_input += usage.input_tokens;
-        m.total_output += usage.output_tokens;
-        m.total_cache_read += usage.cache_read_input_tokens;
-        m.total_cache_creation += usage.cache_creation_input_tokens;
+        m.total_input += usage.input;
+        m.total_output += usage.output;
+        m.total_cache_read += usage.cache_read;
+        m.total_cache_creation += usage.cache_write;
         m.last_usage = Some(usage);
     }
 

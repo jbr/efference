@@ -118,14 +118,10 @@ impl Eval {
             ok,
             reason: spotting.read.reason,
             ms,
-            input_tokens: usage.as_ref().map_or(0, |u| u.usage.input_tokens),
-            output_tokens: usage.as_ref().map_or(0, |u| u.usage.output_tokens),
-            cache_read: usage
-                .as_ref()
-                .map_or(0, |u| u.usage.cache_read_input_tokens),
-            cache_write: usage
-                .as_ref()
-                .map_or(0, |u| u.usage.cache_creation_input_tokens),
+            input_tokens: usage.as_ref().map_or(0, |u| u.usage.input),
+            output_tokens: usage.as_ref().map_or(0, |u| u.usage.output),
+            cache_read: usage.as_ref().map_or(0, |u| u.usage.cache_read),
+            cache_write: usage.as_ref().map_or(0, |u| u.usage.cache_write),
             generation_id: usage.and_then(|u| u.id),
             cost: None,
             axes: spotting.axes,

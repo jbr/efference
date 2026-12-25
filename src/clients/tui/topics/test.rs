@@ -121,7 +121,7 @@ fn the_store_reads_what_the_host_publishes() {
     // A fresh session's values, as they came through.
     assert_eq!(topics.pace.unwrap().speed_ms, 0);
     assert_eq!(topics.loop_phase, LoopPhase::Idle);
-    assert_eq!(topics.usage.unwrap().cumulative.input_tokens, 0);
+    assert_eq!(topics.usage.unwrap().cumulative.input, 0);
     assert_eq!(topics.review_level, Some(ReviewLevel::SpotterHuman));
     assert!(topics.verbs.unwrap().turn.accepted);
     assert!(topics.gate.is_none() && topics.session_identity.is_none());
@@ -145,10 +145,10 @@ fn the_store_holds_what_a_busy_session_publishes_unchanged() {
     session.record_request(
         RequestOrigin::Turn,
         RequestUsage::new(Usage {
-            input_tokens: 11,
-            output_tokens: 21,
-            cache_creation_input_tokens: 31,
-            cache_read_input_tokens: 0,
+            input: 11,
+            output: 21,
+            cache_write: 31,
+            cache_read: 0,
         })
         .with_model("claude-haiku-4-5")
         .with_cache_miss(CacheMiss {
@@ -213,7 +213,7 @@ fn the_store_holds_what_a_busy_session_publishes_unchanged() {
     assert_eq!(topics.review_level, Some(ReviewLevel::HumanOnly));
     assert_eq!(topics.proposals[0].seq, 1);
     let usage = topics.usage.as_ref().unwrap();
-    assert_eq!(usage.cumulative.output_tokens, 21);
+    assert_eq!(usage.cumulative.output, 21);
     assert_eq!(
         usage.last_cache_miss.as_ref().unwrap().reason,
         CacheMissReason::ToolsChanged

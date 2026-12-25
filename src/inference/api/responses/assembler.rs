@@ -67,13 +67,13 @@ impl WireUsage {
         let cached = self.input_tokens_details.cached_tokens;
         let written = self.input_tokens_details.cache_write_tokens;
         Usage {
-            input_tokens: self
+            input: self
                 .input_tokens
                 .saturating_sub(cached)
                 .saturating_sub(written),
-            output_tokens: self.output_tokens,
-            cache_creation_input_tokens: written,
-            cache_read_input_tokens: cached,
+            output: self.output_tokens,
+            cache_write: written,
+            cache_read: cached,
         }
     }
 }
@@ -386,7 +386,7 @@ impl ResponsesAssembler {
             );
         }
         let upstream_failure = upstream_failure.or_else(|| {
-            (items.is_empty() && self.usage.output_tokens == 0).then(|| {
+            (items.is_empty() && self.usage.output == 0).then(|| {
                 let (status, headers) = match self.response.take() {
                     Some(ResponseMeta { status, headers }) => (status, headers),
                     None => (0, BTreeMap::new()),

@@ -124,7 +124,7 @@ impl Client {
     fn primer_planted(&self, completion: &Completion) -> bool {
         self.origin == RequestOrigin::TriagePrimer
             && !completion.operator_abort()
-            && completion.request_usage().usage.input_tokens > 0
+            && completion.request_usage().usage.input > 0
     }
 
     /// [`Self::send_request`]'s attempt itself, reporting the stages it passes to `trace`

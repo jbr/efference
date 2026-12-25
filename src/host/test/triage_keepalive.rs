@@ -18,7 +18,7 @@ use trillium_tokio::Swansong;
 /// A `usage` with `prefix` prompt tokens, for recording a request by hand.
 fn prompt_usage(prefix: u64) -> RequestUsage {
     RequestUsage::new(Usage {
-        input_tokens: prefix,
+        input: prefix,
         ..Usage::default()
     })
 }

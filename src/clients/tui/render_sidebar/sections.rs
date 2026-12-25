@@ -270,8 +270,8 @@ impl<'a> InteractiveState<'a> {
                 "tokens",
                 format!(
                     "in {} · out {}",
-                    num(u.cumulative.input_tokens),
-                    num(u.cumulative.output_tokens)
+                    num(u.cumulative.input),
+                    num(u.cumulative.output)
                 ),
                 text,
             ));
@@ -296,12 +296,8 @@ impl<'a> InteractiveState<'a> {
             if u.retention.withheld > 0 {
                 rows.push(("withheld", u.retention.withheld.to_string(), muted));
             }
-            if u.cumulative.cache_read_input_tokens > 0 {
-                rows.push((
-                    "cache read",
-                    num(u.cumulative.cache_read_input_tokens),
-                    muted,
-                ));
+            if u.cumulative.cache_read > 0 {
+                rows.push(("cache read", num(u.cumulative.cache_read), muted));
             }
             if let Some(secs) = self.since_last_request {
                 rows.push(("idle", format!("{secs}s"), muted));

@@ -311,10 +311,10 @@ fn write_usage(dir: &Path, requests: &[(RequestOrigin, u64)]) {
         .unwrap();
     for (at, (origin, input)) in requests.iter().enumerate() {
         let usage = RequestUsage::new(Usage {
-            input_tokens: *input,
-            output_tokens: 7,
-            cache_read_input_tokens: 1000,
-            cache_creation_input_tokens: 10,
+            input: *input,
+            output: 7,
+            cache_read: 1000,
+            cache_write: 10,
         });
         let line = UsageLine::new(*origin, at as u128, false, &usage);
         writeln!(file, "{}", serde_json::to_string(&line).unwrap()).unwrap();

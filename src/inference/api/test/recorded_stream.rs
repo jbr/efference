@@ -97,6 +97,6 @@ async fn a_recorded_direct_anthropic_stream_assembles() {
     let finish = completion.finish.as_ref().unwrap();
     assert_eq!(finish.reason, FinishReason::ToolCalls);
     assert_eq!(finish.raw, "tool_use");
-    assert_eq!(completion.usage.output_tokens, output_tokens);
+    assert_eq!(completion.usage.output, output_tokens);
     assert!(completion.upstream_failure().is_none());
 }

@@ -158,10 +158,10 @@ fn plan() -> PlanSnapshot {
 fn usage_reads_back_empty_and_with_every_field_set() {
     round_trips(&UsageView::default());
     let stats = Usage {
-        input_tokens: 10,
-        output_tokens: 20,
-        cache_creation_input_tokens: 30,
-        cache_read_input_tokens: 40,
+        input: 10,
+        output: 20,
+        cache_write: 30,
+        cache_read: 40,
     };
     round_trips(&UsageView {
         last: Some(stats.clone()),

@@ -5421,14 +5421,9 @@ export interface UsageView {
   triage_plan: PlanSnapshot | null;
 }
 /**
- * The Anthropic `usage` object (docs/transport.md). `Default` seeds the
- * [`Assembler`] before `message_start` arrives.
- *
- * Every field needs both `#[serde(default)]` and [`null_or_missing`], because
- * providers report a count they have nothing to say about in two different
- * ways: Anthropic omits the field, while OpenRouter-fronted upstreams send it
- * present with an explicit `null`. `default` alone covers only the absent case;
- * a present `null` still hits the `u64` and errors the whole response away.
+ * One request's token counts, in the split every dialect's `usage` object is restated
+ * into (docs/transport.md): the prompt in three parts that do not overlap, and the
+ * output.
  *
  * This interface was referenced by `ControlChannel`'s JSON-Schema
  * via the `definition` "Usage".
@@ -5436,6 +5431,9 @@ export interface UsageView {
 export interface Usage {
   cache_creation_input_tokens: number;
   cache_read_input_tokens: number;
+  /**
+   * The prompt tokens neither read from the cache nor written to it.
+   */
   input_tokens: number;
   output_tokens: number;
 }

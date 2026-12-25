@@ -153,7 +153,7 @@ async fn both_wordings_are_asked_of_one_state_and_averaged() {
     );
     assert_eq!(spotting.origin, Origin::Model);
     let usage = spotting.usage.expect("both requests billed");
-    assert_eq!(usage.usage.input_tokens, 20);
+    assert_eq!(usage.usage.input, 20);
 }
 
 /// The bodies `dev spotter-request --json` prints are the two the rung sends, positive
@@ -200,7 +200,7 @@ async fn a_failed_or_partial_request_fails_closed() {
     assert_eq!(spotting.origin, Origin::Fallback);
     assert_eq!(spotting.read.stance, Stance::Gate);
     assert!(spotting.axes.is_none());
-    assert_eq!(spotting.usage.map(|u| u.usage.input_tokens), Some(10));
+    assert_eq!(spotting.usage.map(|u| u.usage.input), Some(10));
 
     let partial = ScriptedUpstream::new(|n| {
         let mut answers = answered(0.9);
@@ -213,7 +213,7 @@ async fn a_failed_or_partial_request_fails_closed() {
         .assess(&Config::default(), &call(), &Circumstances::default())
         .await;
     assert_eq!(spotting.origin, Origin::Fallback);
-    assert_eq!(spotting.usage.map(|u| u.usage.input_tokens), Some(20));
+    assert_eq!(spotting.usage.map(|u| u.usage.input), Some(20));
 }
 
 /// The spot is one ledger entry. Both requests' inline costs add into its cost; when one
@@ -234,7 +234,7 @@ async fn the_spots_cost_is_both_requests_cost_or_none() {
         .await
         .usage
         .expect("both requests billed");
-    assert_eq!(usage.usage.input_tokens, 20);
+    assert_eq!(usage.usage.input, 20);
     let cost = usage.receipt.cost.expect("both requests carried a cost");
     assert_eq!(cost.total_usd, 0.75);
     assert_eq!((cost.prompt_usd, cost.completion_usd), (None, None));
@@ -251,7 +251,7 @@ async fn the_spots_cost_is_both_requests_cost_or_none() {
         .await
         .usage
         .expect("both requests billed");
-    assert_eq!(usage.usage.input_tokens, 20);
+    assert_eq!(usage.usage.input, 20);
     assert_eq!(usage.receipt.cost, None);
     assert_eq!(usage.id.as_deref(), Some("gen-1"));
 }

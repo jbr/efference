@@ -178,55 +178,51 @@ const THINKING_ADAPTIVE: Thinking = Thinking::Adaptive {
     block_binding: None,
 };
 
-/// The Anthropic `usage` object (docs/transport.md). `Default` seeds the
-/// [`Assembler`] before `message_start` arrives.
-///
-/// Every field needs both `#[serde(default)]` and [`null_or_missing`], because
-/// providers report a count they have nothing to say about in two different
-/// ways: Anthropic omits the field, while OpenRouter-fronted upstreams send it
-/// present with an explicit `null`. `default` alone covers only the absent case;
-/// a present `null` still hits the `u64` and errors the whole response away.
+/// One request's token counts, in the split every dialect's `usage` object is restated
+/// into (docs/transport.md): the prompt in three parts that do not overlap, and the
+/// output.
+// The serialized names are the published ones: `GET /state` carries this struct
+// (docs/control-api.md), and its clients read these spellings. `usage.jsonl` has a struct
+// of its own (`UsageLine`). `Default` seeds an assembler before any usage arrives.
 #[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Usage {
-    #[serde(default, deserialize_with = "null_or_missing")]
-    pub input_tokens: u64,
-    #[serde(default, deserialize_with = "null_or_missing")]
-    pub output_tokens: u64,
-    #[serde(default, deserialize_with = "null_or_missing")]
-    pub cache_creation_input_tokens: u64,
-    #[serde(default, deserialize_with = "null_or_missing")]
-    pub cache_read_input_tokens: u64,
+    /// The prompt tokens neither read from the cache nor written to it.
+    #[serde(default, rename = "input_tokens")]
+    pub input: u64,
+    #[serde(default, rename = "output_tokens")]
+    pub output: u64,
+    #[serde(default, rename = "cache_creation_input_tokens")]
+    pub cache_write: u64,
+    #[serde(default, rename = "cache_read_input_tokens")]
+    pub cache_read: u64,
 }
 
 impl Usage {
     /// The whole prompt as the provider counted it: the uncached remainder plus
     /// what was read from and written to the cache (docs/transport.md).
-    /// `input_tokens` alone is only the uncached part on both dialects, so
+    /// `input` alone is only the uncached part, so
     /// consumers needing "how big was the prompt" — the reservation
     /// anchor, context occupancy — use this rather than summing the fields.
     pub fn prompt_tokens(&self) -> u64 {
-        self.input_tokens + self.cache_read_input_tokens + self.cache_creation_input_tokens
+        self.input + self.cache_read + self.cache_write
     }
 
     /// Whether every count is zero — the shape of a stream that produced nothing
     /// billable. What separates an aborted attempt with nothing to price from one
     /// that finalized with real usage and then failed to parse (docs/transport.md).
     pub fn is_zero(&self) -> bool {
-        self.input_tokens == 0
-            && self.output_tokens == 0
-            && self.cache_creation_input_tokens == 0
-            && self.cache_read_input_tokens == 0
+        self.input == 0 && self.output == 0 && self.cache_write == 0 && self.cache_read == 0
     }
 
     /// Add another request's counts to this one's, field by field: the usage of
     /// several requests reported as one, as a spotter verdict's is
     /// (docs/permissions.md).
     pub(crate) fn add(&mut self, other: &Usage) {
-        self.input_tokens += other.input_tokens;
-        self.output_tokens += other.output_tokens;
-        self.cache_creation_input_tokens += other.cache_creation_input_tokens;
-        self.cache_read_input_tokens += other.cache_read_input_tokens;
+        self.input += other.input;
+        self.output += other.output;
+        self.cache_write += other.cache_write;
+        self.cache_read += other.cache_read;
     }
 
     /// Fold another `usage` object from the same response into this one, keeping
@@ -236,14 +232,10 @@ impl Usage {
     /// less than the other for the same field, so a placeholder or zero from
     /// either side is harmless.
     pub(crate) fn merge_max(&mut self, other: &Usage) {
-        self.input_tokens = self.input_tokens.max(other.input_tokens);
-        self.output_tokens = self.output_tokens.max(other.output_tokens);
-        self.cache_creation_input_tokens = self
-            .cache_creation_input_tokens
-            .max(other.cache_creation_input_tokens);
-        self.cache_read_input_tokens = self
-            .cache_read_input_tokens
-            .max(other.cache_read_input_tokens);
+        self.input = self.input.max(other.input);
+        self.output = self.output.max(other.output);
+        self.cache_write = self.cache_write.max(other.cache_write);
+        self.cache_read = self.cache_read.max(other.cache_read);
     }
 }
 
@@ -325,17 +317,6 @@ impl std::fmt::Display for CacheMissReason {
         };
         f.write_str(name)
     }
-}
-
-/// Deserialize a `u64` that a provider may send as an explicit JSON `null` (or omit
-/// entirely, when paired with `#[serde(default)]`), folding both to 0 — see
-/// [`Usage`]. Not part of any wire-byte pin: `Usage` is response telemetry, never
-/// projected (docs/log-and-projection.md).
-fn null_or_missing<'de, D>(deserializer: D) -> Result<u64, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<u64>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// A parsed assistant turn plus the metadata we surface and log.
@@ -545,15 +526,6 @@ impl UsageCost {
     }
 }
 
-/// A `usage` object read as its token counts and its inline cost together.
-#[derive(Deserialize)]
-pub(crate) struct UsageWithCost {
-    #[serde(flatten)]
-    pub(crate) usage: Usage,
-    #[serde(flatten)]
-    pub(crate) cost: UsageCost,
-}
-
 impl Completion {
     /// The output cap cut the response.
     pub fn hit_output_cap(&self) -> bool {
@@ -680,6 +652,7 @@ mod diagnostics;
 mod endpoint;
 pub(crate) mod failure;
 mod finish;
+mod messages;
 pub(crate) mod plan;
 mod provider;
 mod render;

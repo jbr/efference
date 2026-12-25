@@ -65,10 +65,10 @@ pub(super) fn queue_two(shared: &Session) {
 
 fn usage(input: u64, output: u64, written: u64, read: u64) -> RequestUsage {
     RequestUsage::new(Usage {
-        input_tokens: input,
-        output_tokens: output,
-        cache_creation_input_tokens: written,
-        cache_read_input_tokens: read,
+        input,
+        output,
+        cache_write: written,
+        cache_read: read,
     })
     .with_model("claude-haiku-4-5")
 }
