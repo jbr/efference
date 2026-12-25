@@ -139,6 +139,19 @@ impl Client {
                 .streamed_keepalive(turns, tools, tool_choice)
                 .await;
         }
+        self.ping_with_thinking_dropped(origin, turns, tools, tool_choice)
+            .await
+    }
+
+    /// One Messages ping: a single POST, with the setting for refused thinking where this
+    /// client's requests carry it.
+    pub(super) async fn messages_ping(
+        &self,
+        origin: RequestOrigin,
+        turns: &[WireTurn],
+        tools: &[Value],
+        tool_choice: ToolChoice,
+    ) -> Result<RequestUsage, KeepaliveError> {
         let messages = encode_messages(turns, self.image_placement(), self.breakpoint_placement());
         // The turn's own envelope, thinking and effort included (docs/transport.md): on
         // Anthropic a ping whose thinking differs from the turn's misses the
@@ -157,7 +170,9 @@ impl Client {
         if let Some(trace) = &trace {
             trace.sent();
         }
-        let result = self.keepalive_exchange(body).await;
+        let result = self
+            .keepalive_exchange(body, self.drops_mismatched_thinking(&tool_choice))
+            .await;
         if let Some(trace) = trace {
             match &result {
                 Ok(_) => trace.ended(None),
@@ -169,14 +184,18 @@ impl Client {
 
     /// The Messages keepalive's POST and read, split from [`Self::keepalive`] so the
     /// trace closes on every exit.
-    async fn keepalive_exchange(&self, body: String) -> Result<RequestUsage, KeepaliveError> {
+    async fn keepalive_exchange(
+        &self,
+        body: String,
+        drops_thinking: bool,
+    ) -> Result<RequestUsage, KeepaliveError> {
         let auth = self
             .endpoint
             .auth_value
             .current()
             .await
             .map_err(KeepaliveError::NeedsLogin)?;
-        let conn = self.post(auth);
+        let conn = self.post(auth, drops_thinking);
         let mut conn = conn.with_body(body).await.map_err(KeepaliveError::other)?;
         let status = conn.status().map(|s| s as u16);
         if !status.is_some_and(|s| (200..300).contains(&s)) {

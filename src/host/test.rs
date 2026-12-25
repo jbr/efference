@@ -283,6 +283,7 @@ mod processes;
 mod push;
 mod push_routing;
 mod redirect;
+mod refused_thinking;
 mod resumed_batch;
 mod review;
 mod route_bytes;

@@ -5000,6 +5000,27 @@
             "ImagesRefused"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Claude refused a request because the text before the session's signed thinking had\nchanged, and the client sent it again asking for the thinking that no longer\nmatches to be dropped (docs/transport.md). From here every request asks for that; a\nresumed session on the same main model reads this entry back. `refusal` is the\nprovider's error. Projects to nothing, like [`Telemetry`]: the setting is a request\nfield, not part of the conversation.\n\n[`Telemetry`]: Payload::Telemetry",
+          "properties": {
+            "ThinkingRefused": {
+              "properties": {
+                "refusal": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "refusal"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ThinkingRefused"
+          ],
+          "type": "object"
         }
       ]
     },

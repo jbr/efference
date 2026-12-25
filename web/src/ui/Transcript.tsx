@@ -459,6 +459,19 @@ function Leaf({
       </Entry>
     );
   }
+  // Claude refused the session's earlier thinking, which is dropped from here
+  // on, in the TUI's words. The provider's error advises whoever wrote the
+  // request, so it stays in the log (docs/transport.md).
+  if ("ThinkingRefused" in p) {
+    return (
+      <Entry label={null} as="aside">
+        <p className="harness-note">
+          Claude refused some of this session’s earlier thinking, because the
+          text before it has changed. That thinking is left out from here on.
+        </p>
+      </Entry>
+    );
+  }
   const kind = Object.keys(p)[0] ?? "unknown";
   return <UnrenderedLeaf kind={kind} seq={node.entry.seq} />;
 }

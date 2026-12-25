@@ -178,6 +178,7 @@ async fn attempt(
     // record before the outcome is judged (docs/transport.md).
     record_absorbed_attempts(shared, client, turn)?;
     record_image_refusal(shared, client, toolbox, *turn)?;
+    record_thinking_refusal(shared, client, *turn)?;
     match outcome {
         // A finalized completion with neither prose nor a call is asked again
         // over the same bytes, sharing the aborted streams' budget: a plain

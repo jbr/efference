@@ -92,6 +92,19 @@ fn process_events_project_to_identical_bytes() {
     }
 }
 
+/// The record of a refusal of earlier thinking is not part of the conversation: what
+/// changes is a request field the client sends (docs/transport.md).
+#[test]
+fn refused_thinking_projects_to_identical_bytes() {
+    let without = serde_json::to_string(&project(&sample_log())).unwrap();
+    let mut with = sample_log();
+    let refusal = Payload::ThinkingRefused {
+        refusal: "bound to a different conversation".into(),
+    };
+    with.insert(2, entry(90, 1, refusal));
+    assert_eq!(without, serde_json::to_string(&project(&with)).unwrap());
+}
+
 /// A request stage (docs/log-and-projection.md) is telemetry: a request's stages are
 /// appended mid-turn, concurrently with other requests', so if any moved a projected
 /// byte it would invalidate the cached prefix on every request.

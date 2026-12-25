@@ -177,6 +177,12 @@ fn log_kinds() -> Vec<(Payload, &'static str)> {
             "images_refused",
         ),
         (
+            Payload::ThinkingRefused {
+                refusal: "bound".into(),
+            },
+            "thinking_refused",
+        ),
+        (
             Payload::ConfigEdit(ConfigEdit::new(
                 EditState::Committed,
                 ConfigChange::Command {

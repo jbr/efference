@@ -161,6 +161,7 @@ const LEAVES = [
   "Worktree",
   "Archived",
   "ImagesRefused",
+  "ThinkingRefused",
 ] as const;
 
 /**

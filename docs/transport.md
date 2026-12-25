@@ -239,6 +239,51 @@ would move the prefix. Before that point no request carrying an image has
 succeeded, so withholding them moves nothing cached. What this does not catch is
 an endpoint that answers 200 and drops the image unread.
 
+### Earlier thinking the API refuses
+
+Claude models with preserved thinking bind each signed thinking block to `system`,
+`tools` and every message before it. When any of that has changed, Opus 5.6, Sonnet 5.6,
+Fable 5.2 and Mythos 5.1 and 5.2 answer 400, and the 5.5 models and Fable 5.1 can
+(platform.claude.com `/docs/en/build-with-claude/preserved-thinking/prefix-checks`). A
+summary that keeps later turns changes it, as do a resume with a different `tools[]`, a
+switch between Claude models and a release that rewords projected text. Sending the same
+request again meets the same 400.
+
+`api/client/refused_thinking.rs` recovers on the direct Anthropic connection. A 400 whose
+message contains `The block is bound to a different conversation`, the phrase Anthropic
+documents as the one to match, is sent once more with
+`thinking.block_binding.prefix_mismatch_behavior: "drop_block"` and the beta header
+`thinking-binding-controls-2026-08-01`, over the same turns. The API then leaves out the
+blocks that no longer match and answers the rest. The client and its clones send both
+fields on every later request with adaptive thinking; until a refusal neither is sent, so
+no other session's bytes differ. The setting beside thinking off is a 400, so a forced
+choice goes without it and is not recovered. A gap: a request whose model metadata
+declares no thinking support (`ThinkingSupport::UNKNOWN`, above) is not recovered either,
+though a model with preserved thinking thinks by default when the `thinking` field is
+omitted and can refuse. The recovery does not handle that case, and its 400 stays terminal.
+The cost of the drop is the model's earlier reasoning, and a cache that is cold from the
+first dropped block once.
+
+The setting is kept unless the API rejects the resend as well: an outage or an interrupt
+on the resend is no evidence against it. A resend refused in the same words is returned as
+the error, marked for the image recovery as a thinking-off refusal is, so a request refused
+only for its thinking is at most two sends. A resend rejected for another reason leaves
+the setting unlearned and goes to the recovery that reason belongs to, whose own attempt can
+meet the thinking refusal again: with images the endpoint also refuses, a request is four
+sends. The recovery is innermost, below the image, thinking-off and
+forced-choice ones, because each of their attempts can meet it. The Messages keepalive has
+its own send path and the same recovery, so a ping after an adopted consolidation does not
+turn the keepalive off.
+
+The loop appends `Payload::ThinkingRefused` with the provider's error after the next
+main-loop request, whichever clone met the refusal, and a resumed session reads it back
+before its first request (`agent/refused_thinking.rs`). The entry counts for the main model
+the session ran when it was written: after a switch the new model is asked without the
+setting, and a refusal from it is recorded again. A gateway may not pass the header
+through, so on OpenRouter and custom Messages endpoints the 400 stays terminal.
+
+### What the keepalive sends
+
 The keepalive sends the turn's own thinking and effort: on Anthropic a ping whose
 thinking differs from the turn's misses the message-level cache and writes a
 fresh entry instead of refreshing the live one (probed 2026-10-08: a `disabled`

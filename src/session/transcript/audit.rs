@@ -208,6 +208,12 @@ pub(super) fn lines(
             "images",
             format!("withheld from here on: the endpoint refused them ({refusal})"),
         )],
+        Payload::ThinkingRefused { refusal } => vec![line(
+            "thinking",
+            format!(
+                "mismatched thinking dropped from here on: the endpoint refused it ({refusal})"
+            ),
+        )],
         Payload::Archived { .. } => vec![line("archived", "archived on purpose".to_string())],
         Payload::Resumed(resumed) => vec![line(
             "resumed",

@@ -111,6 +111,7 @@ pub async fn run<F: Frontend, S: Spotter>(
     mut toolbox: Toolbox,
 ) -> Result<(), Error> {
     restore_image_refusal(&shared, client, &mut toolbox);
+    restore_thinking_refusal(&shared, client);
     let mut agent = AgentLoop::new(client, frontend, shared, triager, spotter, toolbox);
     loop {
         match agent.idle().await? {
@@ -133,6 +134,7 @@ mod consolidation;
 mod images;
 mod landing;
 mod pending_batch;
+mod refused_thinking;
 mod request;
 mod results;
 mod step;
@@ -149,6 +151,7 @@ use config_edit::*;
 use images::*;
 use landing::*;
 use pending_batch::*;
+use refused_thinking::*;
 use request::*;
 use results::*;
 use step::*;

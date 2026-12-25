@@ -467,8 +467,8 @@ pub fn project_semantic_for(log: &[LogEntry], reader: Reader) -> Vec<WireTurn> {
             //   reaches the model through the classifier), the boot preamble (the
             //   system prompt rides the request's own slot), the title, the archive
             //   record, the reopen notice a `Resumed` entry states for the operator
-            //   transcript (docs/resumption.md), and an image refusal (the client
-            //   withholds images in its own encoding, docs/transport.md).
+            //   transcript (docs/resumption.md), and a refusal of images or of earlier thinking
+            //   (the client changes its own requests, docs/transport.md).
             _ => {}
         }
     }

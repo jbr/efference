@@ -340,6 +340,15 @@ pub enum Payload {
     ///
     /// [`Telemetry`]: Payload::Telemetry
     ImagesRefused { refusal: String },
+    /// Claude refused a request because the text before the session's signed thinking had
+    /// changed, and the client sent it again asking for the thinking that no longer
+    /// matches to be dropped (docs/transport.md). From here every request asks for that; a
+    /// resumed session on the same main model reads this entry back. `refusal` is the
+    /// provider's error. Projects to nothing, like [`Telemetry`]: the setting is a request
+    /// field, not part of the conversation.
+    ///
+    /// [`Telemetry`]: Payload::Telemetry
+    ThinkingRefused { refusal: String },
 }
 
 /// A session reopened from its log (docs/log-and-projection.md): what the loader

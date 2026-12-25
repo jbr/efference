@@ -392,6 +392,12 @@ fn each_mechanism_entry_has_its_line() {
         entry(8, Payload::result_verdict(5, WireState::Raw)),
         entry(9, Payload::Resumed(Resumed::new(60_000))),
         entry(10, Payload::archived(None)),
+        entry(
+            11,
+            Payload::ThinkingRefused {
+                refusal: "bound elsewhere".into(),
+            },
+        ),
     ];
     assert_eq!(
         render(&log),
@@ -406,6 +412,8 @@ fn each_mechanism_entry_has_its_line() {
          \x20     7 preamble  20 B of system prompt\n\
          \x20     8 result_verdict triage resolved result #5\n\
          \x20     9 resumed   ⟢ Session resumed after 1m.\n\
-         \x20    10 archived  archived on purpose\n"
+         \x20    10 archived  archived on purpose\n\
+         \x20    11 thinking  mismatched thinking dropped from here on: the endpoint refused \
+         it (bound elsewhere)\n"
     );
 }

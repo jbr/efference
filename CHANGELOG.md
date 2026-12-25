@@ -18,6 +18,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 - Over HTTP/3, a connection to a provider or an MCP server that is served from another host checks the certificate against the original hostname, as HTTP/2 and HTTP/1.1 connections already did ([GHSA-wx7m-jcj4-mpg3](https://github.com/trillium-rs/trillium/security/advisories/GHSA-wx7m-jcj4-mpg3)).
 
+- A direct Anthropic session no longer stops for good when Claude refuses its earlier thinking (after part of its history was summarized, an upgrade changed its tools, or it moved to a newer Claude model). The turn is sent again without the thinking that no longer matches, and the transcript has a notice about it.
+
 - You can enable notifications from App settings on the home page, even with no sessions open.
 
 - Encrypted reasoning from Chat Completions providers (such as subq's `rt1.` traces) is shown as redacted thinking in the web client and the TUI, instead of as a block of base64 text, and is no longer streamed as thinking.

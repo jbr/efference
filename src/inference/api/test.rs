@@ -53,6 +53,7 @@ mod keepalive;
 mod live;
 mod partials;
 mod recorded_stream;
+mod refused_thinking;
 mod retry;
 mod stages;
 mod thinking_off;

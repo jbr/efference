@@ -9,7 +9,7 @@ use crate::inference::testing::upstream::{Canned, ScriptedUpstream};
 use crate::session::keepalive::{CacheLineage, KeepaliveSpec};
 
 /// The main lineage's loop as the runtime spawns it, with the auto envelope.
-fn main_loop(
+pub(super) fn main_loop(
     client: Arc<Client>,
     shared: Arc<Session>,
     tools: Vec<Value>,
@@ -119,7 +119,7 @@ pub(super) async fn assert_retries_wait_out_the_interval(
     }
 }
 
-fn skipped(shared: &Session) -> Value {
+pub(super) fn skipped(shared: &Session) -> Value {
     let state: Value = serde_json::from_str(&shared.state_json()).unwrap();
     state["usage"]["keepalive_skipped"].clone()
 }

@@ -22,7 +22,8 @@ impl Client {
     /// The operator's interrupt (docs/control-channel.md) is armed here, before anything
     /// is sent, and the one armed future serves every attempt below — the image-withheld
     /// retry ([`Self::send_with_image_fallback`]), the thinking-off retry
-    /// ([`Self::send_with_thinking_fallback`]), a reservation or credential retry — so a
+    /// ([`Self::send_with_thinking_fallback`]), the resend that drops refused thinking
+    /// ([`Self::send_with_thinking_dropped`]), a reservation or credential retry — so a
     /// press between two attempts interrupts the later one. Armed before sending rather than
     /// once a stream opens: `notify_waiters` stores no permit, so a press made after
     /// the upstream received the request but before the read loop registered would
@@ -261,7 +262,7 @@ impl Client {
             system: &self.system,
             tools,
             tool_choice,
-            thinking,
+            thinking: self.with_block_binding(thinking, &tool_choice),
             reasoning: self.reasoning_off(thinking),
             output_config: effort.map(|effort| OutputConfig { effort }),
             temperature: self.wire_temperature(),
@@ -341,7 +342,7 @@ impl Client {
                 .await
                 .map_err(|needs| -> Error { Box::new(needs) })?;
             let sent_auth = auth.value.clone();
-            let conn = self.post(auth);
+            let conn = self.post(auth, self.drops_mismatched_thinking(&open.tool_choice));
             if let Some(trace) = open.trace
                 && !*sent_reported
             {

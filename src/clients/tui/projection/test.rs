@@ -655,6 +655,32 @@ fn a_resumed_notice_carries_one_glyph() {
     );
 }
 
+/// A refusal of earlier thinking is one notice line, without the provider's advice to
+/// whoever wrote the request.
+#[test]
+fn refused_thinking_is_a_notice_line() {
+    let log = [entry(
+        1,
+        Payload::ThinkingRefused {
+            refusal: "Remove the block".into(),
+        },
+    )];
+    let doc = project(
+        &log,
+        &LiveTail::default(),
+        &ViewState::default(),
+        Gate::default(),
+        &[],
+    );
+    assert_eq!(kinds(&doc), vec![EntryKind::Annotation]);
+    let text = collect_text(&doc.nodes);
+    assert!(
+        text.trim().starts_with("⟢ Claude refused some of"),
+        "{text}"
+    );
+    assert!(!text.contains("Remove the block"), "{text}");
+}
+
 /// A summary whose range ends before the first entry this log holds has no entry to be
 /// drawn after (see `CallIndex`), so it is drawn at its own position: the rule naming
 /// its range, then its text.

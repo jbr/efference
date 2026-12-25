@@ -175,6 +175,7 @@ struct ReasoningOff {
 
 const THINKING_ADAPTIVE: Thinking = Thinking::Adaptive {
     display: Some("summarized"),
+    block_binding: None,
 };
 
 /// The Anthropic `usage` object (docs/transport.md). `Default` seeds the

@@ -83,7 +83,7 @@ impl Client {
         client
     }
 
-    /// [`Self::send_request`], with the thinking-off refusal learned on the way
+    /// [`Self::send_with_thinking_dropped`], with the thinking-off refusal learned on the way
     /// (docs/transport.md). A rejection naming the thinking type this request sent
     /// ([`thinking_off_refusal`]) is retried once with adaptive thinking at effort
     /// `low`; a forced choice goes as `auto` with [`forced_choice_instruction`],
@@ -111,11 +111,11 @@ impl Client {
             || !self.recovers_thinking_off(&tool_choice)
         {
             return self
-                .send_request(turns, tools, tool_choice, cap, abort, on_delta)
+                .send_with_thinking_dropped(turns, tools, tool_choice, cap, abort, on_delta)
                 .await;
         }
         let refusal = match self
-            .send_request(
+            .send_with_thinking_dropped(
                 turns,
                 tools,
                 tool_choice,
@@ -146,7 +146,7 @@ impl Client {
         };
         match client
             .recovered_client()
-            .send_request(&turns, tools, tool_choice, cap, abort, on_delta)
+            .send_with_thinking_dropped(&turns, tools, tool_choice, cap, abort, on_delta)
             .await
         {
             // A stream that finalized cleanly is the cure: a mid-stream death and the

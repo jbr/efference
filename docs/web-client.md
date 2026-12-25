@@ -1588,7 +1588,9 @@ last segment per line.
 
 **An archive** (`Archived`) is marked `Archived on purpose`, with its source
 when one was recorded. **Refused images** (`ImagesRefused`) have a notice that
-images will be withheld, including the provider's explanation.
+images will be withheld, including the provider's explanation. **Refused thinking**
+(`ThinkingRefused`) has a notice that mismatched thinking is left out from there on, without
+the provider's error, which advises whoever wrote the request.
 
 Ambient notifications (`ui/Ambient.tsx`) use the shared transcript output size
 (`--output-font-size`, 0.8125rem) and monospace family, also applied to raw call

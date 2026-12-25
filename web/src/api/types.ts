@@ -1225,6 +1225,11 @@ export type Payload =
       ImagesRefused: {
         refusal: string;
       };
+    }
+  | {
+      ThinkingRefused: {
+        refusal: string;
+      };
     };
 /**
  * How a retained result's save came out. The reason a failed save holds is

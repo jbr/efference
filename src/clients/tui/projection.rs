@@ -334,6 +334,7 @@ pub(crate) fn entry_nodes(
             // per event, the shape a `Resumed` entry uses. The entry carries no
             // wire block, so it draws only here.
             Payload::Worktree(event) => nodes.push(worktree_notice(event)),
+            Payload::ThinkingRefused { .. } => nodes.push(refused_thinking_notice()),
             // Every other entry draws nothing at its own position. A result, its verdict
             // and the spotter's verdict on its call are drawn beside that call, and a
             // summary after the entry its range ends in (both through `CallIndex`). The

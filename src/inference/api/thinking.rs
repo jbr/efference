@@ -18,10 +18,25 @@ pub(super) enum Thinking {
     Adaptive {
         #[serde(skip_serializing_if = "Option::is_none")]
         display: Option<&'static str>,
+        /// What the API does with earlier thinking that fails the prefix check. Absent,
+        /// which leaves it to the model, until a refusal (`client/refused_thinking.rs`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        block_binding: Option<BlockBinding>,
     },
     /// Never serialized — `is_omit` gates the field off the request.
     Omit,
 }
+
+/// `thinking.block_binding` (docs/transport.md), a beta setting.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct BlockBinding {
+    prefix_mismatch_behavior: &'static str,
+}
+
+/// The API drops the blocks that fail the prefix check and answers the request.
+pub(super) const DROP_BLOCK: BlockBinding = BlockBinding {
+    prefix_mismatch_behavior: "drop_block",
+};
 
 impl Thinking {
     pub(super) fn is_omit(&self) -> bool {

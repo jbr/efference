@@ -664,6 +664,16 @@ test("refused images are a notice with the provider's explanation", () => {
   expect(html).not.toContain('"refusal"');
 });
 
+test("refused thinking is a notice without the provider's advice", () => {
+  const html = render([
+    entry(9, {
+      ThinkingRefused: { refusal: "Remove the block, or set `drop_block`" },
+    }),
+  ]);
+  expect(html).toContain("That thinking is left out from here on.");
+  expect(html).not.toContain("Remove the block");
+});
+
 test("an entry with no renderer reports its kind and seq and draws nothing", () => {
   const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const before = entry(1, { User: [{ Text: "before the gap" }] });

@@ -318,6 +318,18 @@ pub(in crate::clients::tui) fn bound_action(bound: &BoundAction) -> DocumentNode
     )
 }
 
+/// Claude refused the session's earlier thinking and it is dropped from here on
+/// (docs/transport.md): one muted notice line, like a `Worktree` entry's. The provider's
+/// error is not on it, since its advice is addressed to whoever wrote the request; the log
+/// and the audit transcript have it.
+pub(super) fn refused_thinking_notice() -> DocumentNode<'static> {
+    annotation_line(
+        "⟢ ",
+        "Claude refused some of this session's earlier thinking, because the text before it \
+         has changed. That thinking is left out from here on.",
+    )
+}
+
 /// One harness annotation beside a call or its result: a marker glyph and a muted
 /// line, as its own non-focusable [`Annotation`](EntryKind::Annotation) entry
 /// (docs/tui.md). The shared shape behind the spotter's verdict and the triager's

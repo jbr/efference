@@ -72,6 +72,7 @@ enum Payload {
     Title(Title),      // the session's one-line title — presentation only, never projected (see session-title.md)
     Worktree(WorktreeEvent),  // the session's git worktree added, restored, removed, or kept — never projected (see worktrees.md)
     ImagesRefused { refusal: String },  // the endpoint refused images; the client withholds them from here — never projected (see transport.md)
+    ThinkingRefused { refusal: String },  // Claude refused earlier thinking; the client asks for the drop from here — never projected (see transport.md)
 }
 ```
 
@@ -111,8 +112,8 @@ tests cover every payload it draws. A reader that uses a variant's contents matc
 name — the `[env]` masker (a failed request's reason), the `current_operations` fold (which
 also folds the compaction's entries), the conversation grain's line for a decision whose
 call is out of view, the web client attaching `Tool` to its call. Payloads that project to
-nothing but are rendered somewhere (`ProcessEvent`, `Worktree`, `Title`, `ImagesRefused`)
-stay top-level.
+nothing but are rendered somewhere (`ProcessEvent`, `Worktree`, `Title`, `ImagesRefused`,
+`ThinkingRefused`) stay top-level.
 
 A `User` entry's blocks are prose and, after it, the files its composer
 attached: `ContentBlock::Attachment` records a file's store name, path, and

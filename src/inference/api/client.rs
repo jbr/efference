@@ -3,8 +3,9 @@
 //! This file holds the client's configuration. `complete` and its forced-choice
 //! fallback are `client/forced_choice.rs`, one request's pipeline is `client/send.rs`,
 //! the keepalive and primer are `client/keepalive.rs`, the per-response observer is
-//! `client/upstream_status.rs`, the image-refusal recovery is `client/images.rs`, and
-//! the thinking-off recovery is `client/thinking_off.rs`.
+//! `client/upstream_status.rs`, the image-refusal recovery is `client/images.rs`, the
+//! thinking-off recovery is `client/thinking_off.rs`, and the recovery from a refusal of
+//! earlier thinking is `client/refused_thinking.rs`.
 
 use super::*;
 
@@ -32,6 +33,7 @@ use crate::record::project::{WireTurn, encode_messages};
 mod forced_choice;
 mod images;
 mod keepalive;
+mod refused_thinking;
 mod send;
 mod thinking_off;
 mod triage_effort;
@@ -161,6 +163,11 @@ pub struct Client {
     /// client and its clones that would spell thinking off sends that form instead.
     /// Shared across clones, so the lesson is learned once per client.
     thinking_off_refused: Arc<std::sync::atomic::AtomicBool>,
+    /// Claude's refusal of this session's earlier thinking, set once a request was
+    /// refused because the text before its signed thinking changed (docs/transport.md):
+    /// every later request from this client and its clones asks the API to drop the
+    /// blocks that no longer match.
+    thinking_refused: Arc<std::sync::OnceLock<String>>,
     /// The furthest separate-model triage reasoning setting a completed fallback has
     /// used on this route (docs/triage.md). Shared across clones; reset when the
     /// upstream changes.
@@ -312,6 +319,7 @@ impl Client {
             upstream_retry: upstream_retry_state(),
             forced_choice_refused: Arc::default(),
             thinking_off_refused: Arc::default(),
+            thinking_refused: Arc::default(),
             triage_reasoning_floor: Arc::default(),
             foreground_triage: None,
             low_effort_evidence: Arc::default(),
@@ -533,8 +541,9 @@ impl Client {
     /// credential read for this attempt ([`AuthValue::current`]). The
     /// `anthropic-version` header is the provider's ([`Provider::anthropic_version`]):
     /// each Messages endpoint is sent the version it is built against, and the other
-    /// dialects none (docs/transport.md).
-    fn post(&self, auth: AuthHeaders) -> Conn {
+    /// dialects none (docs/transport.md). `drops_thinking` is whether the body asks for
+    /// mismatched thinking to be dropped, which needs its beta header.
+    fn post(&self, auth: AuthHeaders, drops_thinking: bool) -> Conn {
         let conn = self
             .endpoint
             .authorize(self.http.post(self.url()), auth)
@@ -542,6 +551,11 @@ impl Client {
         let conn = match self.endpoint.provider.anthropic_version() {
             Some(version) => conn.with_request_header("anthropic-version", version),
             None => conn,
+        };
+        let conn = if drops_thinking {
+            conn.with_request_header("anthropic-beta", refused_thinking::BINDING_BETA)
+        } else {
+            conn
         };
         let conn = self.with_attribution(self.with_session_id(conn));
         self.with_turn_routing(conn)
