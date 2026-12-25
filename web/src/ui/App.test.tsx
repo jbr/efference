@@ -14,6 +14,7 @@ import { bearer } from "../api/bearer.ts";
 import { HEARTBEAT_MS, startAttention, TICK_MS } from "../attention.ts";
 import { acquireStore, forgetStore } from "../session/registry.ts";
 import { App } from "./App.tsx";
+import { installLinkNavigation, subscribe } from "./route.ts";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -155,8 +156,10 @@ function fakeHost() {
 let host: ReturnType<typeof fakeHost>;
 let root: Root;
 let element: HTMLElement;
+let stopLinkNavigation: () => void;
 
 beforeEach(() => {
+  stopLinkNavigation = installLinkNavigation();
   vi.useFakeTimers();
   vi.stubEnv("DEV", false);
   vi.stubGlobal(
@@ -194,6 +197,7 @@ beforeEach(() => {
 afterEach(async () => {
   act(() => root.unmount());
   element.remove();
+  stopLinkNavigation();
   forgetStore("/sessions/work");
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -430,4 +434,62 @@ test("a held bearer the host refuses at the first request is dropped, and the si
   host.approve("fresh");
   await until(() => listView() !== null);
   expect(bearer.held()).toBe("fresh");
+});
+
+/** Click the one session's card, as a person opening it does, and see the page
+ * move to the session. What the visit finds there is the caller's to check. */
+function openCard() {
+  const card = element.querySelector<HTMLAnchorElement>(
+    '.overview a[href="/sessions/work/"]',
+  );
+  expect(card).not.toBeNull();
+  const visited: string[] = [];
+  const stop = subscribe(() => visited.push(location.pathname));
+  act(() => card!.click());
+  stop();
+  expect(visited[0]).toBe("/sessions/work/");
+}
+
+/** Put the page on the session, then restart the host without the session: its
+ * routes answer 404 and the page goes to the overview by itself. */
+async function restartUnderTheSession() {
+  host.valid.add("token");
+  await bearer.store("token");
+  await mount("/sessions/work/");
+  await until(
+    () => acquireStore("/sessions/work").snapshot().connection === "live",
+  );
+  host.force = (path) => (path.startsWith("/sessions/work/") ? 404 : null);
+  host.drop();
+  await until(() => listView() !== null);
+  expect(sessionView()).toBeNull();
+  expect(location.pathname).toBe("/");
+}
+
+test("a session the restarted host has resumed opens on the first click of its card", async () => {
+  await restartUnderTheSession();
+
+  // The host has resumed the session.
+  host.force = () => null;
+  await until(() => element.textContent.includes("Work"));
+  openCard();
+  await settle(2_000);
+  expect(location.pathname).toBe("/sessions/work/");
+  expect(sessionView()).not.toBeNull();
+  expect(listView()).toBeNull();
+  expect(acquireStore("/sessions/work").snapshot().connection).toBe("live");
+});
+
+test("a session the restarted host still does not have returns to the overview on every visit", async () => {
+  await restartUnderTheSession();
+  await until(() => element.textContent.includes("Work"));
+  const reads = () =>
+    host.seen.filter((request) => request.path.includes("/v1/log")).length;
+  for (let visit = 0; visit < 2; visit++) {
+    const before = reads();
+    openCard();
+    await until(() => reads() > before && listView() !== null);
+    expect(location.pathname).toBe("/");
+    expect(sessionView()).toBeNull();
+  }
 });

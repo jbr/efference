@@ -26,12 +26,19 @@ const PREFETCHED = 3;
 
 /** The store for the session at `base` (`""` at a session daemon's root),
  * created empty on the first visit. Acquiring makes it the most recent; the
- * least recent beyond `WARM_SESSIONS` are dropped. */
+ * least recent beyond `WARM_SESSIONS` are dropped.
+ *
+ * A visit starts as `connecting` where the last one ended in a 404. The host may
+ * have resumed the session since, and the view leaves the page as soon as it
+ * renders `missing` (ui/SessionView.tsx), before its connection has asked. */
 export function acquireStore(base: string): Store {
   let store = stores.get(base) ?? prefetched.get(base);
   prefetched.delete(base);
   if (store === undefined) store = new Store();
   else stores.delete(base);
+  store.update((s) =>
+    s.connection === "missing" ? { ...s, connection: "connecting" } : s,
+  );
   stores.set(base, store);
   for (const stale of [...stores.keys()].slice(
     0,

@@ -202,7 +202,9 @@ opens its stream from its warm store's cursor, and the list opens a new listing 
 The catch-up read and stream opener retain structured HTTP failures. A `404` marks
 the session `missing` and stops
 retries. `SessionView` replaces a missing host session's page with the root,
-without a toast, so Back does not return to the absent session. A known handoff
+without a toast, so Back does not return to the absent session. The mark belongs to that
+visit: `acquireStore` starts the next one as `connecting`, since a host that restarted may
+have resumed the session by then. A known handoff
 successor takes precedence over going home. Network failures and other HTTP
 errors stay on the reconnect path rather than triggering navigation — a `401`
 (the paragraph above) and the `409
