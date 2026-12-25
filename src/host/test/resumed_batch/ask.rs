@@ -89,8 +89,10 @@ async fn a_reopened_question_keeps_its_number_and_is_not_announced_again() {
 
     session.submit_client_turn(SubmittedTurn::new("two", "s2"));
     session
-        .wait_until("the third question is open", || {
+        .wait_until("the third question is open and announced", || {
+            // The question is readable before its moment is in the log, so wait for both.
             session.asking().is_some_and(|ask| ask.call_id == "a3")
+                && !moments(&session.snapshot(), MomentKind::Ask).is_empty()
         })
         .await;
     let open = session.asking().unwrap();
