@@ -51,7 +51,8 @@ pub(super) async fn read_error_body(conn: &mut Conn) -> trillium_client::Result<
 /// Observes every upstream response in the reverse pass, before the outer retry
 /// handler queues another attempt (docs/transport.md).
 ///
-/// Three things happen here, all of them below the agent loop:
+/// An attempt no response arrived for is recorded as a request stage with its cause. For
+/// one that got a response, three things happen here, all of them below the agent loop:
 ///
 /// - a non-2xx updates the status/count diagnostic; a 2xx clears it, which is the
 ///   chip's all-clear boundary;
@@ -76,6 +77,12 @@ pub(super) struct UpstreamStatusHandler {
 impl ClientHandler for UpstreamStatusHandler {
     async fn after_response(&self, conn: &mut Conn) -> trillium_client::Result<()> {
         let Some(status) = conn.status() else {
+            // No response arrived. The error is read here because a retry takes it off the
+            // conn, and nothing above the retry handler sees an attempt it re-sends.
+            let active = self.active.lock().unwrap().clone();
+            if let Some((active, error)) = active.zip(conn.error()) {
+                active.attempt_unanswered(&with_sources(error));
+            }
             return Ok(());
         };
         if let Some(cell) = &self.plan {

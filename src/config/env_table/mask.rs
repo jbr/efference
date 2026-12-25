@@ -433,8 +433,11 @@ impl Masker {
             // status, and — on a failure — the provider's own error text, which
             // can quote what the request carried.
             Payload::Telemetry(Telemetry::RequestStage(stage)) => {
-                if let crate::record::log::RequestStageKind::Failed { reason } = &mut stage.stage {
-                    self.mask_in_place(reason);
+                use crate::record::log::RequestStageKind;
+                if let RequestStageKind::Failed { reason: text }
+                | RequestStageKind::AttemptUnanswered { cause: text, .. } = &mut stage.stage
+                {
+                    self.mask_in_place(text);
                 }
             }
             // A push record (docs/web-push.md) is a moment number, a kind, client

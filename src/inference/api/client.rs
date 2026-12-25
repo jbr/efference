@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use trillium::Status;
-use trillium_client::ClientHandler;
+use trillium_client::{ClientHandler, ConnExt};
 use trillium_client_retry::RetryHandler;
 
 use crate::inference::api::assembler::ResponseMeta;
@@ -21,13 +21,13 @@ use crate::inference::api::auth_value::Reloaded;
 use crate::inference::api::completions::assembler::CompletionsAssembler;
 use crate::inference::api::failure::{
     FailureClass, OpenError, classify_body, mark_recovery_retried, recovery_retried,
-    rejects_credential,
+    rejects_credential, with_sources,
 };
 use crate::inference::api::plan::{PlanState, plan_from_headers, plan_state};
 use crate::inference::api::responses::assembler::ResponsesAssembler;
 use crate::inference::api::stages::{ActiveTrace, StageSink, Trace};
 use crate::inference::api::thinking::ThinkingSupport;
-use crate::record::log::{RequestOrigin, is_captured_header};
+use crate::record::log::{OutputLimit, RequestOrigin, is_captured_header};
 use crate::record::project::{WireTurn, encode_messages};
 
 mod forced_choice;

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::inference::testing::upstream::{Canned, ScriptedUpstream};
-use crate::record::log::{RequestOrigin, RequestStage, RequestStageKind};
+use crate::record::log::{OutputLimit, RequestOrigin, RequestStage, RequestStageKind};
 
 #[derive(Default)]
 struct Recorder {
@@ -361,4 +361,213 @@ async fn a_truncated_primer_ends_and_an_empty_one_fails() {
             assert!(matches!(last.stage, RequestStageKind::Failed { .. }));
         }
     }
+}
+
+/// The output limits a request's `sent` stages recorded, in order.
+fn limits(recorder: &Recorder, request: u64) -> Vec<Option<OutputLimit>> {
+    let stages = recorder.stages.lock().unwrap();
+    stages
+        .iter()
+        .filter(|s| s.request == request && s.stage == RequestStageKind::Sent)
+        .map(|s| s.output_limit)
+        .collect()
+}
+
+/// The limit in each request body `upstream` received.
+fn asked(upstream: &ScriptedUpstream) -> Vec<Option<OutputLimit>> {
+    upstream
+        .requests()
+        .iter()
+        .map(|request| {
+            let body = request.json();
+            let field = body
+                .get("max_tokens")
+                .or_else(|| body.get("max_output_tokens"))
+                .map(|limit| u32::try_from(limit.as_u64().unwrap()).unwrap());
+            Some(OutputLimit::from(field))
+        })
+        .collect()
+}
+
+/// An attempt whose connection closed without a response is recorded with its number and
+/// its cause, between `sent` and the retry's first byte.
+#[tokio::test(start_paused = true)]
+async fn a_dropped_connection_records_the_attempt_and_its_cause() {
+    let upstream = ScriptedUpstream::answering([Canned::dropped(), unavailable(), finalized()]);
+    let recorder = Arc::new(Recorder::default());
+    client(&upstream, &recorder)
+        .with_origin(RequestOrigin::Turn)
+        .complete(&[], &[], ToolChoice::auto(), |_| {})
+        .await
+        .unwrap();
+    assert_eq!(upstream.count(), 3);
+
+    let kinds = recorder.kinds(0);
+    let RequestStageKind::AttemptUnanswered { attempt: 1, cause } = &kinds[1] else {
+        panic!("the dropped attempt is the second stage: {kinds:?}");
+    };
+    assert!(!cause.is_empty());
+    assert_eq!(
+        kinds[2..],
+        [
+            RequestStageKind::AttemptFailed {
+                attempt: 2,
+                status: 503
+            },
+            RequestStageKind::FirstByte,
+            RequestStageKind::Ended
+        ]
+    );
+}
+
+/// A connector whose every connection fails as an HTTP/3 one does when the peer goes
+/// silent: with quinn's own error, converted to `io::Error` by quinn.
+struct TimesOut;
+
+impl trillium_client::Connector for TimesOut {
+    type Transport = trillium_testing::TestTransport;
+    type Runtime = trillium_testing::Runtime;
+    type Udp = ();
+
+    async fn connect(&self, _: &trillium_client::Url) -> std::io::Result<Self::Transport> {
+        use trillium_quinn::quinn::{ConnectionError, ReadError};
+        Err(ReadError::ConnectionLost(ConnectionError::TimedOut).into())
+    }
+
+    fn runtime(&self) -> Self::Runtime {
+        trillium_testing::runtime().into()
+    }
+
+    async fn resolve(&self, _: &str, _: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+        Ok(vec![])
+    }
+}
+
+/// Every attempt timing out: each is in the log with the whole source chain, and the
+/// error the request ends with names the timeout, which is quinn's cause for
+/// `connection lost` and not part of that error's own text.
+#[tokio::test(start_paused = true)]
+async fn a_request_that_only_times_out_says_so_for_each_attempt_and_at_the_end() {
+    let recorder = Arc::new(Recorder::default());
+    let endpoint = Endpoint::at(Provider::Anthropic, "http://upstream.test/v1/messages")
+        .with_http(crate::platform::http::client_over(TimesOut));
+    let mut client = Client::new(endpoint, "m", "sys");
+    client.set_stage_sink(Arc::clone(&recorder) as StageSink);
+    let error = client
+        .with_origin(RequestOrigin::Turn)
+        .complete(&[], &[], ToolChoice::auto(), |_| {})
+        .await
+        .expect_err("no attempt connects");
+
+    let ending = "upstream SSE request failed: connection lost <- timed out";
+    assert_eq!(error.to_string(), ending);
+    let mut expected = vec![RequestStageKind::Sent];
+    expected.extend((1..=4).map(|attempt| RequestStageKind::AttemptUnanswered {
+        attempt,
+        cause: "connection lost <- timed out".into(),
+    }));
+    expected.push(RequestStageKind::Failed {
+        reason: ending.into(),
+    });
+    assert_eq!(recorder.kinds(0), expected);
+}
+
+/// A Messages ping that times out ends with the cause too: it goes out beside the
+/// streamed requests' path and has an error type of its own.
+#[tokio::test(start_paused = true)]
+async fn a_keepalive_that_times_out_ends_with_the_cause() {
+    let recorder = Arc::new(Recorder::default());
+    let endpoint = Endpoint::at(Provider::Anthropic, "http://upstream.test/v1/messages")
+        .with_http(crate::platform::http::client_over(TimesOut));
+    let mut client = Client::new(endpoint, "m", "sys");
+    client.set_stage_sink(Arc::clone(&recorder) as StageSink);
+    let request = SentRequest::new(Vec::new(), Vec::new(), ToolChoice::auto());
+    let error = client
+        .keepalive(RequestOrigin::Keepalive, &request)
+        .await
+        .expect_err("no attempt connects");
+    assert_eq!(error.to_string(), "connection lost <- timed out");
+    assert_eq!(
+        recorder.kinds(0).pop(),
+        Some(RequestStageKind::Failed {
+            reason: "connection lost <- timed out".into()
+        })
+    );
+}
+
+const TOO_LONG: &str = "This model's maximum context length is 131072 tokens. However, you \
+    requested 65536 output tokens and your prompt contains at least 65537 input tokens.";
+
+/// A limit refused when the request opens, then one refused inside a stream: each send
+/// at a lower limit is a `sent` stage with the limit in its body.
+#[tokio::test]
+async fn each_send_at_a_lower_limit_records_the_limit_it_asked_for() {
+    let refusal = format!("{{\"error\":{{\"message\":\"{TOO_LONG}\"}}}}");
+    let upstream = ScriptedUpstream::answering([
+        Canned::json(400, refusal.clone()),
+        Canned::stream(format!("event: error\ndata: {refusal}\n\n")),
+        finalized(),
+    ]);
+    let recorder = Arc::new(Recorder::default());
+    client(&upstream, &recorder)
+        .with_max_output(65_536)
+        .with_context_window(Some(131_072))
+        .with_origin(RequestOrigin::Turn)
+        .complete(&[], &[], ToolChoice::auto(), |_| {})
+        .await
+        .unwrap();
+
+    assert_eq!(
+        limits(&recorder, 0),
+        [65_536, 32_768, 16_384].map(|limit| Some(OutputLimit::Tokens(limit)))
+    );
+    assert_eq!(limits(&recorder, 0), asked(&upstream));
+    assert_eq!(
+        recorder.kinds(0),
+        [
+            RequestStageKind::Sent,
+            RequestStageKind::AttemptFailed {
+                attempt: 1,
+                status: 400
+            },
+            RequestStageKind::Sent,
+            RequestStageKind::FirstByte,
+            RequestStageKind::Sent,
+            RequestStageKind::FirstByte,
+            RequestStageKind::Ended
+        ]
+    );
+}
+
+/// The Codex backend is sent no limit on a turn and an explicit one on a ping, and the
+/// two are recorded differently.
+#[tokio::test]
+async fn an_omitted_limit_is_recorded_as_omitted() {
+    let upstream = ScriptedUpstream::answering([Canned::stream(""), Canned::stream("")]);
+    let recorder = Arc::new(Recorder::default());
+    let mut client = Client::new(
+        upstream.endpoint(Provider::OpenAICodex, "/responses"),
+        "m",
+        "sys",
+    );
+    client.set_stage_sink(Arc::clone(&recorder) as StageSink);
+    // Neither empty stream finalizes; only what was sent matters here.
+    let _ = client
+        .with_origin(RequestOrigin::Turn)
+        .complete(&[], &[], ToolChoice::auto(), |_| {})
+        .await;
+    let _ = client
+        .keepalive(
+            RequestOrigin::Keepalive,
+            &SentRequest::new(vec![], vec![], ToolChoice::auto()),
+        )
+        .await;
+
+    assert_eq!(limits(&recorder, 0), [Some(OutputLimit::Omitted)]);
+    assert!(matches!(
+        limits(&recorder, 1)[..],
+        [Some(OutputLimit::Tokens(_))]
+    ));
+    let recorded: Vec<_> = (0..2).flat_map(|n| limits(&recorder, n)).collect();
+    assert_eq!(recorded, asked(&upstream));
 }

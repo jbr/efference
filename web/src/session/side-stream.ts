@@ -100,7 +100,10 @@ function stage<T extends SideStreaming>(s: T, event: RequestStage): T {
   ) {
     return closeSide(s, kind, event.stage !== "ended");
   }
-  if (typeof event.stage === "object" && "attempt_failed" in event.stage) {
+  if (
+    typeof event.stage === "object" &&
+    ("attempt_failed" in event.stage || "attempt_unanswered" in event.stage)
+  ) {
     return {
       ...s,
       [kind]: resetText(s, kind),

@@ -40,9 +40,16 @@ pub struct OpenRequest {
 pub enum OpenStage {
     /// Handed to the transport; no stream event yet.
     Sent,
-    /// An attempt was refused and the transport is trying again: `attempt` is the one
-    /// that failed, `status` the refusal's.
-    Retrying { attempt: u32, status: u16 },
+    /// An attempt failed and the transport is trying again: `attempt` is the one that
+    /// failed. A refusal has its `status`; an attempt no response arrived for has the
+    /// `cause` instead.
+    Retrying {
+        attempt: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<u16>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<String>,
+    },
     /// The first stream event arrived.
     Streaming,
 }

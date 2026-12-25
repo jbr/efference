@@ -21,6 +21,8 @@ pub(crate) struct Canned {
     open: bool,
     /// Send nothing, ever.
     silent: bool,
+    /// Close the connection without answering.
+    dropped: bool,
     held: Option<Turnstile>,
 }
 
@@ -44,6 +46,14 @@ impl Canned {
         }
     }
 
+    /// The connection closed with the request read and nothing sent back.
+    pub(crate) fn dropped() -> Self {
+        Self {
+            dropped: true,
+            ..Self::typed(200, "text/event-stream", "")
+        }
+    }
+
     fn typed(status: u16, content_type: &str, body: impl Into<String>) -> Self {
         Self {
             status,
@@ -51,6 +61,7 @@ impl Canned {
             body: body.into(),
             open: false,
             silent: false,
+            dropped: false,
             held: None,
         }
     }
@@ -88,6 +99,11 @@ impl Canned {
         }
         if self.silent {
             std::future::pending::<()>().await;
+        }
+        if self.dropped {
+            // Unwinding the connection's server task is what drops its transport without
+            // a response. `resume_unwind` runs no panic hook, so the test prints nothing.
+            std::panic::resume_unwind(Box::new("the scripted upstream dropped the connection"));
         }
         let conn = self
             .headers

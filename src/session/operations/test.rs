@@ -422,3 +422,35 @@ fn a_failure_survives_a_restart_and_an_open_compaction_does_not() {
     ]);
     assert_eq!(open.compaction(), None);
 }
+
+/// An attempt no response arrived for is a retry with its cause and no status, and the
+/// request sent again at a lower limit is the same open request, waiting again.
+#[test]
+fn an_unanswered_attempt_is_a_retry_and_a_second_send_reopens_the_wait() {
+    use RequestOrigin::Turn;
+    let mut entries = vec![
+        (100, stage(0, Turn, RequestStageKind::Sent)),
+        (
+            200,
+            stage(
+                0,
+                Turn,
+                RequestStageKind::AttemptUnanswered {
+                    attempt: 1,
+                    cause: "connection lost <- timed out".into(),
+                },
+            ),
+        ),
+    ];
+    assert_eq!(
+        fold(entries.clone()).json()["requests"],
+        json!([{"request": 0, "origin": "turn", "stage": "retrying", "attempt": 1,
+                "cause": "connection lost <- timed out", "since": 200}])
+    );
+
+    entries.push((300, stage(0, Turn, RequestStageKind::Sent)));
+    assert_eq!(
+        fold(entries).json()["requests"],
+        json!([{"request": 0, "origin": "turn", "stage": "sent", "since": 300}])
+    );
+}

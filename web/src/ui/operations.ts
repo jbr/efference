@@ -39,9 +39,14 @@ const rank = (origin: RequestOrigin) => {
 
 function requestText(request: OpenRequest, model: string, now: number): string {
   const since = elapsed(now - request.since);
+  // A refused attempt has its status; one no response arrived for has its cause.
+  const why =
+    request.stage === "retrying"
+      ? (request.status ?? cut(request.cause ?? "no response"))
+      : null;
   const retrying =
     request.stage === "retrying"
-      ? `retrying upstream · attempt ${request.attempt} (${request.status}) · ${since}`
+      ? `retrying upstream · attempt ${request.attempt} (${why}) · ${since}`
       : null;
   switch (request.origin) {
     case "turn":
@@ -93,11 +98,15 @@ export function operationText(
   return lead === undefined ? null : requestText(lead, model, now);
 }
 
+/** Text cut to the 48 characters the readout gives a command or a cause. */
+const cut = (text: string) =>
+  text.length > 48 ? `${text.slice(0, 47)}…` : text;
+
 /** A running tool's name and what it is doing: a bash call's command, which
  * says more than the intent's sentence in less room, else the intent. */
 function toolLabel(tool: RunningTool): string {
   const what = tool.command ?? tool.intent ?? "";
-  const label = what.length > 48 ? `${what.slice(0, 47)}…` : what;
+  const label = cut(what);
   return `${tool.tool}${label === "" ? "" : `: ${label}`}`;
 }
 

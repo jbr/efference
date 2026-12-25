@@ -74,7 +74,7 @@ impl std::fmt::Display for KeepaliveError {
             Self::Status { status: None, body } => {
                 write!(f, "keepalive returned no status: {body}")
             }
-            Self::Other(e) => write!(f, "{e}"),
+            Self::Other(e) => f.write_str(&with_sources(e.as_ref())),
             Self::NeedsLogin(needs) => write!(f, "{needs}"),
         }
     }
@@ -168,7 +168,7 @@ impl Client {
         // Non-streaming, so the ping has no first byte: it is sent, then it ends or fails.
         let trace = Trace::begin(self.stages.as_ref(), origin, &self.active_trace);
         if let Some(trace) = &trace {
-            trace.sent();
+            trace.sent(Some(OutputLimit::Tokens(request.max_tokens)));
         }
         let result = self
             .keepalive_exchange(body, self.drops_mismatched_thinking(&tool_choice))

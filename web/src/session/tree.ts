@@ -202,6 +202,7 @@ export function buildTree(
   const marks: { at: number; node: TranscriptNode }[] = [];
   let previous: Seq | null = null;
   let interrupt: InterruptOrigin | undefined;
+  let turnRequest: number | undefined;
 
   for (const entry of entries) {
     const p = entry.payload;
@@ -370,13 +371,17 @@ export function buildTree(
       if ("Interrupt" in t) interrupt = t.Interrupt;
       // An idle interrupt must not name a later generation. Side requests can
       // run between the signal and its assistant record, so only turn starts
-      // clear it (docs/control-api.md).
+      // clear it (docs/control-api.md), and a second send of one request, at a
+      // lower output limit, starts none.
       if (
         "RequestStage" in t &&
         t.RequestStage.origin === "turn" &&
-        t.RequestStage.stage === "sent"
-      )
+        t.RequestStage.stage === "sent" &&
+        t.RequestStage.request !== turnRequest
+      ) {
+        turnRequest = t.RequestStage.request;
         interrupt = undefined;
+      }
       if ("Tool" in t) {
         const owner = byCall.get(t.Tool.call_id);
         if (owner !== undefined) owner.telemetry = t.Tool;

@@ -207,19 +207,27 @@ generation id arrives late or never). `origin` is the same `RequestOrigin` the
 `usage.jsonl` lines contain (`turn`, `triage`, `title`, `spot`, `keepalive`,
 `triage_primer`, `triage_keepalive`, `compaction`, `consolidation`, `aborted_attempt`). `stage` is `sent` (handed to the
 transport), `attempt_failed {attempt, status}` (a refused attempt the transport may
-re-send), `first_byte` (the first stream event), `ended` (the stream finalized), or
+re-send), `attempt_unanswered {attempt, cause}` (an attempt that ended with no response:
+`cause` is the error's text and its source chain, as in `connection lost <- timed out`,
+capped and masked like a failure's reason), `first_byte` (the first stream event), `ended` (the stream finalized), or
 `failed {reason}` (an open failure, a stream that died or passed its ceiling, or
 `interrupted`: an interrupt (the reason reads `generation interrupted`, with no information
 about who sent it), or a request future dropped before it
 finished; the reason is capped at 160 characters and passes the `[env]` masker). The
-entry's own `at` is the stage's time. Streaming sub-stages (thinking, text, a tool
+entry's own `at` is the stage's time. A `sent` entry has `output_limit`, the limit in
+the request body: `{"tokens": n}`, or `"omitted"` when there is none in it (a Codex turn). When a refused limit is lowered and the request goes out again
+([transport.md](transport.md)), whether the refusal came at open or inside the stream, a
+second `sent` under the same id has the new limit. A decisions request takes no limit and
+a log written before the field has none, so both leave it absent. Streaming sub-stages (thinking, text, a tool
 call) are not recorded; the ephemeral `output` class distinguishes them. The
 decision-rung spotter's decisions request (docs/permissions.md) is one POST and one JSON
 body: it records `sent`, `first_byte` when the response arrives, then `ended` or `failed`
 under `spot`, one request id per question set (the positive and the negative wording are
 two). A first-party size refusal sent again with the long-context header
 ([transport.md](transport.md)) records `attempt_failed {attempt: 1, status: 400}` between
-`sent` and the re-send's `first_byte`, under the same request id.
+`sent` and the re-send's `first_byte`, under the same request id. Its transport's own
+retries are not recorded: `attempt_failed` and `attempt_unanswered` are for the requests a
+model client sends, and a decisions request that is retried has only its final outcome.
 
 `Interrupt` records where an interrupt came from: `{source?, control?}`, both
 client-asserted labels as `POST /loop/interrupt` received them (`source` spelled as a
@@ -279,7 +287,7 @@ flight, because the retry handler builds each follow-up on a fresh connection, s
 requests that overlap on one client family can have a refused attempt attributed to
 the later one. It projects to nothing, like `ToolTelemetry`, and is pinned by
 `request_stages_project_to_identical_bytes`. Size: three entries of about 115 bytes
-for a request that completes (about 350 bytes), one more per refused attempt. The
+for a request that completes (about 350 bytes), one more per failed attempt or lowered limit. The
 `current_operations` topic folds these entries ([control-api.md](control-api.md));
 a `Resumed` entry closes every request still open before it.
 

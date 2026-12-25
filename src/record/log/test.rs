@@ -320,3 +320,27 @@ fn a_released_push_serializes_as_released() {
     };
     assert_eq!(back, record);
 }
+
+/// A `sent` stage's output limit distinguishes a limit the body omitted from one nothing
+/// recorded: a log written before the field reads as the latter, and a stage without one
+/// keeps the bytes it had.
+#[test]
+fn a_request_stages_output_limit_is_optional_and_round_trips() {
+    let old = r#"{"request":7,"origin":"turn","stage":"sent"}"#;
+    let back: RequestStage = serde_json::from_str(old).unwrap();
+    assert_eq!(back.output_limit, None);
+    assert_eq!(serde_json::to_string(&back).unwrap(), old);
+
+    for (limit, spelled) in [
+        (OutputLimit::Omitted, r#""output_limit":"omitted""#),
+        (
+            OutputLimit::Tokens(4096),
+            r#""output_limit":{"tokens":4096}"#,
+        ),
+    ] {
+        let stage = RequestStage::sent(7, RequestOrigin::Turn, Some(limit));
+        let json = serde_json::to_string(&stage).unwrap();
+        assert!(json.contains(spelled), "{json}");
+        assert_eq!(serde_json::from_str::<RequestStage>(&json).unwrap(), stage);
+    }
+}

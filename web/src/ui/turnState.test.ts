@@ -186,6 +186,22 @@ describe("the turn-state readout", () => {
           ]),
         ),
       ).toBe("retrying upstream · attempt 2 (429) · 8s");
+      expect(
+        text(
+          ops([
+            {
+              request: 1,
+              origin: "turn",
+              stage: "retrying",
+              since: now - 8_000,
+              attempt: 2,
+              cause: "connection lost <- timed out",
+            },
+          ]),
+        ),
+      ).toBe(
+        "retrying upstream · attempt 2 (connection lost <- timed out) · 8s",
+      );
     });
 
     it("names a triage and the spotter by what they are", () => {

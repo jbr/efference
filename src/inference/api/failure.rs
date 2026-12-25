@@ -190,6 +190,23 @@ impl OpenError {
     }
 }
 
+/// An error's text followed by each of its sources': `connection lost <- timed out`. A
+/// transport error's own text often leaves its cause to the chain, as quinn's does. A
+/// source whose text its parent already ends with adds nothing and is left out.
+pub(super) fn with_sources(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let words = cause.to_string();
+        if !text.ends_with(&words) {
+            text.push_str(" <- ");
+            text.push_str(&words);
+        }
+        source = cause.source();
+    }
+    text
+}
+
 impl std::fmt::Display for OpenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.message)

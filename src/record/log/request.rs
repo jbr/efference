@@ -117,16 +117,49 @@ pub struct RequestStage {
     /// (`api::Finish`). Absent on other stages and on a stream that named none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish: Option<String>,
+    /// On `Sent`: the output limit in the request body, after shaping and any
+    /// retry at a lower one. Absent on other stages, on a request to a route that takes
+    /// no limit, and in a log written before the field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_limit: Option<OutputLimit>,
+}
+
+/// The output limit one request was sent with ([`RequestStage::output_limit`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum OutputLimit {
+    /// The body had no limit in it, so the provider's own applied.
+    Omitted,
+    /// The limit in the body, in tokens.
+    Tokens(u32),
+}
+
+impl From<Option<u32>> for OutputLimit {
+    /// The limit of a body whose limit field is `field`.
+    fn from(field: Option<u32>) -> Self {
+        field.map_or(Self::Omitted, Self::Tokens)
+    }
 }
 
 impl RequestStage {
-    /// A stage with no finish word: every stage but a named `Ended`.
+    /// A stage with no finish word and no output limit.
     pub fn new(request: u64, origin: RequestOrigin, stage: RequestStageKind) -> Self {
         Self {
             request,
             origin,
             stage,
             finish: None,
+            output_limit: None,
+        }
+    }
+
+    /// The `Sent` stage of a request sent with `output_limit`; `None` on a route that
+    /// takes no limit.
+    pub fn sent(request: u64, origin: RequestOrigin, output_limit: Option<OutputLimit>) -> Self {
+        Self {
+            output_limit,
+            ..Self::new(request, origin, RequestStageKind::Sent)
         }
     }
 }
@@ -136,11 +169,17 @@ impl RequestStage {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RequestStageKind {
-    /// The request was handed to the transport.
+    /// The request was handed to the transport. Recorded again under the same id when
+    /// the request is sent at a lower output limit after a refusal, at open or inside
+    /// the stream (docs/transport.md).
     Sent,
     /// An attempt got a non-success status; the transport may re-send it. `attempt`
     /// is 1-based within the request. The request stays open until the next stage.
     AttemptFailed { attempt: u32, status: u16 },
+    /// An attempt ended with no response: the connection was refused, dropped, or timed
+    /// out. `cause` is the error's text with its source chain, `attempt` counts with
+    /// `AttemptFailed`'s, and the transport may re-send it as it may a refused one.
+    AttemptUnanswered { attempt: u32, cause: String },
     /// The stream opened and its first event arrived.
     FirstByte,
     /// The stream finalized.

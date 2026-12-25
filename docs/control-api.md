@@ -1210,7 +1210,8 @@ not a topic — it is the log's cursor rather than control state, and sits outsi
       "request": 57,               // the id its log entries share (log-and-projection.md)
       "origin": "turn",            // "turn" | "triage" | "title" | "spot" | "keepalive" | …
       "stage": "sent",             // "sent": no stream event yet | "streaming": first event arrived
-                                   //   | "retrying": an attempt was refused (adds "attempt", "status")
+                                   //   | "retrying": an attempt failed (adds "attempt", and "status", or
+                                   //   "cause" when no response arrived)
       "since": 1754300000000       // absolute Unix millis at which this stage began
     }],
     "tools": [{                    // calls dispatched and not yet resulted

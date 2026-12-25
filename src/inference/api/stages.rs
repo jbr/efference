@@ -13,7 +13,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::record::log::{RequestOrigin, RequestStage, RequestStageKind};
+use crate::record::log::{OutputLimit, RequestOrigin, RequestStage, RequestStageKind};
 
 /// Where a client reports request stages. The session implements it by minting ids
 /// and appending a [`RequestStage`] entry; a client with none installed records
@@ -52,12 +52,29 @@ impl TraceCore {
         let attempt = self.attempts.fetch_add(1, Ordering::Relaxed) + 1;
         self.record(RequestStageKind::AttemptFailed { attempt, status });
     }
+
+    /// An attempt got no response, for the reason `cause`.
+    pub(super) fn attempt_unanswered(&self, cause: &str) {
+        let attempt = self.attempts.fetch_add(1, Ordering::Relaxed) + 1;
+        self.record(RequestStageKind::AttemptUnanswered {
+            attempt,
+            cause: capped(cause),
+        });
+    }
 }
 
-/// How much of a failure's text a `failed` stage keeps: the entry says that the
-/// request failed and roughly why; the full text is on the assistant entry that
-/// records the failed attempt.
+/// How much of a failure's text a stage keeps: the entry says that the request or the
+/// attempt failed and roughly why; a failed turn's full text is on the assistant entry
+/// that records it.
 const REASON_CAP: usize = 160;
+
+/// `text` within [`REASON_CAP`].
+fn capped(text: &str) -> String {
+    match text.char_indices().nth(REASON_CAP) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_string(),
+    }
+}
 
 /// One request's lifecycle on a sink; see the module docs.
 pub(super) struct Trace {
@@ -88,8 +105,16 @@ impl Trace {
         })
     }
 
-    pub(super) fn sent(&self) {
-        self.core.record(RequestStageKind::Sent);
+    /// The request was handed to the transport with `output_limit` in its body;
+    /// `None` on a route that takes no limit.
+    pub(super) fn sent(&self, output_limit: Option<OutputLimit>) {
+        let TraceCore {
+            sink,
+            request,
+            origin,
+            ..
+        } = &*self.core;
+        sink.record(RequestStage::sent(*request, *origin, output_limit));
     }
 
     pub(super) fn first_byte(&self) {
@@ -114,11 +139,9 @@ impl Trace {
     }
 
     pub(super) fn failed(mut self, reason: &str) {
-        let reason = match reason.char_indices().nth(REASON_CAP) {
-            Some((end, _)) => format!("{}…", &reason[..end]),
-            None => reason.to_string(),
-        };
-        self.close(RequestStageKind::Failed { reason });
+        self.close(RequestStageKind::Failed {
+            reason: capped(reason),
+        });
     }
 
     pub(super) fn interrupted(self) {

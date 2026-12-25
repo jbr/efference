@@ -207,7 +207,13 @@ impl Operations {
             RequestStageKind::Sent => OpenStage::Sent,
             RequestStageKind::AttemptFailed { attempt, status } => OpenStage::Retrying {
                 attempt: *attempt,
-                status: *status,
+                status: Some(*status),
+                cause: None,
+            },
+            RequestStageKind::AttemptUnanswered { attempt, cause } => OpenStage::Retrying {
+                attempt: *attempt,
+                status: None,
+                cause: Some(cause.clone()),
             },
             RequestStageKind::FirstByte => OpenStage::Streaming,
             RequestStageKind::Ended | RequestStageKind::Failed { .. } => return,

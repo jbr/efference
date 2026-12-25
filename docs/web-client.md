@@ -1989,14 +1989,7 @@ rounded corners. At the left the turn state; at the right only the controls
 that apply now: **interrupt** (`POST /v1/loop/interrupt`) while a turn runs,
 and **resume** while the loop is held, because a hidden hold reads as a hang.
 The other dials — pace and review level — are set over the control channel, not
-from this client; hold is the composer band's own. The turn state reads the `loop_phase` topic: "your turn" in the serif when the
-loop is idle, a dim `running…` while it moves (`retrying the upstream · send to
-retry now` while an `upstream_retry` pause runs; `pacing · next step in 5s` during a
-pace delay, counted down on the client's clock; while a request or tool is open, the `current_operations` topic's
-leading operation with its elapsed time on the client's clock — `waiting on
-<model> · 2m 10s` before the first byte, `<model> streaming` after it, `triage
-· waiting 40s`, `spotter judging · 3s`, `bash: <command> · 45s`, `retrying upstream ·
-attempt 2 (429) · The turn state reads the `loop_phase` topic: "your turn" in the serif when the loop is idle, a dim `running…` while it moves (`retrying the upstream · send to retry now` while an `upstream_retry` pause runs; `pacing · next step in 5s` during a pace delay, counted down on the client's clock; while a request or tool is open, the `current_operations` topic's leading operation with its elapsed time on the client's clock — `waiting on <model> · 2m 10s` before the first byte, `<model> streaming` after it, `triage · waiting 40s`, `spotter judging · 3s`, `bash: <command> · 45s`, `retrying upstream · attempt 2 (429) · 8s`; the turn's own request leads, then a running tool, then the
+from this client; hold is the composer band's own. The turn state reads the `loop_phase` topic: "your turn" in the serif when the loop is idle, a dim `running…` while it moves (`retrying the upstream · send to retry now` while an `upstream_retry` pause runs; `pacing · next step in 5s` during a pace delay, counted down on the client's clock; while a request or tool is open, the `current_operations` topic's leading operation with its elapsed time on the client's clock — `waiting on <model> · 2m 10s` before the first byte, `<model> streaming` after it, `triage · waiting 40s`, `spotter judging · 3s`, `bash: <command> · 45s`, `retrying upstream · attempt 2 (429) · 8s` (the cause in place of the status where no response arrived); the turn's own request leads, then a running tool, then the
 side requests, in `ui/operations.ts`; a `bash` call is labelled by its `command`, cut
 at 48 characters with an ellipsis, and its `intent` is the hover title, while other
 tools are labelled by the intent), `waiting for your approval` or `waiting for

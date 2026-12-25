@@ -849,8 +849,9 @@ export type OpenRequest1 =
     }
   | {
       attempt: number;
+      cause?: string | null;
       stage: "retrying";
-      status: number;
+      status?: number | null;
     }
   | {
       stage: "streaming";
@@ -1378,6 +1379,17 @@ export type Telemetry =
  */
 export type ToolOutcome = "applied" | "rejected" | "harnesserror";
 /**
+ * The output limit one request was sent with ([`RequestStage::output_limit`]).
+ *
+ * This interface was referenced by `ControlChannel`'s JSON-Schema
+ * via the `definition` "OutputLimit".
+ */
+export type OutputLimit =
+  | "omitted"
+  | {
+      tokens: number;
+    };
+/**
  * Where a request is, in the order a request passes them.
  *
  * This interface was referenced by `ControlChannel`'s JSON-Schema
@@ -1389,6 +1401,12 @@ export type RequestStageKind =
       attempt_failed: {
         attempt: number;
         status: number;
+      };
+    }
+  | {
+      attempt_unanswered: {
+        attempt: number;
+        cause: string;
       };
     }
   | "first_byte"
@@ -3791,6 +3809,12 @@ export interface RequestStage {
    */
   finish?: string | null;
   origin: RequestOrigin;
+  /**
+   * On `Sent`: the output limit in the request body, after shaping and any
+   * retry at a lower one. Absent on other stages, on a request to a route that takes
+   * no limit, and in a log written before the field existed.
+   */
+  output_limit?: OutputLimit | null;
   /**
    * The request's id, unique within the session: minted by the host when the
    * request starts, because the provider's generation id arrives late or never.

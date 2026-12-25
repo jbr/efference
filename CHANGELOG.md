@@ -30,6 +30,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 - Python, YAML, Markdown, TOML and CSS are colored correctly in the web client. Text inside Python quotes was colored as code, and what followed a triple-quoted string, a YAML block or a CSS `@media` rule was colored wrongly.
 
+- When a connection to a provider drops or times out, the status line of the TUI and the web client names the cause while the request is retried, and the final error includes it (`connection lost <- timed out`). For the main, triage and spotter models, the session log also records each such attempt and the output limit sent with each request; for a decision-model spotter it records only how the request ended.
+
 - You can enable notifications from App settings on the home page, even with no sessions open.
 
 - Encrypted reasoning from Chat Completions providers (such as subq's `rt1.` traces) is shown as redacted thinking in the web client and the TUI, instead of as a block of base64 text, and is no longer streamed as thinking.

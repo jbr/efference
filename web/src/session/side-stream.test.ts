@@ -206,17 +206,25 @@ describe("side request streams", () => {
   });
 
   it("resets retries and reopens on their first byte without mixing attempts", () => {
-    const s = fold(
-      request(1, "triage", "sent"),
-      delta("triage_delta", "old", []),
-      request(2, "triage", { attempt_failed: { attempt: 1, status: 503 } }),
-      delta("triage_delta", "late", []),
-      request(3, "triage", "first_byte"),
-      delta("triage_delta", "new", []),
-    );
-    expect(s.streaming.triage).toEqual([
-      { callIds: [], text: "new", thinking: "" },
-    ]);
+    const failures: RequestStage["stage"][] = [
+      { attempt_failed: { attempt: 1, status: 503 } },
+      { attempt_unanswered: { attempt: 1, cause: "connection lost" } },
+    ];
+    for (const failure of failures) {
+      const s = fold(
+        request(1, "triage", "sent"),
+        delta("triage_delta", "old", []),
+        request(2, "triage", failure),
+        delta("triage_delta", "late", []),
+        // The same request sent again, at a lower output limit.
+        request(3, "triage", "sent"),
+        request(4, "triage", "first_byte"),
+        delta("triage_delta", "new", []),
+      );
+      expect(s.streaming.triage).toEqual([
+        { callIds: [], text: "new", thinking: "" },
+      ]);
+    }
   });
 
   it("uses current_operations for mid-request seeds and completion, without reopening a settled request", () => {

@@ -397,8 +397,8 @@ impl Endpoint {
     /// The route is one request and one body, so there is no stream to open: the
     /// response's arrival is the first byte. A size refusal re-sent with the
     /// long-context header records `attempt_failed` between `sent` and the re-send's
-    /// `first_byte`. Retries inside the transport's budget record no `attempt_failed`;
-    /// the retry handler here is not wired to the trace.
+    /// `first_byte`. Retries inside the transport's budget record no `attempt_failed` and
+    /// no `attempt_unanswered`; the retry handler here is not wired to the trace.
     pub async fn decide_traced<S: Serialize + Sync + ?Sized>(
         &self,
         stages: Option<&StageSink>,
@@ -409,7 +409,7 @@ impl Endpoint {
     ) -> Result<Decisions, Error> {
         let trace = Trace::begin(stages, origin, &ActiveTrace::default());
         if let Some(trace) = &trace {
-            trace.sent();
+            trace.sent(None);
         }
         let result = self
             .post_decisions(trace.as_ref(), model, state, questions)

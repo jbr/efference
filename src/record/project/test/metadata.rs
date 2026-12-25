@@ -110,7 +110,7 @@ fn refused_thinking_projects_to_identical_bytes() {
 /// byte it would invalidate the cached prefix on every request.
 #[test]
 fn request_stages_project_to_identical_bytes() {
-    use crate::record::log::{RequestOrigin, RequestStage, RequestStageKind};
+    use crate::record::log::{OutputLimit, RequestOrigin, RequestStage, RequestStageKind};
     let without = serde_json::to_string(&project(&sample_log())).unwrap();
     let without_semantic = format!("{:?}", project_semantic(&sample_log()));
     let stages = [
@@ -118,6 +118,10 @@ fn request_stages_project_to_identical_bytes() {
         RequestStageKind::AttemptFailed {
             attempt: 1,
             status: 503,
+        },
+        RequestStageKind::AttemptUnanswered {
+            attempt: 2,
+            cause: "connection lost <- timed out".into(),
         },
         RequestStageKind::FirstByte,
         RequestStageKind::Failed {
@@ -133,11 +137,11 @@ fn request_stages_project_to_identical_bytes() {
                 entry(
                     90 + i as u64,
                     1,
-                    Payload::Telemetry(Telemetry::RequestStage(RequestStage::new(
-                        7,
-                        RequestOrigin::Turn,
-                        stage,
-                    ))),
+                    Payload::Telemetry(Telemetry::RequestStage(RequestStage {
+                        output_limit: (stage == RequestStageKind::Sent)
+                            .then_some(OutputLimit::Tokens(4096)),
+                        ..RequestStage::new(7, RequestOrigin::Turn, stage)
+                    })),
                 ),
             );
         }

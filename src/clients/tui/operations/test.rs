@@ -51,6 +51,26 @@ fn a_refused_attempt_reads_as_a_retry() {
     );
 }
 
+/// An attempt that got no response shows its cause where a refusal shows its status, cut
+/// to the length a command gets.
+#[test]
+fn an_unanswered_attempt_reads_as_a_retry_with_its_cause() {
+    let shown = |cause: &str| {
+        let mut retrying = request("turn", "retrying", 8_000);
+        retrying["attempt"] = json!(2);
+        retrying["cause"] = json!(cause);
+        text(&json!({"requests": [retrying], "tools": []})).unwrap()
+    };
+    assert_eq!(
+        shown("connection lost <- timed out"),
+        "retrying upstream · attempt 2 (connection lost <- timed out) · 8s"
+    );
+    assert_eq!(
+        shown(&"x".repeat(60)),
+        format!("retrying upstream · attempt 2 ({}…) · 8s", "x".repeat(47))
+    );
+}
+
 #[test]
 fn side_requests_are_named_by_what_they_are() {
     let triage = json!({"requests": [request("triage", "sent", 40_000)], "tools": []});

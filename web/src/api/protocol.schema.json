@@ -4363,12 +4363,18 @@
           "type": "object"
         },
         {
-          "description": "An attempt was refused and the transport is trying again: `attempt` is the one\nthat failed, `status` the refusal's.",
+          "description": "An attempt failed and the transport is trying again: `attempt` is the one that\nfailed. A refusal has its `status`; an attempt no response arrived for has the\n`cause` instead.",
           "properties": {
             "attempt": {
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
+            },
+            "cause": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "stage": {
               "const": "retrying",
@@ -4378,13 +4384,15 @@
               "format": "uint16",
               "maximum": 65535,
               "minimum": 0,
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ]
             }
           },
           "required": [
             "stage",
-            "attempt",
-            "status"
+            "attempt"
           ],
           "type": "object"
         },
@@ -4425,6 +4433,31 @@
         "since"
       ],
       "type": "object"
+    },
+    "OutputLimit": {
+      "description": "The output limit one request was sent with ([`RequestStage::output_limit`]).",
+      "oneOf": [
+        {
+          "const": "omitted",
+          "description": "The body had no limit in it, so the provider's own applied.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The limit in the body, in tokens.",
+          "properties": {
+            "tokens": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "tokens"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "PaceView": {
       "description": "The `pace` topic: the operator's between-turns dial (docs/control-channel.md) — loud to\nthe operator's clients, never logged or projected.",
@@ -6286,6 +6319,17 @@
         "origin": {
           "$ref": "#/definitions/RequestOrigin"
         },
+        "output_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OutputLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "On `Sent`: the output limit in the request body, after shaping and any\nretry at a lower one. Absent on other stages, on a request to a route that takes\nno limit, and in a log written before the field existed."
+        },
         "request": {
           "description": "The request's id, unique within the session: minted by the host when the\nrequest starts, because the provider's generation id arrives late or never.\nEntries of one request share it; concurrent requests interleave by it.",
           "format": "uint64",
@@ -6308,7 +6352,7 @@
       "oneOf": [
         {
           "const": "sent",
-          "description": "The request was handed to the transport.",
+          "description": "The request was handed to the transport. Recorded again under the same id when\nthe request is sent at a lower output limit after a refusal, at open or inside\nthe stream (docs/transport.md).",
           "type": "string"
         },
         {
@@ -6338,6 +6382,33 @@
           },
           "required": [
             "attempt_failed"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An attempt ended with no response: the connection was refused, dropped, or timed\nout. `cause` is the error's text with its source chain, `attempt` counts with\n`AttemptFailed`'s, and the transport may re-send it as it may a refused one.",
+          "properties": {
+            "attempt_unanswered": {
+              "properties": {
+                "attempt": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "cause": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "attempt",
+                "cause"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "attempt_unanswered"
           ],
           "type": "object"
         },

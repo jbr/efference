@@ -671,6 +671,19 @@ describe("interrupt origin association", () => {
     ]);
   });
 
+  it("keeps a signal across a second send of the same request", () => {
+    const sent = (seq: number, request: number) =>
+      entry(seq, {
+        Telemetry: { RequestStage: { request, origin: "turn", stage: "sent" } },
+      });
+    expect(
+      origins([sent(1, 7), signal(2), sent(3, 7), interrupted(4)]),
+    ).toEqual([{ source: "web", control: "stop-button" }]);
+    expect(
+      origins([sent(1, 7), signal(2), sent(3, 8), interrupted(4)]),
+    ).toEqual([undefined]);
+  });
+
   it("clears a signal at a user turn even without request telemetry", () => {
     expect(
       origins([

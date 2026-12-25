@@ -151,8 +151,8 @@ impl Client {
             tool_choice,
             cap,
         };
-        // `Sent` is reported once per request: a reservation retry, at open or
-        // in-stream, goes round this loop again.
+        // `Sent` is reported once per output limit: a reservation retry, at open or
+        // in-stream, clears this, and a credential retry sends the same body again.
         let mut sent_reported = false;
         let mut on_delta = on_delta;
         loop {
@@ -164,6 +164,7 @@ impl Client {
                 .await?;
             if let Some(retry) = self.in_stream_reservation_retry(cap, &completion, max_tokens) {
                 max_tokens = retry;
+                sent_reported = false;
                 continue;
             }
             return Ok(self.settle(completion, body_bytes));
@@ -347,7 +348,8 @@ impl Client {
                 && !*sent_reported
             {
                 *sent_reported = true;
-                trace.sent();
+                let limit = self.output_limit(max_tokens, open.cap.is_some());
+                trace.sent(Some(limit.into()));
             }
             let (status, detail) = match conn.with_body(body).into_sse().await {
                 Ok(events) => return Ok(events),
@@ -375,6 +377,7 @@ impl Client {
             };
             if let Some(retry) = self.reservation_retry(open.cap, status, &detail, max_tokens) {
                 max_tokens = retry;
+                *sent_reported = false;
                 continue;
             }
             // The credential was refused under a running host
@@ -572,7 +575,10 @@ impl Client {
             let event = match event {
                 Ok(event) => event,
                 Err(e) => {
-                    let why = format!("upstream SSE stream failed mid-stream: {e}");
+                    let why = format!(
+                        "upstream SSE stream failed mid-stream: {}",
+                        with_sources(&e)
+                    );
                     log::error!("{why}");
                     assembler.fail(why);
                     break;
@@ -635,6 +641,16 @@ impl Client {
         completion
     }
 
+    /// The output limit a request body names, given the reservation or the caller's fixed
+    /// cap (`capped`); `None` where the body omits it. The Codex profile omits it as Codex
+    /// CLI does, except where a caller fixed the cap: the backend enforces one with a
+    /// minimum of 16 (docs/transport.md).
+    fn output_limit(&self, max_tokens: u32, capped: bool) -> Option<u32> {
+        let omits = self.dialect() == WireDialect::Responses
+            && self.endpoint.provider.responses_profile() == ResponsesProfile::Codex;
+        (capped || !omits).then_some(max_tokens)
+    }
+
     /// The Responses envelope for one turn (docs/transport.md).
     fn responses_request<'a>(
         &'a self,
@@ -664,7 +680,7 @@ impl Client {
                 store: false,
                 include: None,
                 truncation: Some("disabled"),
-                max_output_tokens: Some(max_output_tokens),
+                max_output_tokens: self.output_limit(max_output_tokens, capped),
                 reasoning,
                 temperature: self.wire_temperature(),
                 prompt_cache_key: self.prompt_cache_key(),
@@ -684,9 +700,7 @@ impl Client {
                 store: false,
                 include: Some(vec!["reasoning.encrypted_content"]),
                 truncation: None,
-                // Omitted as Codex CLI omits it, except where a caller fixed the cap:
-                // the backend enforces one with a minimum of 16 (docs/transport.md).
-                max_output_tokens: capped.then_some(max_output_tokens),
+                max_output_tokens: self.output_limit(max_output_tokens, capped),
                 reasoning,
                 temperature: None,
                 prompt_cache_key: self.prompt_cache_key(),
@@ -720,7 +734,7 @@ impl Client {
         // JSON error body on a 4xx the retry handler let through, or a 200 that is
         // not a stream) is read the same way a status error is, so the upstream's
         // words are recorded instead of "content-type: None".
-        let kind = e.kind.to_string();
+        let kind = with_sources(&e.kind);
         let mut conn: Conn = e.into();
         let status = conn.status();
         // No status means no response arrived — the connect itself failed — so

@@ -40,17 +40,25 @@ fn rank(origin: RequestOrigin) -> usize {
     }
 }
 
+/// `text` cut to the 48 characters the status bar gives a command or a cause.
+fn cut(text: &str) -> String {
+    if text.chars().count() > 48 {
+        format!("{}…", text.chars().take(47).collect::<String>())
+    } else {
+        text.to_string()
+    }
+}
+
 fn request_text(request: &OpenRequest, model: &str, now: u64) -> String {
     let since = elapsed(now.saturating_sub(request.since));
-    let retrying = |attempt: u32, status: u16| {
-        format!("retrying upstream · attempt {attempt} ({status}) · {since}")
+    let retrying = |attempt: u32, status: Option<u16>, cause: &Option<String>| {
+        let why = match status {
+            Some(status) => status.to_string(),
+            None => cut(cause.as_deref().unwrap_or("no response")),
+        };
+        format!("retrying upstream · attempt {attempt} ({why}) · {since}")
     };
     match (request.origin, &request.stage) {
-        (RequestOrigin::Triage, OpenStage::Retrying { attempt, status }) => {
-            retrying(*attempt, *status)
-        }
-        (RequestOrigin::Triage, OpenStage::Sent) => format!("triage · waiting {since}"),
-        (RequestOrigin::Triage, OpenStage::Streaming) => format!("triage · streaming {since}"),
         (RequestOrigin::Spot, _) => format!("spotter judging · {since}"),
         (RequestOrigin::Title, _) => format!("writing a title · {since}"),
         (RequestOrigin::Compaction, _) => format!("writing the summary · {since}"),
@@ -58,8 +66,17 @@ fn request_text(request: &OpenRequest, model: &str, now: u64) -> String {
             RequestOrigin::TriagePrimer | RequestOrigin::Keepalive | RequestOrigin::TriageKeepalive,
             _,
         ) => format!("warming the cache · {since}"),
-        // A turn, an aborted attempt, or an origin this build does not know.
-        (_, OpenStage::Retrying { attempt, status }) => retrying(*attempt, *status),
+        // A triage, a turn, an aborted attempt, or an origin this build does not know.
+        (
+            _,
+            OpenStage::Retrying {
+                attempt,
+                status,
+                cause,
+            },
+        ) => retrying(*attempt, *status, cause),
+        (RequestOrigin::Triage, OpenStage::Sent) => format!("triage · waiting {since}"),
+        (RequestOrigin::Triage, OpenStage::Streaming) => format!("triage · streaming {since}"),
         (_, OpenStage::Streaming) => format!("{model} streaming"),
         (_, OpenStage::Sent) => format!("waiting on {model} · {since}"),
     }
@@ -95,11 +112,7 @@ pub(crate) fn operation_text(view: &CurrentOperations, model: &str, now: u64) ->
             .as_deref()
             .or(tool.intent.as_deref())
             .unwrap_or("");
-        let label: String = if what.chars().count() > 48 {
-            format!("{}…", what.chars().take(47).collect::<String>())
-        } else {
-            what.to_string()
-        };
+        let label = cut(what);
         let colon = if label.is_empty() { "" } else { ": " };
         return Some(format!(
             "{}{colon}{label} · {}",

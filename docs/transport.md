@@ -850,6 +850,15 @@ log appends after each model call. The queue is bounded and drops its oldest
 entries, so an outage against a daemon that is not draining cannot grow the
 process without bound — the durable record is the log, not the queue.
 
+An attempt that got **no response** (a connection refused, dropped, or timed out) has no
+status and no body, so it does not pass through the queue. The observer records it as an
+`attempt_unanswered` request stage ([log-and-projection.md](log-and-projection.md)) with
+the error's text and its source chain, before the retry handler takes the error off the
+conn. The chain is rendered (`failure::with_sources`) because quinn's `connection lost`
+has `timed out` only as its source; the error a request or a keepalive ping ends with is
+rendered the same way. A decision model's request has a retry handler of its own, and the
+attempts it absorbs are not recorded.
+
 
 ### A credential that is rejected under a running host
 
