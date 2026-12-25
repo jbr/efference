@@ -44,6 +44,9 @@ use super::super::mount::Participant;
 use crate::clients::client::Client;
 use crate::protocol::rooms::{HISTORY_MAX, HistoryWindow};
 
+#[cfg(test)]
+mod test;
+
 /// A token's random bytes: 256 bits, 43 characters of URL-safe base64.
 const TOKEN_BYTES: usize = 32;
 
@@ -389,6 +392,14 @@ async fn follow(mut conn: WebSocketConn) {
     }
 }
 
+/// Whether the mount has signalled a leave that this connection has not read. A leave
+/// signals twice, before and after the host drops the membership, and the second leaves a
+/// receiver that read neither lagging.
+fn has_left(left: &mut broadcast::Receiver<()>) -> bool {
+    use broadcast::error::TryRecvError;
+    matches!(left.try_recv(), Ok(()) | Err(TryRecvError::Lagged(_)))
+}
+
 /// One room's follow: each new event as one text frame, until the client closes, the mount
 /// leaves, or the host cannot be read.
 async fn follow_room(mut conn: WebSocketConn, following: Following) {
@@ -438,7 +449,7 @@ async fn follow_room(mut conn: WebSocketConn, following: Following) {
                 // A leave that fired while this read was already failing is a leave, not a
                 // membership revoked behind the mount's back.
                 Err(_) => {
-                    break if left.try_recv().is_ok() {
+                    break if has_left(&mut left) {
                         Close::Left
                     } else {
                         lost(&client, &id, &room).await

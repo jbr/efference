@@ -38,6 +38,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 - When a connection to a provider drops or times out, the status line of the TUI and the web client names the cause while the request is retried, and the final error includes it (`connection lost <- timed out`). For the main, triage and spotter models, the session log also records each such attempt and the output limit sent with each request; for a decision-model spotter it records only how the request ended.
 
+- A connected MCP client that leaves a chat room while watching it is told that it left, where it was sometimes told that it was no longer a member.
+
 - You can enable notifications from App settings on the home page, even with no sessions open.
 
 - Encrypted reasoning from Chat Completions providers (such as subq's `rt1.` traces) is shown as redacted thinking in the web client and the TUI, instead of as a block of base64 text, and is no longer streamed as thinking.
