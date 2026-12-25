@@ -6,5 +6,10 @@ catalog:
 # package.json, and KaTeX 0.18 renamed classes that stylesheet targets
 # (`base`, `strut`, `vbox`, ...). Both name the catalog entry above, so a bump
 # there moves every copy. Remove once rehype-katex accepts that version.
+#
+# eslint 10 and typescript-eslint 8 depend on minimatch ^10, and the fixes for
+# GHSA-c859-jr93-m5j4 and GHSA-g3hv-75wg-m249 are only in 11. Development only.
+# Remove once both accept 11.
 overrides:
   katex: "catalog:"
+  minimatch: "^11.0.8"

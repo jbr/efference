@@ -4467,9 +4467,9 @@ dependencies = [
 
 [[package]]
 name = "rlimit"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f35ee2729c56bb610f6dba436bf78135f728b7373bdffae2ec815b2d3eb98cc3"
+checksum = "89be6f31978e7fb890f29af88b6040c1524cb9b254d20724190c2bb4d438d550"
 dependencies = [
  "libc",
 ]
@@ -5904,9 +5904,9 @@ dependencies = [
 
 [[package]]
 name = "trillium"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29729ef341091804bcd86fbe0b2e9d92f769f3384474ed288c21351965b7d922"
+checksum = "400dd6d98ba85fbb2a3be55d4c5b6be6b0031d70820da8ee72630ee084b861dd"
 dependencies = [
  "fieldwork",
  "futures-lite",
@@ -5928,12 +5928,12 @@ dependencies = [
 
 [[package]]
 name = "trillium-client"
-version = "0.9.22"
+version = "0.9.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "285d3a0fef47739ed4f861a291002f1707da8bf4f0a833271bbe44fa3aaa5c06"
+checksum = "cfffc413f1cd388e199465d5f44aa64504e24ec0225b4554c987eb4dfb44408a"
 dependencies = [
  "async-lock",
- "base64 0.22.1",
+ "base64 0.23.1",
  "crossbeam-queue",
  "dashmap",
  "encoding_rs",
@@ -6012,9 +6012,9 @@ dependencies = [
 
 [[package]]
 name = "trillium-http"
-version = "1.8.2"
+version = "1.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f05a4081779b88577300a87e81145d030d0edc130ff3c6f2221b8f8c89e834e4"
+checksum = "5510da6fbba1ab6f764c93c1d7862d445298ba84a3b6389802850a0e475e6328"
 dependencies = [
  "atomic-waker",
  "coarsetime",
@@ -6100,9 +6100,9 @@ dependencies = [
 
 [[package]]
 name = "trillium-quinn"
-version = "0.1.9"
+version = "0.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c984760df7f750a5007a42aef43300a5bcfcfcf5a1428abaf3786bf5f3f702f"
+checksum = "a7369c973f5447edce618fb317df9aa532b3cd15c932a2875db207c8899fd3f9"
 dependencies = [
  "async-compat",
  "futures-lite",
@@ -6128,9 +6128,9 @@ dependencies = [
 
 [[package]]
 name = "trillium-router"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72a35b4b6944896c1cd6e80ffd56364af3be426242b42fe0effd7e18429768cd"
+checksum = "4710d89f48ad1ce1b103fa76707e7ce0a0f5c64749863eb4bc89b45f4545c377"
 dependencies = [
  "log",
  "routefinder",
@@ -6139,9 +6139,9 @@ dependencies = [
 
 [[package]]
 name = "trillium-rustls"
-version = "0.11.7"
+version = "0.11.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80b1c686368284a092079a4f41fec1bf9fcdef5e3c6022e874fee85c74ab4428"
+checksum = "539fc23572de98ffd2bf5e508420fc95eedd6e910eb516c19d7b1297e2fcd66a"
 dependencies = [
  "futures-rustls",
  "log",
@@ -6153,9 +6153,9 @@ dependencies = [
 
 [[package]]
 name = "trillium-server-common"
-version = "0.7.16"
+version = "0.7.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cff6288263bb75c7efe769c7ea65580e71ae4b303b0b1535281da8892c502e1d"
+checksum = "bc17a09afea46a5c95bff19432e01102185c301784675ab0a85f056afb89b728"
 dependencies = [
  "async-channel",
  "async_cell",
