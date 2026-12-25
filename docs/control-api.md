@@ -2297,7 +2297,8 @@ A non-member or an unknown participant is `403`, a missing room or live mount ad
 - **`ConfigChange`** — one of `command` / `path` / `tool` / `scope` (see
   [permissions.md](permissions.md)).
 - **`BgView`** — a background-process view (see [process-monitor.md](process-monitor.md)).
-- **`Usage`** — the four Anthropic token counters.
+- **`Usage`** — the four token counters: `input_tokens`, `output_tokens`,
+  `cache_creation_input_tokens`, `cache_read_input_tokens`.
 
 ## Identifiers
 

@@ -863,9 +863,9 @@ does not, so a call to a connected server's tool reaches the spotter as a name a
 JSON blob. The move block starts with what the mounted table contains about that tool —
 which server advertised it, its description, its input schema, and the server's own
 behavior hints — and only then shows the arguments (`tools::ToolBrief`,
-`spotter::render_brief`). The brief is read from the `ToolDefinition` the mount
-snapshotted, not from the wire `tools[]` entry, because `anthropic_def` keeps only the
-three fields the Anthropic tool shape has: `annotations` and `title` are dropped there.
+`spotter::render_brief`). The brief is read from the `McpTool` the mount
+snapshotted, not from the `ToolDefinition` a request is built from, because that has only
+a name, a description and a schema: it has no `annotations` or `title`.
 Description and schema are rendered whole, as the call's input is: an earlier budget cut a
 large schema before the description of an argument the call used. The brief is in the
 **fresh** block, so nothing about the cached prefix moves.

@@ -116,9 +116,10 @@ the other for the same field, so a placeholder or zero from either side is
 harmless. This is one code path for both providers — nothing about the usage
 merge switches on `Provider`.
 
-The `Usage` struct captures all four fields (`input_tokens`, `output_tokens`,
-`cache_creation_input_tokens`, `cache_read_input_tokens`), folding both an absent
-field and an explicit `null` to zero.
+The Messages wire struct (`WireUsage`, `api/messages.rs`) reads the four fields by the
+provider's names (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`,
+`cache_read_input_tokens`), folding both an absent field and an explicit `null` to zero,
+and each event's counts are converted to `Usage` before the merge.
 
 ---
 
@@ -1068,14 +1069,29 @@ dispatches on it after encoding the shared semantic turns
 No dialect is the harness's native vocabulary. Where the harness reads something
 every dialect reports, it reads it in a type of its own that is exhaustive across
 them, and each assembler maps its provider's words onto that type. The provider's
-own word is kept beside the mapping for the record. **Finish reasons** are the
-first such type (`api::Finish`, `api/finish.rs`). `FinishReason` names what the
+own word is kept beside the mapping for the record. **Finish reasons** are one such
+type (`api::Finish`, `api/finish.rs`). `FinishReason` names what the
 harness does about an ending: `Finished`, `ToolCalls`, `OutputCap`, `ContextWindow`,
 `StopSequence`, `Refused`, `Filtered`, `Paused`, `Other`. Each dialect has one
 mapping table. A request's `Ended` stage entry records the provider's word
 (`end_turn`, `tool_calls`, `incomplete:max_output_tokens`), and the loop reads only
-the neutral reason (`Completion::hit_output_cap`). Places where the Messages shape
-is still the internal one are listed in backlog/inbox/no-native-dialect.md.
+the neutral reason (`Completion::hit_output_cap`).
+
+**Token counts** are another: `api::Usage` has `input`, `output`, `cache_write` and
+`cache_read`, and `input` excludes the tokens in the two cache counts. Each assembler has a wire
+struct of its own for the provider's `usage` object. `Usage` is published in
+`GET /state` under the names `input_tokens`, `output_tokens`,
+`cache_creation_input_tokens` and `cache_read_input_tokens`
+([control-api.md](control-api.md)).
+
+A tool choice and a tool have neutral types too, and each encoder writes its own spelling
+of them. `api::ToolChoice` is `Auto` or `Forced(name)`. `api::ToolDefinition`
+(`api/tool_definition.rs`) is a name, an optional description and an input schema. It
+does not implement `Serialize`, so a request body cannot contain one by accident.
+`ToolDefinition::recorded` is the shape of an entry in the log's `tools[]` record
+([resumption.md](resumption.md)); it has the bytes of a Messages entry. The output
+reservation counts the definitions in the Messages spelling for every dialect: the count
+determines the cap a request sends, so counting them in another spelling would change it.
 
 The recorded log has its dialect in every assistant entry
 (`AssistantOutput::dialect`), and each encoder skips the other dialect's assistant
@@ -1103,8 +1119,8 @@ without it, and that is what replays). `store: false` (the log
 is the only history; encrypted reasoning arrives by default in stateless mode),
 `truncation: disabled` (a history change is the harness's decision),
 `parallel_tool_calls: true` under `auto` and `false` under a forced choice ([README.md](README.md)), `tools[]` as `function` entries
-with `strict: false` built from the same `{name, description, input_schema}`
-definitions Messages sends, `tool_choice` as `auto` or `{type: function, name}`,
+with `strict: false` (the schema is `parameters`, and a tool with no description has a
+`null` one), `tool_choice` as `auto` or `{type: function, name}`,
 `max_output_tokens` from the same reservation as `max_tokens`, `reasoning` when the
 model reports reasoning and thinking is on (`{effort, summary: auto}`) or when the
 client has an effort (`{effort}` alone otherwise), `prompt_cache_key` carrying the
@@ -1138,9 +1154,9 @@ a call is present, else `Finished`; `incomplete` at `max_output_tokens` →
 
 **Usage.** Responses `input_tokens` is the whole prompt, cached and written tokens
 included; the harness's `Usage` splits input three ways so every consumer's sum is
-the prompt total. The assembler restates it: `input_tokens = input − cached −
-cache_write`, `cache_read_input_tokens = cached_tokens`,
-`cache_creation_input_tokens = cache_write_tokens`. `Usage::prompt_tokens` is the
+the prompt total. The assembler restates it: `input = input_tokens − cached_tokens −
+cache_write_tokens`, `cache_read = cached_tokens`, `cache_write = cache_write_tokens`.
+`Usage::prompt_tokens` is the
 one sum consumers read for the whole prompt — the reservation anchor and the
 `usage.context.used` view both go through it. Responses' separate
 `output_tokens_details.reasoning_tokens` is not carried: it is already inside
@@ -1373,10 +1389,10 @@ index-less calls get their own slots), the first non-empty kind in the order cal
 reasoning, prose; a chunk carrying two parallel calls starts only the first live.
 `finish_reason` maps through `Finish::completions`. Usage arrives under
 `stream_options: {include_usage: true}`: `prompt_tokens` is the whole prompt, so
-`input_tokens = prompt_tokens − cached_tokens`. Mistral puts usage on the last content
+`input = prompt_tokens − cached_tokens`. Mistral puts usage on the last content
 chunk; OpenRouter, DeepSeek, and Inception send a separate chunk with empty `choices`.
 All four reported `prompt_tokens_details.cached_tokens`, and OpenRouter's carries
-inline `cost`. `output_tokens` is `total_tokens − prompt_tokens` when that is more than
+inline `cost`. `output` is `total_tokens − prompt_tokens` when that is more than
 `completion_tokens`: Gemini's own endpoint leaves thinking out of `completion_tokens` and
 includes it in the total, and in every other recording the total is the sum of the two. A
 Gemini turn that spent its whole output limit thinking reports a `completion_tokens` of 0
@@ -1978,7 +1994,7 @@ which stands only when the provider reports no cap — starves a long think,
 terminating the turn at the cap before any text or call arrives (the committed
 turn is thinking alone). A cap-terminated
 turn commits whatever arrived and posts a notification naming the cap
-(`agent.rs` on `stop_reason: "max_tokens"`) — before that existed, the
+(`agent.rs` on `Completion::hit_output_cap`) — before that existed, the
 session just sat idle, reading as a hang.
 
 For OpenRouter main turns, the reservation has a ceiling of 65,536 output tokens.

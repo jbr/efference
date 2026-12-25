@@ -785,12 +785,12 @@ predicate behind the throttled tip. Both would be a change to what
 
 ### Schema translation
 
-`McpServer::from_state` translates `mcplease`'s `ToolSchema` (MCP
-`inputSchema`, camelCase) into the Anthropic `tools[]` shape (`input_schema`,
-snake_case) via `anthropic_def`. `serde_json::to_value` normalizes object keys
-to sorted order, so the resulting definitions are byte-deterministic for the
-session and safe for the tools cache tier (see `transport.md` on caching).
-Definitions are computed once at mount time and reused as the wire `tools[]`.
+`McpServer::from_state` converts each `mcplease` tool (`McpTool` in the code) into an
+`api::ToolDefinition`: its name, description and input schema. The schema is a
+`serde_json::Value`, whose object keys serialize in sorted order, so the entries
+built from it are byte-deterministic for the session and safe for the tools cache
+tier (see `transport.md` on caching). Definitions are computed once at mount time,
+and each dialect's encoder writes its `tools[]` from them.
 
 ### Argument validation is the tool's, not the harness's
 
@@ -1067,8 +1067,8 @@ no sinks that early.
 Unlike the embedded path, the tool table is **discovered at runtime**, which
 creates a cache hazard the embedded path never had (the server can change its
 list between — or during — sessions). The discipline: the table is a
-**snapshot at mount**, sorted by tool name (a server may reorder), folded
-through the same `anthropic_def` normalization, and frozen for the session; a
+**snapshot at mount**, sorted by tool name (a server may reorder), converted
+to `ToolDefinition`s the same way, and frozen for the session; a
 mid-session `tools/list_changed` does not change the wire. Every failure — a
 server that won't start is skipped with a warning at boot; a call that fails,
 times out, or hits a dead server — lands as an `is_error` result, so a

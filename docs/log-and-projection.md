@@ -93,7 +93,7 @@ enum Telemetry {
     GateDecision(GateDecision),                   // a decision on a held call was accepted: the call, the decision, who decided (see control-api.md)
     Escalation(Escalation),                       // a held call passed up undecided: the call, who escalated, to whom, the note (see permissions.md)
     Consolidation { from: Seq, upto: Seq, context: Seq, tool_bytes: usize, outcome: String, account_bytes: usize },
-    Tools { tools: Vec<Value> },                  // the tools[] the session advertises, as sent (below)
+    Tools { tools: Vec<Value> },                  // the tools[] the session advertises, in the Messages spelling (below)
     ConfigFileChanged {},                         // the watcher adopted a config file with a different policy; no content (see permissions.md)
 }
 ```
@@ -144,7 +144,9 @@ recorded (resumption.md). The array is `Value`s, whose object keys serialize sor
 tool sets compare equal. It is never projected to the wire; `dev wire` and the triage, primer and
 compaction replays send the latest recorded array in place of one rebuilt from current code,
 which contains none of the session's connected servers. A log that never recorded one falls
-back to the rebuild.
+back to the rebuild. An entry of a recorded array that is not exactly the shape
+`ToolDefinition::recorded` writes ends the replay with an error, since a request built from
+it would not be the one that was sent.
 
 `CallStarted` is appended after the permission cascade clears a call and before the
 tool runs; an `ask` never gets one, since it waits on the operator and touches
