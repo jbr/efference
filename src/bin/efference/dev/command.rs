@@ -234,7 +234,8 @@ pub(crate) enum DevCommand {
         messages: bool,
         /// Rendering: `json` (true-to-bytes, pipeable to `jq`) or `yaml` (a lossy,
         /// read-only pseudo-YAML that unfolds escaped/multi-line strings for
-        /// readability — not parseable back).
+        /// readability — not parseable back). A session recorded in Responses or Chat
+        /// Completions always renders as JSON.
         #[arg(long, value_enum, default_value = "json")]
         format: WireFormat,
         /// Render in another dialect than the one the session was recorded in.

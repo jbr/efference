@@ -227,9 +227,12 @@ impl Rendering<'_> {
     /// The projected `messages` array alone.
     fn messages_only(&self) -> WireResult {
         let rendered = match (self.view_dialect, self.dialect, self.format) {
-            (Some(ViewDialect::Completions), _, _) => serde_json::to_string_pretty(
-                &efference::inference::api::translate_completions(self.turns, "", self.model)?,
-            )?,
+            (Some(ViewDialect::Completions), _, _)
+            | (None, efference::record::log::WireDialect::Completions, _) => {
+                serde_json::to_string_pretty(&efference::inference::api::translate_completions(
+                    self.turns, "", self.model,
+                )?)?
+            }
             (None, efference::record::log::WireDialect::Responses, _) => {
                 serde_json::to_string_pretty(&efference::inference::api::encode_responses(
                     self.turns, "", self.cache,
@@ -250,7 +253,8 @@ impl Rendering<'_> {
         let choice = efference::inference::api::ToolChoice::auto();
         let (model, turns, messages) = (self.model, self.turns, self.messages);
         let rendered = match (self.view_dialect, self.dialect, self.format) {
-            (Some(ViewDialect::Completions), _, _) => {
+            (Some(ViewDialect::Completions), _, _)
+            | (None, efference::record::log::WireDialect::Completions, _) => {
                 efference::inference::api::render_completions_request_pretty(
                     model, system, tools, choice, turns,
                 )?
@@ -270,3 +274,6 @@ impl Rendering<'_> {
         Ok(rendered)
     }
 }
+
+#[cfg(test)]
+mod test;

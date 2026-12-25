@@ -144,7 +144,7 @@ pub fn encode_completions(turns: &[WireTurn], preamble: &str) -> Vec<Message> {
     .expect("the replaying encoder refuses nothing")
 }
 
-/// [`encode_completions`] for the `wire --dialect completions` view, which also
+/// [`encode_completions`] for the `wire` view, which with `--dialect completions` also
 /// translates turns recorded in Messages: thinking becomes OpenRouter's
 /// `reasoning_details`, tagged by [`reasoning_format`] of `model`. Refuses a
 /// Responses-recorded turn, which it does not translate.
@@ -188,7 +188,7 @@ fn encode(
 }
 
 /// Render the full Completions envelope for `turns` as pretty JSON — the
-/// `wire --dialect completions` view.
+/// `wire` view of a session recorded in Completions, or of `--dialect completions`.
 pub fn render_completions_request_pretty(
     model: &str,
     system: &str,
