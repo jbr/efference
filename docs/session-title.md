@@ -111,8 +111,7 @@ session list all truncate longer lines.
 `agent/title.rs` holds one predicate, `should_solicit_title`. The **title check**
 tests it at each turn start, each queued turn delivered mid-task (a user turn delivered between a
 completion's results and the next request), and each trajectory end, however it
-ends — the model answered, gave up, or the turn was aborted. Those are junctures
-where a main request's cache is already warm. It says yes:
+ends — the model answered, gave up, or the turn was aborted. It says yes:
 
 - when no title has been written;
 - when a `User` entry landed after the last title — purpose moves with the
@@ -121,12 +120,31 @@ where a main request's cache is already warm. It says yes:
   title without one, for an autonomous run whose purpose drifts with nobody
   typing.
 
-Each ask runs as a detached task on the loop's runtime: the loop never waits
-for it, the peek reads the prefix the last request cached while the loop moves
-on, and the `Title` entry lands mid-trajectory when the answer comes back. A
-task that wakes with the cache expired holds the way the idle triage
-holds — waiting for the session's own next read rather than reading an expired
-prefix before a person has acted.
+Each ask runs as a detached task the loop owns: the loop never waits for it, the
+`Title` entry lands mid-trajectory when the answer comes back, and the task ends with
+the loop, wherever it is.
+
+**An ask on the agent's own client waits for the prefix to be in the cache**
+(`Session::wait_until_prefix_cached`). A turn's start is a title check, so the ask is
+ready before the turn's own request is answered, and an entry is readable only once the
+response that writes it has begun streaming
+([log-and-projection.md](log-and-projection.md), *Concurrent timing*): sent at once, the
+ask would write the same prefix a second time. It is sent when the log has the first
+streamed event of a main request on the prefix as it stands: a turn, a consolidation, or a
+keepalive ping where pings are streamed. A Messages ping is not, so on Claude a ping
+does not release an ask. An error as the first event is not a response, and a request that
+failed or was sent again after it began does not count. A request sent before the last
+summary, or before a switch of main model, was on another prefix, and one whose entry is
+believed expired no longer counts, so a new session, a session after a compaction, and one
+resumed cold all wait for their next request. While requests are refused no ask is sent;
+the task waits for a later one. A session whose prefix is still cached waits for nothing.
+
+Two consequences hold for every ask on the agent's own client. A model with no prompt
+cache has nothing to write twice, and its ask waits for the first streamed event all the
+same. And because the task ends with the loop, a session archived while its first ask is
+waiting or unanswered stays untitled until it is resumed and has another turn.
+
+An ask on a separate triage model reads none of the agent's prefix and does not wait.
 
 One ask is in flight per session. A title check that passes while one runs — a
 one-turn session reaches its trajectory's end before the ask from the turn's

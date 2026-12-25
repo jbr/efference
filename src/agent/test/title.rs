@@ -5,7 +5,7 @@
 use super::*;
 use crate::inference::testing::upstream::{Canned, ScriptedUpstream, Turnstile};
 use crate::protocol::state::SessionIdentity;
-use crate::record::log::{Provider, Title, TitleAuthor};
+use crate::record::log::{Provider, RequestStage, RequestStageKind, Title, TitleAuthor};
 
 fn session() -> Arc<Session> {
     let (shared, _rx) = Session::in_memory();
@@ -23,6 +23,11 @@ fn session() -> Arc<Session> {
         inference: None,
         successor: None,
     });
+    // A main request has begun streaming, which the shared peek waits for.
+    let sink = shared.stage_sink();
+    for stage in [RequestStageKind::Sent, RequestStageKind::FirstByte] {
+        sink.record(RequestStage::new(0, RequestOrigin::Turn, stage));
+    }
     shared
 }
 
@@ -89,8 +94,8 @@ async fn the_title_ask_compresses_an_over_budget_title() {
         )
         .unwrap();
     let client = mock_client("Fix title cadence");
-    let ask = TitleAsk::new(&client, &[], &Triager::shared());
-    solicit_title_detached(&shared, &ask);
+    let mut ask = TitleAsk::new(&client, &[], &Triager::shared());
+    solicit_title_detached(&shared, &mut ask);
     shared
         .wait_until("the title ask landed", || titles(&shared).len() > 1)
         .await;
@@ -106,8 +111,8 @@ async fn the_title_ask_stays_silent_while_the_title_answers_the_check() {
         .set_title(Title::new("Fix title cadence", TitleAuthor::Triage))
         .unwrap();
     let client = mock_client("A different line");
-    let ask = TitleAsk::new(&client, &[], &Triager::shared());
-    solicit_title_detached(&shared, &ask);
+    let mut ask = TitleAsk::new(&client, &[], &Triager::shared());
+    solicit_title_detached(&shared, &mut ask);
     for _ in 0..20 {
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
@@ -134,14 +139,14 @@ async fn title_checks_during_an_ask_in_flight_spend_one_peek() {
     user_turn(&shared, "start");
     let release = Turnstile::new();
     let (client, upstream) = mock("Fix title cadence", Some(&release));
-    let ask = TitleAsk::new(&client, &[], &Triager::shared());
-    solicit_title_detached(&shared, &ask);
+    let mut ask = TitleAsk::new(&client, &[], &Triager::shared());
+    solicit_title_detached(&shared, &mut ask);
     shared
         .wait_until_with(&upstream, "the ask reached the mock", || {
             upstream.count() == 1
         })
         .await;
-    solicit_title_detached(&shared, &ask);
+    solicit_title_detached(&shared, &mut ask);
     release.admit();
     shared
         .wait_until("the title landed", || titles(&shared).len() == 1)
@@ -162,15 +167,15 @@ async fn a_user_turn_during_the_peek_is_asked_about_again() {
     user_turn(&shared, "start");
     let release = Turnstile::new();
     let (client, upstream) = mock("Fix title cadence", Some(&release));
-    let ask = TitleAsk::new(&client, &[], &Triager::shared());
-    solicit_title_detached(&shared, &ask);
+    let mut ask = TitleAsk::new(&client, &[], &Triager::shared());
+    solicit_title_detached(&shared, &mut ask);
     shared
         .wait_until_with(&upstream, "the ask reached the mock", || {
             upstream.count() == 1
         })
         .await;
     user_turn(&shared, "new scope");
-    solicit_title_detached(&shared, &ask);
+    solicit_title_detached(&shared, &mut ask);
     release.admit();
     shared
         .wait_until_with(&upstream, "the second ask reached the mock", || {

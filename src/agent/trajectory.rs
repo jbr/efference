@@ -274,13 +274,13 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
         // never delays the response to the message.
         if first_step || landed > 0 {
             self.consolidation.check(&self.shared);
-            solicit_title_detached(&self.shared, &self.title_ask);
+            solicit_title_detached(&self.shared, &mut self.title_ask);
         }
         let Some(completion) = self.request().await? else {
             // The trajectory is ending without an answer (a stall, a
             // refusal, retries exhausted): a title check, as at the clean
             // end (docs/session-title.md).
-            solicit_title_detached(&self.shared, &self.title_ask);
+            solicit_title_detached(&self.shared, &mut self.title_ask);
             return Ok(true);
         };
         self.turn += 1;
@@ -290,7 +290,7 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
             // The trajectory is ending: a title check, the moment the title peek reads the
             // whole of it (docs/session-title.md). Detached, so the triage reads the prefix
             // this turn just cached while the loop idles.
-            solicit_title_detached(&self.shared, &self.title_ask);
+            solicit_title_detached(&self.shared, &mut self.title_ask);
             return Ok(true); // model is done with this turn → wait for the next.
         }
         self.run_and_land(&calls).await
@@ -402,7 +402,7 @@ impl<'a, F: Frontend, S: Spotter> AgentLoop<'a, F, S> {
         if ended {
             // An aborted trajectory ends without an answer: a title check, as
             // at the clean end (docs/session-title.md).
-            solicit_title_detached(&self.shared, &self.title_ask);
+            solicit_title_detached(&self.shared, &mut self.title_ask);
         }
         Ok(ended)
     }

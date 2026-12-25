@@ -6463,7 +6463,7 @@
         },
         {
           "const": "first_byte",
-          "description": "The stream opened and its first event arrived.",
+          "description": "The stream opened and its first event arrived, which was not an error.",
           "type": "string"
         },
         {

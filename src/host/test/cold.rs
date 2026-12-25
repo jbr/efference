@@ -437,3 +437,56 @@ fn a_main_switch_starts_the_session_cold() {
         "a request on the new prefix ends the belief"
     );
 }
+
+/// A streamed request counts for a title ask only while the entry it wrote is believed
+/// cached: past the provider's lifetime the ask waits, and the next request's first
+/// streamed event lets it go, before that request has completed (docs/session-title.md).
+#[tokio::test(start_paused = true)]
+async fn an_expired_prefix_counts_as_cached_again_once_a_request_streams() {
+    use crate::record::log::{RequestStage, RequestStageKind, Timestamp};
+    let stages = |request| {
+        [RequestStageKind::Sent, RequestStageKind::FirstByte]
+            .map(|stage| RequestStage::new(request, RequestOrigin::Turn, stage))
+    };
+    let hour_ago = Timestamp(Timestamp::now().0 - 60 * 60 * 1000);
+    let old = stages(0).into_iter().zip(0..).map(|(stage, seq)| {
+        LogEntry::new(seq, Payload::Telemetry(Telemetry::RequestStage(stage))).with_at(hour_ago)
+    });
+    let (shared, _rx) = Session::from_log(Log::in_memory_with(old.collect()));
+    shared.set_cache_ttl(Duration::from_secs(300));
+
+    let waited = tokio::time::timeout(Duration::from_secs(5), shared.wait_until_prefix_cached());
+    assert!(waited.await.is_err(), "the entry has expired");
+
+    let sink = shared.stage_sink();
+    for stage in stages(1) {
+        sink.record(stage);
+    }
+    shared.wait_until_prefix_cached().await;
+}
+
+/// A request that began streaming and then failed, or was sent again, no longer counts for
+/// a title ask: the resend is the request whose response the ask waits for.
+#[tokio::test(start_paused = true)]
+async fn a_begun_request_that_failed_or_was_sent_again_does_not_count_as_cached() {
+    use crate::record::log::{RequestStage, RequestStageKind};
+    let failed = RequestStageKind::Failed {
+        reason: "died".into(),
+    };
+    for after in [failed, RequestStageKind::Sent] {
+        let (shared, _rx) = Session::in_memory();
+        let sink = shared.stage_sink();
+        let record = |request, stage| {
+            sink.record(RequestStage::new(request, RequestOrigin::Turn, stage));
+        };
+        for stage in [RequestStageKind::Sent, RequestStageKind::FirstByte, after] {
+            record(0, stage);
+        }
+        let waited =
+            tokio::time::timeout(Duration::from_secs(5), shared.wait_until_prefix_cached());
+        assert!(waited.await.is_err(), "nothing readable was written");
+        record(1, RequestStageKind::Sent);
+        record(1, RequestStageKind::FirstByte);
+        shared.wait_until_prefix_cached().await;
+    }
+}

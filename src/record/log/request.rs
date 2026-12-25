@@ -180,7 +180,7 @@ pub enum RequestStageKind {
     /// out. `cause` is the error's text with its source chain, `attempt` counts with
     /// `AttemptFailed`'s, and the transport may re-send it as it may a refused one.
     AttemptUnanswered { attempt: u32, cause: String },
-    /// The stream opened and its first event arrived.
+    /// The stream opened and its first event arrived, which was not an error.
     FirstByte,
     /// The stream finalized.
     Ended,

@@ -584,13 +584,18 @@ impl Client {
                     break;
                 }
             };
+            let applied = assembler.apply(event.event_type(), event.data());
+            // An error as the first event is a refusal, not a response that began: a title
+            // ask waits on this stage for a readable prefix (docs/session-title.md).
             if let Some(trace) = trace
                 && !first_byte_reported
+                && applied.is_ok()
+                && !assembler.failed()
             {
                 first_byte_reported = true;
                 trace.first_byte();
             }
-            match assembler.apply(event.event_type(), event.data()) {
+            match applied {
                 Ok(Some(streamed)) => on_delta(streamed),
                 Ok(None) => {}
                 Err(e) => {
@@ -835,6 +840,12 @@ impl AnyAssembler {
             Self::Responses(a) => a.fail(why),
             Self::Completions(a) => a.fail(why),
         }
+    }
+
+    /// Whether an event [`Self::apply`] accepted said the response failed, which only
+    /// Responses has.
+    fn failed(&self) -> bool {
+        matches!(self, Self::Responses(a) if a.failed())
     }
 
     fn apply(&mut self, event_type: Option<&str>, data: &str) -> Result<Option<Streamed>, Error> {

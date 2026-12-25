@@ -210,7 +210,7 @@ generation id arrives late or never). `origin` is the same `RequestOrigin` the
 transport), `attempt_failed {attempt, status}` (a refused attempt the transport may
 re-send), `attempt_unanswered {attempt, cause}` (an attempt that ended with no response:
 `cause` is the error's text and its source chain, as in `connection lost <- timed out`,
-capped and masked like a failure's reason), `first_byte` (the first stream event), `ended` (the stream finalized), or
+capped and masked like a failure's reason), `first_byte` (the first stream event, unless it is an error), `ended` (the stream finalized), or
 `failed {reason}` (an open failure, a stream that died or passed its ceiling, or
 `interrupted`: an interrupt (the reason reads `generation interrupted`, with no information
 about who sent it), or a request future dropped before it

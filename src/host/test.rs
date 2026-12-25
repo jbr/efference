@@ -292,6 +292,7 @@ mod schema;
 mod status;
 mod subscriptions;
 mod supervise;
+mod title;
 mod tools;
 mod topic_bytes;
 mod topic_values;

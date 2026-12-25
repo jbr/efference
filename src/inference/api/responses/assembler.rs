@@ -321,6 +321,11 @@ impl ResponsesAssembler {
         Ok(streamed)
     }
 
+    /// Whether a failure has been recorded: a `response.failed` event, among others.
+    pub(crate) fn failed(&self) -> bool {
+        self.failure.is_some()
+    }
+
     pub(crate) fn finish(mut self) -> Completion {
         let mut upstream_failure: Option<UpstreamFailureRecord> = if self.finalized {
             if let Some(why) = &self.failure {

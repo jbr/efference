@@ -39,10 +39,17 @@ pub(super) fn should_solicit_title(entries: &[LogEntry]) -> bool {
 /// The owned request surface a detached title ask carries (docs/session-title.md):
 /// clones of the agent turn's client and tools — the shared peek borrows their
 /// envelope, so a clone sends the same one — and of the fork's own-peek surface
-/// when configured. Clones share one [`Flight`], which is what keeps a session to
-/// one ask in flight.
-#[derive(Clone)]
+/// when configured. The task that sends an ask is owned here, so it ends when the loop
+/// does, wherever it is waiting.
 pub(super) struct TitleAsk {
+    surface: Surface,
+    task: tokio::task::JoinSet<()>,
+}
+
+/// What the task sends its asks with. Clones share one [`Flight`], which is what keeps a
+/// session to one ask in flight.
+#[derive(Clone)]
+struct Surface {
     client: Client,
     tools: Vec<Value>,
     triager: Triager,
@@ -62,29 +69,32 @@ struct Flight {
 impl TitleAsk {
     pub(super) fn new(client: &Client, tools: &[Value], triager: &Triager) -> Self {
         Self {
-            client: client.clone(),
-            tools: tools.to_vec(),
-            triager: triager.clone(),
-            flight: Arc::default(),
+            surface: Surface {
+                client: client.clone(),
+                tools: tools.to_vec(),
+                triager: triager.clone(),
+                flight: Arc::default(),
+            },
+            task: tokio::task::JoinSet::new(),
         }
     }
 }
 
 /// The title check: test the cadence and, when it asks, run the title peek as a
 /// detached task (docs/session-title.md). The loop never waits: the task owns the
-/// session handle and the request surface, holds while the cache is believed cold the
-/// way the idle triage holds, and appends the answer whenever it lands.
+/// session handle and the request surface, holds until the agent's prefix is in the cache
+/// where the ask would read it, and appends the answer whenever it lands.
 ///
 /// One ask is in flight per session. A title check that passes while one runs
 /// marks a rerun instead of spawning: the predicate reads the log, and the in-flight ask
 /// has not written its `Title` yet, so a second task would pass the same check
 /// and spend a second peek on the same question.
-pub(super) fn solicit_title_detached(shared: &Arc<Session>, ask: &TitleAsk) {
+pub(super) fn solicit_title_detached(shared: &Arc<Session>, ask: &mut TitleAsk) {
     if !should_solicit_title(&shared.snapshot()) {
         return;
     }
     {
-        let mut flight = ask.flight.lock().unwrap();
+        let mut flight = ask.surface.flight.lock().unwrap();
         if flight.running {
             flight.rerun = true;
             return;
@@ -92,12 +102,14 @@ pub(super) fn solicit_title_detached(shared: &Arc<Session>, ask: &TitleAsk) {
         flight.running = true;
     }
     let shared = shared.clone();
-    let ask = ask.clone();
-    tokio::spawn(async move {
+    let surface = ask.surface.clone();
+    // The one task before this has finished, or is on its last line: take it out of the set.
+    while ask.task.try_join_next().is_some() {}
+    ask.task.spawn(async move {
         let mut force = false;
         loop {
-            let unseen_user = solicit_title(&shared, &ask, force).await;
-            let mut flight = ask.flight.lock().unwrap();
+            let unseen_user = solicit_title(&shared, &surface, force).await;
+            let mut flight = surface.flight.lock().unwrap();
             if !(flight.rerun || unseen_user) {
                 flight.running = false;
                 return;
@@ -117,8 +129,12 @@ pub(super) fn solicit_title_detached(shared: &Arc<Session>, ask: &TitleAsk) {
 /// log was read for the peek and before its `Title` was appended: the predicate
 /// counts that turn as answered, though the peek never saw it, so the caller
 /// asks again with `force`.
-async fn solicit_title(shared: &Session, ask: &TitleAsk, force: bool) -> bool {
-    shared.wait_until_warm().await;
+async fn solicit_title(shared: &Session, ask: &Surface, force: bool) -> bool {
+    // The shared peek reads the agent's prefix, which a request beside the one writing it
+    // would write again. A separate triage model reads a prefix of its own.
+    if !ask.triager.is_own() {
+        shared.wait_until_prefix_cached().await;
+    }
     let entries = shared.snapshot();
     // A title may have landed between the title check and this task's run;
     // re-check rather than spend a redundant peek.

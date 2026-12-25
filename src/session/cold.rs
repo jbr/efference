@@ -10,7 +10,10 @@
 use super::*;
 use crate::protocol::state::Cold;
 use crate::record::log::Telemetry;
-use crate::record::log::{ColdEvent, ColdReason, ReleasedBy, Timestamp, UnparkCause};
+use crate::record::log::{
+    Audience, ColdEvent, ColdReason, LogEntry, ReleasedBy, RequestStageKind, Timestamp, UnparkCause,
+};
+use std::collections::HashMap;
 
 /// Why the loop is stopped at its cold check mid-turn (the `cold_parked` loop phase,
 /// docs/control-api.md): what a status subscriber is told.
@@ -176,21 +179,39 @@ impl Session {
         );
     }
 
-    /// Hold until the cache is believed warm (docs/session-title.md):
-    /// for a detached side task that would read the main prefix — the title ask —
-    /// waiting is the polite move where the loop's own check would wait for a person.
-    /// The session's next main request makes it warm and wakes the waiter; a task
-    /// left waiting dies with the session's runtime.
-    pub(crate) async fn wait_until_warm(&self) {
+    /// Hold until the cache has the main prefix as it stands (docs/session-title.md): for a
+    /// detached side task that would otherwise write that prefix a second time — the title
+    /// ask. A task may be left waiting for good, when no later request is answered, so its
+    /// owner ends it with the session.
+    pub(crate) async fn wait_until_prefix_cached(&self) {
         loop {
-            let notified = self.cold_signal.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if self.cold_since().is_none() {
+            let appended = self.appended.notified();
+            tokio::pin!(appended);
+            appended.as_mut().enable();
+            if self.prefix_cached() {
                 return;
             }
-            notified.await;
+            appended.await;
         }
+    }
+
+    /// Whether a request on the main prefix as it stands has begun streaming, which is when
+    /// the entry it wrote becomes readable (docs/log-and-projection.md, *Concurrent
+    /// timing*), and the entry is not believed expired since. A request sent before a
+    /// compaction, or before a main-model switch, was on another prefix.
+    fn prefix_cached(&self) -> bool {
+        let Some(begun) = prefix_begun_at(self.log.lock().unwrap().entries()) else {
+            return false;
+        };
+        if self.cache_lost.get().is_some_and(|lost| begun.0 <= lost.0) {
+            return false;
+        }
+        let Some(ttl) = self.cache_ttl.get() else {
+            return true;
+        };
+        let touched = self.metrics.lock().unwrap().last_request_wall;
+        let last = touched.map_or(begun, |touch| Timestamp(touch.0.max(begun.0)));
+        believed_cold_since(Some(last), Timestamp::now(), *ttl).is_none()
     }
 
     /// The loop's cold check, before any request on the main prefix: returns at once
@@ -244,6 +265,41 @@ impl Session {
             self.cold_signal.notified().await;
         }
     }
+}
+
+/// When the latest request on the main prefix that `entries` ends with began streaming, or
+/// `None` when none has: the first streamed event of a request sent after the last summary
+/// on the transcript the agent reads. A send that failed after it began, or that the same
+/// request replaced with another, does not count, since what it wrote is unknown.
+fn prefix_begun_at(entries: &[LogEntry]) -> Option<Timestamp> {
+    // Reading backwards: the latest stage read of each request that settles whether its
+    // send before that counts, with when it began streaming, or `None` where it does not.
+    let mut later: HashMap<u64, Option<Timestamp>> = HashMap::new();
+    for entry in entries.iter().rev() {
+        match &entry.payload {
+            Payload::Summary(summary) if summary.audience == Audience::All => return None,
+            Payload::Telemetry(Telemetry::RequestStage(stage))
+                if stage.origin.touches_main_prefix() =>
+            {
+                match stage.stage {
+                    RequestStageKind::FirstByte => {
+                        later.entry(stage.request).or_insert(Some(entry.at));
+                    }
+                    RequestStageKind::Failed { .. } => {
+                        later.insert(stage.request, None);
+                    }
+                    RequestStageKind::Sent => {
+                        if let Some(begun) = later.insert(stage.request, None).flatten() {
+                            return Some(begun);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Publish the `cold` topic's transitions: re-read the belief every [`COLD_CHECK`] and

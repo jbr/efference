@@ -472,6 +472,44 @@ async fn a_request_that_only_times_out_says_so_for_each_attempt_and_at_the_end()
     assert_eq!(recorder.kinds(0), expected);
 }
 
+/// A stream whose first event is an error has not begun a response, in the dialects that
+/// name one by an `error` event, by an `error` key and by a failed response.
+#[tokio::test]
+async fn an_error_as_the_first_event_is_not_a_first_byte() {
+    for (provider, error) in [
+        (
+            Provider::Anthropic,
+            "event: error\ndata: {\"type\":\"error\",\"error\":{\"message\":\"busy\"}}\n\n",
+        ),
+        (
+            Provider::OpenAI,
+            "event: error\ndata: {\"type\":\"error\",\"message\":\"busy\"}\n\n",
+        ),
+        (
+            Provider::OpenAI,
+            "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":\
+             {\"error\":{\"code\":\"server_error\",\"message\":\"busy\"}}}\n\n",
+        ),
+    ] {
+        let upstream = ScriptedUpstream::answering([Canned::stream(error)]);
+        let recorder = Arc::new(Recorder::default());
+        let mut client = Client::new(upstream.endpoint(provider, "/v1"), "m", "sys");
+        client.set_stage_sink(Arc::clone(&recorder) as StageSink);
+        let _failed = client
+            .with_origin(RequestOrigin::Turn)
+            .complete(&[], &[], ToolChoice::auto(), |_| {})
+            .await;
+        let kinds = recorder.kinds(0);
+        assert!(
+            matches!(
+                kinds[..],
+                [RequestStageKind::Sent, RequestStageKind::Failed { .. }]
+            ),
+            "{error}: {kinds:?}"
+        );
+    }
+}
+
 /// A Messages ping that times out ends with the cause too: it goes out beside the
 /// streamed requests' path and has an error type of its own.
 #[tokio::test(start_paused = true)]
@@ -531,7 +569,6 @@ async fn each_send_at_a_lower_limit_records_the_limit_it_asked_for() {
                 status: 400
             },
             RequestStageKind::Sent,
-            RequestStageKind::FirstByte,
             RequestStageKind::Sent,
             RequestStageKind::FirstByte,
             RequestStageKind::Ended
