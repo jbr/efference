@@ -7,11 +7,11 @@ import type { Arrival, PathCandidates, UserContent } from "../api/types.ts";
 import { acquireDraft } from "./drafts.ts";
 import {
   editorOf,
-  holdCompletionClock,
+  holdComposerClock,
   installStorage,
   mount,
-  releaseCompletionClock,
-  settleCompletion,
+  releaseComposerClock,
+  settleComposer,
   submitForm,
   typeInEditor,
 } from "./composerTestKit.tsx";
@@ -41,7 +41,7 @@ const paths = (
 });
 const cleanups: (() => void)[] = [];
 beforeEach(() => {
-  holdCompletionClock();
+  holdComposerClock();
   installStorage();
   vi.mocked(discoverPaths).mockImplementation(async (_base, prefix) =>
     paths(prefix),
@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanups.splice(0).forEach((close) => close());
-  releaseCompletionClock();
+  releaseComposerClock();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -125,7 +125,7 @@ function key(host: HTMLElement, key: string, extra: KeyboardEventInit = {}) {
 test("Two Tabs open and then insert a folder; write survives submission", async () => {
   const view = fixture();
   typeInEditor(view.host, "Please check ./s");
-  await settleCompletion();
+  await settleComposer();
   expect(discoverPaths).toHaveBeenLastCalledWith(
     `/sessions/${view.id}`,
     "./s",
@@ -191,7 +191,7 @@ test("A typed slash offers the folder first, while a child prefix selects matchi
     };
   });
   typeInEditor(view.host, "./src/");
-  await settleCompletion();
+  await settleComposer();
   const selected = () =>
     view.host.querySelector('[aria-selected="true"]')?.textContent;
   expect(selected()).toBe("/project/src");
@@ -201,7 +201,7 @@ test("A typed slash offers the folder first, while a child prefix selects matchi
     const editor = editorOf(view.host) as unknown as Editor;
     editor.commands.insertContent("n");
   });
-  await settleCompletion();
+  await settleComposer();
   expect(selected()).toBe("notes.md");
   expect(
     view.host.querySelector('[role="listbox"]')?.textContent,
@@ -226,7 +226,7 @@ test("An empty directory still has an insertion action", async () => {
     entries: [],
   });
   typeInEditor(view.host, "./empty/");
-  await settleCompletion();
+  await settleComposer();
   expect(view.host.querySelector('[aria-selected="true"]')?.textContent).toBe(
     "/project/empty",
   );
@@ -242,7 +242,7 @@ test("An empty directory still has an insertion action", async () => {
 test("click accepts an exact agent and does not send or notify", async () => {
   const view = fixture();
   typeInEditor(view.host, "Ask @ex");
-  await settleCompletion();
+  await settleComposer();
   expect(view.host.querySelector("[role=listbox]")?.textContent).toContain(
     "@exact-agent",
   );
@@ -274,7 +274,7 @@ test("loading, empty and failed lookups consume Enter; Escape dismisses without 
   typeInEditor(view.host, "./");
   key(view.host, "Enter");
   expect(view.send).not.toHaveBeenCalled();
-  await settleCompletion();
+  await settleComposer();
   expect(view.host.querySelector('[role="status"]')?.textContent).toContain(
     "Could not list",
   );
@@ -290,7 +290,7 @@ test("loading, empty and failed lookups consume Enter; Escape dismisses without 
 test("composition confirmation cannot accept a reference or send", async () => {
   const view = fixture();
   typeInEditor(view.host, "./");
-  await settleCompletion();
+  await settleComposer();
   expect(view.host.querySelector('[aria-selected="true"]')).not.toBeNull();
   key(view.host, "Enter", { isComposing: true });
   expect(view.send).not.toHaveBeenCalled();
@@ -307,9 +307,9 @@ test("late responses cannot overwrite a new prefix, an Escape dismissal or anoth
       }),
   );
   typeInEditor(view.host, "./old");
-  await settleCompletion();
+  await settleComposer();
   typeInEditor(view.host, "./new");
-  await settleCompletion();
+  await settleComposer();
   await act(async () => resolve(paths("./old", "obsolete")));
   expect(view.host.querySelector("[role=listbox]")?.textContent).not.toContain(
     "obsolete",
@@ -323,7 +323,7 @@ test("late responses cannot overwrite a new prefix, an Escape dismissal or anoth
       }),
   );
   typeInEditor(view.host, "./late");
-  await settleCompletion();
+  await settleComposer();
   view.render(`other-${crypto.randomUUID()}`);
   await act(async () => resolve(paths("./late", "leaked")));
   expect(view.host.querySelector("[role=listbox]")).toBeNull();
@@ -341,7 +341,7 @@ test.each(["paragraph", "hardBreak"])(
       else editor.commands.setHardBreak();
       editor.commands.insertContent("./s");
     });
-    await settleCompletion();
+    await settleComposer();
     expect(view.host.querySelectorAll('[role="option"]')).toHaveLength(1);
     await act(async () => key(view.host, "Tab"));
     await act(async () => key(view.host, "Tab"));
@@ -364,7 +364,7 @@ test("session suggestions exclude self and insert the selected session reference
     ],
   }));
   typeInEditor(view.host, "@");
-  await settleCompletion();
+  await settleComposer();
   const options = view.host.querySelectorAll('[role="option"]');
   expect(options).toHaveLength(1);
   expect(options[0]?.textContent).toContain("@another-agent");
@@ -384,7 +384,7 @@ test("session suggestions exclude self and insert the selected session reference
     agents: [{ id: view.id, status: "idle", processes: 0 }],
   }));
   typeInEditor(view.host, `@${view.id}`);
-  await settleCompletion();
+  await settleComposer();
   expect(view.host.querySelectorAll('[role="option"]')).toHaveLength(0);
   expect(view.host.querySelector('[role="status"]')?.textContent).toContain(
     "No other sessions match",

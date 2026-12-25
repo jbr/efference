@@ -17,11 +17,11 @@ import {
 } from "../session/store.ts";
 import { buildTree } from "../session/tree.ts";
 import {
-  holdCompletionClock,
+  holdComposerClock,
   installStorage,
   mount,
-  releaseCompletionClock,
-  settleCompletion,
+  releaseComposerClock,
+  settleComposer,
   submitForm,
   typeInEditor,
 } from "./composerTestKit.tsx";
@@ -53,7 +53,7 @@ vi.hoisted(() => {
 
 const cleanups: (() => void)[] = [];
 beforeEach(() => {
-  holdCompletionClock();
+  holdComposerClock();
   installStorage();
   vi.mocked(discoverAgents).mockImplementation(async (_base, prefix) => ({
     prefix,
@@ -65,7 +65,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanups.splice(0).forEach((close) => close());
-  releaseCompletionClock();
+  releaseComposerClock();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -118,7 +118,7 @@ test("a session chosen from completion stays one clickable @session chip after s
   view.render("sent-reference");
 
   typeInEditor(view.host, "look at @so");
-  await settleCompletion();
+  await settleComposer();
   const row = view.host.querySelector<HTMLElement>('[role="option"]')!;
   expect(row.querySelector(".reference-completion-label")?.textContent).toBe(
     "@solid-field",
