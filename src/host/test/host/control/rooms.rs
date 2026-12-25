@@ -860,6 +860,20 @@ async fn the_combined_monitor_carries_rooms_and_direct_messages_and_room_leave_s
         .to_string();
     let mut ws = open(&url).await;
 
+    // The direct message goes first: the Monitor takes each room's head before it reads
+    // the inbox, so once this frame is here a later room post is past the head.
+    let session = || Control::in_session(&host, "alice".into());
+    Message {
+        agent: address.clone().into(),
+        text: "ping".into(),
+        words: Vec::new(),
+        reply_to: None,
+    }
+    .execute(session(), RequestContext::default())
+    .await
+    .unwrap();
+    assert_eq!(frame(&mut ws).await, "direct from session[alice]: ping");
+
     // The mount's own post to the joined room is not echoed, so the session's post is the
     // first room frame; the cursor still moves across the skipped one.
     say(
@@ -875,18 +889,6 @@ async fn the_combined_monitor_carries_rooms_and_direct_messages_and_room_leave_s
         frame(&mut ws).await,
         format!("room deck: [{cursor}] session[alice]: hello")
     );
-
-    let session = || Control::in_session(&host, "alice".into());
-    Message {
-        agent: address.clone().into(),
-        text: "ping".into(),
-        words: Vec::new(),
-        reply_to: None,
-    }
-    .execute(session(), RequestContext::default())
-    .await
-    .unwrap();
-    assert_eq!(frame(&mut ws).await, "direct from session[alice]: ping");
 
     // Leaving drops the room source; a later post to it produces no frame, and the next
     // frame is a direct message, so the inbox source survives the leave.
