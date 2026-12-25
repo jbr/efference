@@ -450,10 +450,11 @@ impl Assembler {
         // several nonsense keys and no `path`, and is dispatched, so the call
         // is marked undispatchable here on the stop reason alone, the same
         // record-only partial an unparseable input becomes (docs/transport.md).
-        if upstream_failure.is_none()
-            && has_calls
-            && self.stop_reason.as_deref() == Some("max_tokens")
-        {
+        let finish = self.stop_reason.as_deref().map(Finish::messages);
+        let output_capped = finish
+            .as_ref()
+            .is_some_and(|finish| finish.reason == FinishReason::OutputCap);
+        if upstream_failure.is_none() && has_calls && output_capped {
             log::warn!("tool call cut at the output-token cap kept undispatched");
             upstream_failure = Some(
                 "stream stopped at the output-token cap mid-tool-call"
@@ -502,7 +503,7 @@ impl Assembler {
             },
             id: self.id,
             model: self.model,
-            finish: self.stop_reason.as_deref().map(Finish::messages),
+            finish,
             usage: self.usage,
             cache_miss: self.cache_miss,
             receipt: self.receipt,
