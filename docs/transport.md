@@ -791,8 +791,9 @@ durable where the host's terminal output is not. A transient one then takes the 
 aborted stream. A terminal one fails the current trajectory rather than the
 daemon: it sets `stall` with `reason: "request_failed"` carrying that body as
 `detail`, and returns to idle. The model is told nothing either way, and the
-projection is unchanged. Keepalive failures are transport-only and leave the log
-unchanged.
+projection is unchanged. A keepalive failure appends no
+such entry; what it leaves in the log is telemetry, its request stages and the stop a
+permanent rejection ends in (below).
 
 Every non-2xx response updates one shared diagnostic: its numeric status, the
 latest error body, and how many consecutive responses carried that status.
@@ -2488,9 +2489,16 @@ belief and the give-up cap where the last real request put them.
 
 The loop pings when the touch clock exceeds the configured interval
 (`[transport] keepalive-interval`, above) and stops once the real-turn clock exceeds `CAP` (30
-minutes of genuine idle). Past that threshold, one cold cache read on resume
+minutes of genuine idle). The next real turn starts the pings again. Past that threshold, one cold cache read on resume
 is cheaper than indefinite pinging. During active work, real turns keep the
 touch clock reset and the keepalive never fires.
+
+Each stop is recorded in the session log as a `KeepaliveStopped` entry
+([log-and-projection.md](log-and-projection.md)): `idle_cap` when a check first finds the
+session past the cap and a ping has gone out since the last real turn, and `rejected`, with
+the refusal, when the loop ends on a permanent rejection. A loop that sent no ping in that
+time stopped nothing and records nothing at the cap: a session opened when it was already
+past it, an interval longer than the cap, or pings all withheld by the affordability check. The `discard` and `exhausted` stances are not recorded there.
 
 ### The triage lineage's keepalive
 

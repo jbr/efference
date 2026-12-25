@@ -3648,6 +3648,55 @@
       ],
       "type": "object"
     },
+    "KeepaliveStop": {
+      "description": "A keepalive loop stopped pinging.",
+      "oneOf": [
+        {
+          "description": "No real turn within the idle cap. The next real turn starts the pings again.",
+          "properties": {
+            "reason": {
+              "const": "idle_cap",
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The upstream rejected the ping's request itself, so the loop ended and sends none\nfor as long as this host has the session open. `detail` is the refusal.",
+          "properties": {
+            "detail": {
+              "type": "string"
+            },
+            "reason": {
+              "const": "rejected",
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "detail"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "origin": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RequestOrigin"
+            }
+          ],
+          "description": "The origin the loop's pings are recorded under: `keepalive` for the main prefix,\n`triage_keepalive` for the triage lineage."
+        }
+      },
+      "required": [
+        "origin"
+      ],
+      "type": "object"
+    },
     "Landing": {
       "description": "Where a submitted turn went: the `delivery` a `POST /turns` answer carries\n(docs/control-api.md), and the one the `verbs` topic says a turn would get now.",
       "oneOf": [
@@ -8861,6 +8910,19 @@
           },
           "required": [
             "Cold"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A cache keepalive loop stopped pinging, at its idle cap or on a rejected ping\n(docs/transport.md).",
+          "properties": {
+            "KeepaliveStopped": {
+              "$ref": "#/definitions/KeepaliveStop"
+            }
+          },
+          "required": [
+            "KeepaliveStopped"
           ],
           "type": "object"
         },

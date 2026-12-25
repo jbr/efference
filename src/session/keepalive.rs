@@ -6,6 +6,7 @@ use super::*;
 use crate::curation::triage::Triager;
 use crate::inference::api::{KeepaliveError, SentRequest, TokenPrices};
 use crate::protocol::state::{KeepaliveSkip, KeepaliveSkipReason};
+use crate::record::log::KeepaliveStopReason;
 
 /// How long the cached prefix may go untouched before the keepalive pings it,
 /// absent a `[transport] keepalive-interval` (docs/transport.md): four fifths of the
@@ -161,7 +162,8 @@ impl PingCost {
 /// The cache keepalive (docs/transport.md): fire a ping (capped at
 /// [`crate::record::log::Provider::keepalive_output_cap`]) when the lineage's cached prefix nears
 /// eviction during idle, so the next real turn resumes hot. Pure transport — it reads the
-/// prefix and records the usage; the log is never touched.
+/// prefix and records the usage; a ping adds only its request stages to the log, and a stop
+/// (the idle cap, a rejected request) one entry saying which.
 ///
 /// One loop per armed lineage ([`CacheLineage`]). Each reads its own clock, stance, and
 /// prefix; the give-up cap reads the real-turn clock, which both share.
@@ -199,6 +201,9 @@ pub(crate) async fn keepalive_loop(spec: KeepaliveSpec, shared: Arc<Session>) {
     // so a failing upstream is sent the context once per interval rather than once per
     // check. Kept off both session clocks, which a failed ping does not stamp.
     let mut retry_at: Option<tokio::time::Instant> = None;
+    // The real-turn clock's reading at the last ping, until a new turn restarts the clock
+    // below it: only a loop that pinged since the last real turn stops at the cap.
+    let mut pinged_at: Option<Duration> = None;
     loop {
         tokio::time::sleep(check).await;
         // Until a retryable failure's interval is up, the checks below send nothing.
@@ -214,7 +219,14 @@ pub(crate) async fn keepalive_loop(spec: KeepaliveSpec, shared: Arc<Session>) {
             continue;
         }
         exhausted_at = None;
-        if turn >= CAP || touch < ping_at {
+        pinged_at = pinged_at.filter(|at| turn >= *at);
+        if turn >= CAP {
+            if pinged_at.take().is_some() {
+                shared.record_keepalive_stop(lineage, KeepaliveStopReason::IdleCap);
+            }
+            continue;
+        }
+        if touch < ping_at {
             continue;
         }
         // The affordability check (docs/transport.md), per tick and before sending:
@@ -241,7 +253,11 @@ pub(crate) async fn keepalive_loop(spec: KeepaliveSpec, shared: Arc<Session>) {
         let Some(request) = shared.ping_request(lineage, &tools) else {
             continue;
         };
-        match client.keepalive(lineage.origin(), &request).await {
+        let result = client.keepalive(lineage.origin(), &request).await;
+        if !matches!(result, Err(KeepaliveError::NeedsLogin(_))) {
+            pinged_at = Some(turn);
+        }
+        match result {
             Ok(request) => {
                 let cache_read = request.usage.cache_read_input_tokens;
                 estimate = Some(PingCost::of(&request, prices.as_ref()));
@@ -266,15 +282,7 @@ pub(crate) async fn keepalive_loop(spec: KeepaliveSpec, shared: Arc<Session>) {
             // cadence (`retry_at`).
             Err(e) if e.is_permanent() => {
                 log::debug!("{name} rejected by the upstream: {e}; {name} off for this session");
-                shared.set_keepalive_skipped(
-                    lineage,
-                    Some(KeepaliveSkip {
-                        at: crate::record::log::Timestamp::now(),
-                        why: KeepaliveSkipReason::Rejected {
-                            detail: e.to_string(),
-                        },
-                    }),
-                );
+                shared.keepalive_rejected(lineage, e.to_string());
                 return;
             }
             // A limit that holds until it resets (a plan's usage limit, which Codex

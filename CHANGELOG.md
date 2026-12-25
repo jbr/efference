@@ -10,6 +10,8 @@ All notable changes to efference. Format follows [keep-a-changelog](https://keep
 
 ### Changed
 
+- The session log records when the cache keepalive stops, after thirty idle minutes or because the provider rejected its request.
+
 - Outbound TCP connections (providers, MCP servers over HTTP) and the web bind's TCP listener use TCP keepalive, so a connection whose peer disappeared without closing it is closed instead of left open indefinitely.
 
 - In the web client, notes about the session itself (title changes, resumes, archives, worktree events, refused images) are small unlabelled sentences, and the resume notice says that an empty message continues the session.

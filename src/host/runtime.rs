@@ -418,9 +418,9 @@ fn spawn_cache_tasks(
         triage_prices,
     } = policy;
     // The cache keepalive runs alongside the loop (docs/log-and-projection.md) — a
-    // transport-side timer that never touches the log, so it composes with the
-    // loop without sharing anything but the read-only client and the telemetry
-    // clocks.
+    // transport-side timer whose only log entries are telemetry, which projects to
+    // nothing, so it composes with the loop without sharing anything but the
+    // read-only client and the telemetry clocks.
     //
     // Two gates, either of which keeps it from spawning. **No prompt cache**: the
     // boot capability lookup found no upstream behind this model that caches

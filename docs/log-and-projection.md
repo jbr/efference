@@ -83,6 +83,7 @@ enum Telemetry {
     RequestStage(RequestStage),        // one stage of one upstream request
     Push(PushRecord),                  // one step of a moment's push (see web-push.md)
     Cold(ColdEvent),                   // one step of the cold check (see control-api.md)
+    KeepaliveStopped(KeepaliveStop),   // a cache keepalive loop stopped pinging, and why (see transport.md)
     CompactionRequested { warm: bool, cut: Seq }, // a compaction accepted, and its cut (see summary.md)
     CompactionFailed { error: String },           // the compaction asked for last ended without a summary
     InboxExpired { seq: Seq, shows: usize },      // a shown notification no verdict mentioned, dismissed by the harness (see inbox.md)
@@ -277,6 +278,12 @@ since, context_tokens}` when the loop stops before a request on the main prefix,
 `approval`, `ask`, `continue`), and `unparked {cause}` when the park ends (`person`, or
 `warm` when a fold or another request ended the belief). It projects
 to nothing (`cold_records_project_to_identical_bytes`).
+
+`KeepaliveStopped` records a cache keepalive loop that stopped pinging
+([transport.md](transport.md)): `{origin, reason, detail?}`, where `origin` is the origin
+its pings have (`keepalive` or `triage_keepalive`) and `reason` is `idle_cap` or
+`rejected`, the latter with the provider's refusal as `detail`, which the `[env]` masker
+passes. It projects to nothing (`keepalive_stops_project_to_identical_bytes`).
 
 The stages are written from one place, `Client::send_request` in `api/client/send.rs` (and the
 Messages keepalive in `api/client/keepalive.rs`), into a `StageSink` the session installs on the agent

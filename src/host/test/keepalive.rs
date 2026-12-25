@@ -6,6 +6,7 @@
 use super::*;
 use crate::inference::api::{RequestUsage, TokenPrices};
 use crate::inference::testing::upstream::{Canned, ScriptedUpstream};
+use crate::record::log::{KeepaliveStop, KeepaliveStopReason, Telemetry};
 use crate::session::keepalive::{CacheLineage, KeepaliveSpec};
 
 /// The main lineage's loop as the runtime spawns it, with the auto envelope.
@@ -168,11 +169,12 @@ async fn an_expensive_ping_skips_until_the_prefix_repays_it() {
     task.abort();
 }
 
-/// A permanent rejection still ends the loop, and the state includes the reason.
+/// A permanent rejection ends the loop, and the state and one log entry have the reason.
 #[tokio::test(start_paused = true)]
 async fn a_permanent_rejection_ends_the_loop() {
     let upstream = ScriptedUpstream::new(|_| Canned::json(400, r#"{"error":"bad"}"#));
     let (shared, client) = pinged_session(&upstream, 5_000);
+    let before = wire(&shared);
     let task = tokio::spawn(main_loop(
         client,
         Arc::clone(&shared),
@@ -187,7 +189,18 @@ async fn a_permanent_rejection_ends_the_loop() {
     assert_eq!(upstream.count(), 1);
     let stance = skipped(&shared);
     assert_eq!(stance["reason"], "rejected");
-    assert!(stance["detail"].as_str().unwrap().contains("400"));
+    let detail = stance["detail"].as_str().unwrap();
+    assert!(detail.contains("400"));
+    assert_eq!(
+        stops(&shared),
+        [KeepaliveStop {
+            origin: RequestOrigin::Keepalive,
+            why: KeepaliveStopReason::Rejected {
+                detail: detail.into()
+            },
+        }]
+    );
+    assert_eq!(wire(&shared), before);
 }
 
 /// A plan's usage limit (a 429 whose body names it) pauses the pings instead of
@@ -269,5 +282,134 @@ async fn a_transient_failure_waits_out_the_ping_interval() {
         turn.is_some_and(|t| t < Duration::from_secs(30 * 60)),
         "both retries went out inside the idle window"
     );
+    task.abort();
+}
+
+/// The keepalive's own stops in the session's log, in order.
+pub(super) fn stops(shared: &Session) -> Vec<KeepaliveStop> {
+    let entries = shared.snapshot();
+    entries
+        .into_iter()
+        .filter_map(|entry| match entry.payload {
+            Payload::Telemetry(Telemetry::KeepaliveStopped(stop)) => Some(stop),
+            _ => None,
+        })
+        .collect()
+}
+
+fn wire(shared: &Session) -> String {
+    format!("{:?}", shared.project_turns())
+}
+
+/// Pinging stops at the idle cap with one entry in the log, however many checks pass
+/// after it, and a real turn starts the pings again, so idling past the cap a second time
+/// is a second entry. None of it changes what the next turn sends.
+#[tokio::test(start_paused = true)]
+async fn the_idle_cap_writes_one_entry_each_time_it_is_reached() {
+    let ok = r#"{"id":"m","model":"m","usage":{"input_tokens":5000,"output_tokens":0}}"#;
+    let upstream = ScriptedUpstream::new(move |_| Canned::json(200, ok));
+    let (shared, client) = pinged_session(&upstream, 5_000);
+    let before = wire(&shared);
+    let task = tokio::spawn(main_loop(
+        client,
+        Arc::clone(&shared),
+        Vec::new(),
+        Duration::ZERO,
+        None,
+    ));
+    let cap = KeepaliveStop {
+        origin: RequestOrigin::Keepalive,
+        why: KeepaliveStopReason::IdleCap,
+    };
+    for reached in 1..=2 {
+        let sent = upstream.count();
+        shared
+            .wait_until_with(&upstream, "a ping inside the cap", || {
+                upstream.count() > sent
+            })
+            .await;
+        assert_eq!(stops(&shared).len(), reached - 1, "nothing stopped yet");
+        idle_for(&shared, Duration::from_secs(31 * 60));
+        shared
+            .wait_until("the stop was recorded", || stops(&shared).len() == reached)
+            .await;
+        let sent = upstream.count();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(stops(&shared), vec![cap.clone(); reached]);
+        assert_eq!(upstream.count(), sent, "no ping past the cap");
+        record_turn(&shared, 5_000);
+    }
+    assert_eq!(wire(&shared), before);
+    task.abort();
+}
+
+/// A session opened when it was already idle past the cap was not being kept warm by this
+/// host, so its loop stops nothing and records nothing.
+#[tokio::test(start_paused = true)]
+async fn a_session_opened_past_the_idle_cap_records_no_stop() {
+    let upstream = ScriptedUpstream::answering([]);
+    let (shared, client) = pinged_session(&upstream, 5_000);
+    idle_for(&shared, Duration::from_secs(31 * 60));
+    let task = tokio::spawn(main_loop(
+        client,
+        Arc::clone(&shared),
+        Vec::new(),
+        Duration::ZERO,
+        None,
+    ));
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(stops(&shared), []);
+    assert_eq!(upstream.count(), 0);
+    task.abort();
+}
+
+/// The cap is a stop only for a loop that was pinging. One whose interval is longer than
+/// the cap sends nothing before it is reached.
+#[tokio::test(start_paused = true)]
+async fn an_interval_above_the_cap_records_no_stop() {
+    let upstream = ScriptedUpstream::answering([]);
+    let (shared, client) = pinged_session(&upstream, 5_000);
+    let task = tokio::spawn(main_loop(
+        client,
+        Arc::clone(&shared),
+        Vec::new(),
+        Duration::from_secs(60 * 60),
+        None,
+    ));
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    idle_for(&shared, Duration::from_secs(31 * 60));
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(stops(&shared), []);
+    assert_eq!(upstream.count(), 0);
+    task.abort();
+}
+
+/// Nor is it one for a loop whose every ping since the last real turn was withheld by the
+/// affordability check, though it pinged before that turn.
+#[tokio::test(start_paused = true)]
+async fn a_cap_reached_with_every_ping_withheld_records_no_stop() {
+    let ping_body = r#"{"id":"m","model":"m","usage":{"input_tokens":5000,"output_tokens":10000}}"#;
+    let upstream = ScriptedUpstream::new(move |_| Canned::json(200, ping_body));
+    let (shared, client) = pinged_session(&upstream, 5_000);
+    idle_for(&shared, Duration::from_secs(10 * 60));
+    let task = tokio::spawn(main_loop(
+        client,
+        Arc::clone(&shared),
+        Vec::new(),
+        Duration::ZERO,
+        None,
+    ));
+    shared
+        .wait_until_with(&upstream, "the expensive ping", || upstream.count() == 1)
+        .await;
+    record_turn(&shared, 5_000);
+    shared
+        .wait_until("a ping was withheld", || skipped(&shared).is_object())
+        .await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    idle_for(&shared, Duration::from_secs(31 * 60));
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(stops(&shared), []);
+    assert_eq!(upstream.count(), 1);
     task.abort();
 }

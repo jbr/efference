@@ -22,6 +22,7 @@ mod config_edit;
 mod construct;
 pub mod context;
 mod exclusion;
+mod keepalive;
 mod preamble;
 mod process;
 mod provider;
@@ -53,6 +54,7 @@ pub use completions::CompletionsMessage;
 pub(crate) use completions::could_be_encrypted_reasoning;
 pub use config_edit::{ConfigChange, ConfigEdit, EditState};
 pub use exclusion::Exclusion;
+pub use keepalive::{KeepaliveStop, KeepaliveStopReason};
 pub use preamble::{
     LoggedInference, RecordedRoles, TriageModel, recorded_inference, recorded_roles,
 };

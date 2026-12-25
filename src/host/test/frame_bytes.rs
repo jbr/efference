@@ -13,10 +13,10 @@ use super::*;
 use crate::protocol::stream::StreamDelta;
 use crate::record::log::{
     AssistantOutput, ColdEvent, ConfigChange, ConfigEdit, ContinueOrigin, Escalation, ExitOutcome,
-    GateDecision, InterruptOrigin, MomentKind, Notification, ProcessEvent, ProcessEventKind,
-    ProcessExit, PushEvent, PushRecord, ReleasedBy, RequestStage, RequestStageKind, Resumed, Spot,
-    Stance, Summary, Telemetry, Timestamp, Title, TitleAuthor, ToolOutcome, ToolTelemetry, Triage,
-    WireDialect, WireState,
+    GateDecision, InterruptOrigin, KeepaliveStop, KeepaliveStopReason, MomentKind, Notification,
+    ProcessEvent, ProcessEventKind, ProcessExit, PushEvent, PushRecord, ReleasedBy, RequestStage,
+    RequestStageKind, Resumed, Spot, Stance, Summary, Telemetry, Timestamp, Title, TitleAuthor,
+    ToolOutcome, ToolTelemetry, Triage, WireDialect, WireState,
 };
 
 fn frame(delta: &StreamDelta) -> String {
@@ -237,6 +237,13 @@ fn log_kinds() -> Vec<(Payload, &'static str)> {
                 by: ReleasedBy::Turn,
             })),
             "telemetry.cold",
+        ),
+        (
+            telemetry(Telemetry::KeepaliveStopped(KeepaliveStop {
+                origin: RequestOrigin::Keepalive,
+                why: KeepaliveStopReason::IdleCap,
+            })),
+            "telemetry.keepalive_stopped",
         ),
         (
             telemetry(Telemetry::CompactionRequested { warm: true, cut: 3 }),

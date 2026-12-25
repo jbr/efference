@@ -447,6 +447,14 @@ impl Masker {
             // A cold-check record: a reason, instants, a token count, and a gesture
             // name. Nothing from the environment.
             Payload::Telemetry(Telemetry::Cold(_)) => {}
+            // A stopped keepalive: on a rejection, the provider's own error text, which
+            // can quote what the request carried.
+            Payload::Telemetry(Telemetry::KeepaliveStopped(stop)) => {
+                if let crate::record::log::KeepaliveStopReason::Rejected { detail } = &mut stop.why
+                {
+                    self.mask_in_place(detail);
+                }
+            }
             // A compaction request is a flag and a seq; its failure is error text that
             // can quote the provider's answer or the request.
             Payload::Telemetry(Telemetry::CompactionRequested { .. }) => {}

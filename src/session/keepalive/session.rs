@@ -5,6 +5,7 @@
 use super::*;
 use crate::inference::api::SentRequest;
 use crate::protocol::state::{KeepaliveSkip, KeepaliveSkipReason};
+use crate::record::log::{KeepaliveStop, KeepaliveStopReason, Telemetry};
 
 impl Session {
     /// `(since the lineage's last cache-touch, since the last real turn)` — the keepalive
@@ -99,6 +100,33 @@ impl Session {
             m.triage_request = None;
         }
         m.triage_request.as_ref().map(read)
+    }
+
+    /// The upstream rejected a ping's request itself, with `detail`: publish the stance and
+    /// record the stop.
+    pub(super) fn keepalive_rejected(&self, lineage: CacheLineage, detail: String) {
+        self.set_keepalive_skipped(
+            lineage,
+            Some(KeepaliveSkip {
+                at: crate::record::log::Timestamp::now(),
+                why: KeepaliveSkipReason::Rejected {
+                    detail: detail.clone(),
+                },
+            }),
+        );
+        self.record_keepalive_stop(lineage, KeepaliveStopReason::Rejected { detail });
+    }
+
+    /// Append that a keepalive loop stopped pinging, and why (docs/transport.md). A failed
+    /// write is reported and dropped, as the cold check's is.
+    pub(super) fn record_keepalive_stop(&self, lineage: CacheLineage, why: KeepaliveStopReason) {
+        let stop = Telemetry::KeepaliveStopped(KeepaliveStop {
+            origin: lineage.origin(),
+            why,
+        });
+        if let Err(e) = self.append(self.latest_turn(), Payload::Telemetry(stop)) {
+            log::warn!("{} record: append failed: {e}", lineage.name());
+        }
     }
 
     /// Publish a keepalive loop's stance (`usage.keepalive_skipped` for the main loop,

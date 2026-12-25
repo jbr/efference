@@ -86,7 +86,8 @@ impl Client {
     /// A cache-keepalive ping (docs/transport.md): a **non-streaming**
     /// round-trip over the same prefix a real turn would send, capped at
     /// [`Provider::keepalive_output_cap`] (`max_tokens: 0` on Anthropic, 16 on
-    /// OpenRouter, which reads 0 as unset). Returns only the `usage`; the log is never touched.
+    /// OpenRouter, which reads 0 as unset). Returns only the `usage`; of the ping, the log
+    /// has its request stages and no assistant entry.
     ///
     /// Non-streaming because `max_tokens: 0` is rejected with `stream: true`. The
     /// prefix bytes must match a real request's **exactly** or the ping writes a

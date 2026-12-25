@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Approval, CallId, ColdEvent, PushRecord, RequestStage, ToolTelemetry};
+use super::{Approval, CallId, ColdEvent, KeepaliveStop, PushRecord, RequestStage, ToolTelemetry};
 
 /// One telemetry fact, recorded as `{"Telemetry": {"<Variant>": …}}`.
 #[derive(Clone, Debug, Serialize, Deserialize, strum::IntoStaticStr)]
@@ -45,6 +45,9 @@ pub enum Telemetry {
     /// One step of the cold check: the loop parked, a person released it, the park
     /// ended (docs/control-api.md). The entry's `at` is the step's time.
     Cold(ColdEvent),
+    /// A cache keepalive loop stopped pinging, at its idle cap or on a rejected ping
+    /// (docs/transport.md).
+    KeepaliveStopped(KeepaliveStop),
     /// A compaction was asked for and accepted (`POST /loop/compact`, docs/summary.md):
     /// whether the operator gave up a warm cache for it, and the last seq the summary
     /// will cover. Its summarizing request follows as `RequestStage` entries with the

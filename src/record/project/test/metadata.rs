@@ -256,6 +256,33 @@ fn cold_records_project_to_identical_bytes() {
     }
 }
 
+/// A stopped keepalive (docs/transport.md) is bookkeeping about the cache: inserted
+/// anywhere, for either reason, it changes no projected byte.
+#[test]
+fn keepalive_stops_project_to_identical_bytes() {
+    use crate::record::log::{KeepaliveStop, KeepaliveStopReason, RequestOrigin};
+    let without = serde_json::to_string(&project(&sample_log())).unwrap();
+    let without_semantic = format!("{:?}", project_semantic(&sample_log()));
+    let reasons = [
+        KeepaliveStopReason::IdleCap,
+        KeepaliveStopReason::Rejected {
+            detail: "keepalive returned 400: bad".into(),
+        },
+    ];
+    for at in [0, 1, 2, 3] {
+        let mut with = sample_log();
+        for (i, why) in reasons.iter().cloned().enumerate() {
+            let stop = Telemetry::KeepaliveStopped(KeepaliveStop {
+                origin: RequestOrigin::Keepalive,
+                why,
+            });
+            with.insert(at, entry(90 + i as u64, 1, Payload::Telemetry(stop)));
+        }
+        assert_eq!(without, serde_json::to_string(&project(&with)).unwrap());
+        assert_eq!(without_semantic, format!("{:?}", project_semantic(&with)));
+    }
+}
+
 /// A gate's decision record (docs/control-api.md) is telemetry appended while the loop
 /// waits at the gate, mid-turn: inserted anywhere, every decision shape changes no
 /// projected byte.

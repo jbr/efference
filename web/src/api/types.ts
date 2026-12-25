@@ -1114,6 +1114,27 @@ export type KeepaliveSkip1 =
       resets_at: number | null;
     };
 /**
+ * A keepalive loop stopped pinging.
+ *
+ * This interface was referenced by `ControlChannel`'s JSON-Schema
+ * via the `definition` "KeepaliveStop".
+ */
+export type KeepaliveStop = {
+  /**
+   * The origin the loop's pings are recorded under: `keepalive` for the main prefix,
+   * `triage_keepalive` for the triage lineage.
+   */
+  origin: RequestOrigin;
+} & KeepaliveStop1;
+export type KeepaliveStop1 =
+  | {
+      reason: "idle_cap";
+    }
+  | {
+      detail: string;
+      reason: "rejected";
+    };
+/**
  * Where a submitted turn went: the `delivery` a `POST /turns` answer carries
  * (docs/control-api.md), and the one the `verbs` topic says a turn would get now.
  *
@@ -1305,6 +1326,9 @@ export type Telemetry =
     }
   | {
       Cold: ColdEvent;
+    }
+  | {
+      KeepaliveStopped: KeepaliveStop;
     }
   | {
       CompactionRequested: {
